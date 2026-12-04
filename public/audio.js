@@ -1,0 +1,127 @@
+// Sound effects generated with ElevenLabs (public/sounds/*.mp3),
+// played through Web Audio with distance attenuation and stereo panning.
+// If a file is missing, a small synthesized fallback is used instead.
+
+import { settings, onChange } from './settings.js';
+
+const NAMES = [
+  'rifle', 'pistol', 'shotgun', 'sniper', 'knife_swing', 'knife_hit',
+  'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot',
+];
+
+// Max clip length in seconds: generated clips have long tails, and rapid fire
+// would stack them into mush. Leading silence is cut so sounds start instantly.
+const MAX_LEN = {
+  rifle: 0.7, pistol: 0.6, shotgun: 1.4, sniper: 2.2, knife_swing: 0.45, knife_hit: 0.5,
+  explosion: 3, pin: 0.8, reload: 2.2, empty: 0.3, step: 0.35, hit: 0.35, headshot: 0.5,
+};
+
+function trim(buf, maxLen) {
+  const ch0 = buf.getChannelData(0);
+  let start = 0;
+  while (start < ch0.length && Math.abs(ch0[start]) < 0.02) start++;
+  start = Math.max(0, start - Math.floor(buf.sampleRate * 0.002));
+  const len = Math.min(ch0.length - start, Math.floor(maxLen * buf.sampleRate));
+  if (len <= 0) return buf;
+  const out = ctx.createBuffer(buf.numberOfChannels, len, buf.sampleRate);
+  const fade = Math.min(len, Math.floor(buf.sampleRate * 0.08));
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const src = buf.getChannelData(c).subarray(start, start + len);
+    const dst = out.getChannelData(c);
+    dst.set(src);
+    for (let i = 0; i < fade; i++) dst[len - 1 - i] *= i / fade; // fade out the cut
+  }
+  return out;
+}
+
+let ctx = null, master = null;
+const buffers = new Map();
+
+export function initAudio() {
+  if (ctx) { ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  master = ctx.createGain();
+  master.gain.value = settings.volume;
+  master.connect(ctx.destination);
+  onChange((s) => { master.gain.value = s.volume; });
+  for (const n of NAMES) {
+    fetch(`/sounds/${n}.mp3`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+      .then((b) => ctx.decodeAudioData(b))
+      .then((buf) => buffers.set(n, trim(buf, MAX_LEN[n] ?? 1)))
+      .catch(() => {});
+  }
+}
+
+// listener: { pos: THREE.Vector3, yaw }
+let listener = null;
+export function setListener(pos, yaw) { listener = { pos, yaw }; }
+
+/**
+ * play('rifle')                      – non-positional (own sounds)
+ * play('rifle', { at: [x,y,z] })     – positional, attenuated by distance
+ */
+export function play(name, { at = null, vol = 1, rate = 1, maxDist = 80 } = {}) {
+  if (!ctx) return;
+  let gain = vol, pan = 0;
+  if (at && listener) {
+    const dx = at[0] - listener.pos.x, dy = at[1] - listener.pos.y, dz = at[2] - listener.pos.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > maxDist) return;
+    gain *= 1 / (1 + d / 10);
+    // Angle of the source relative to where the listener faces
+    const ang = Math.atan2(dx, dz) - Math.atan2(-Math.sin(listener.yaw), -Math.cos(listener.yaw));
+    pan = Math.max(-1, Math.min(1, -Math.sin(ang))) * Math.min(1, d / 3);
+  }
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  let out = g;
+  if (pan && ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    g.connect(p);
+    out = p;
+  }
+  out.connect(master);
+
+  const buf = buffers.get(name);
+  if (buf) {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    src.connect(g);
+    src.start();
+  } else {
+    fallback(name, g);
+  }
+}
+
+function fallback(name, dest) {
+  const t = ctx.currentTime;
+  const noise = (dur, freq) => {
+    const len = Math.floor(ctx.sampleRate * dur);
+    const b = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = b.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const s = ctx.createBufferSource(); s.buffer = b;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+    s.connect(f).connect(dest); s.start();
+  };
+  const tone = (freq, dur, type = 'square', v = 0.15) => {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(dest); o.start(); o.stop(t + dur);
+  };
+  switch (name) {
+    case 'rifle': case 'pistol': noise(0.12, 2200); break;
+    case 'shotgun': case 'sniper': noise(0.3, 1200); break;
+    case 'explosion': noise(0.8, 400); break;
+    case 'knife_swing': noise(0.12, 4000); break;
+    case 'step': noise(0.05, 300); break;
+    case 'hit': tone(900, 0.06); break;
+    case 'headshot': tone(1500, 0.08); break;
+    case 'knife_hit': tone(200, 0.1, 'sawtooth'); break;
+    default: tone(500, 0.06, 'triangle', 0.08);
+  }
+}

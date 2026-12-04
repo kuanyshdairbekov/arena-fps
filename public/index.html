@@ -3,40 +3,120 @@
 <head>
 <meta charset="utf-8">
 <title>Arena FPS</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0d12">
+<link rel="manifest" href="/manifest.webmanifest">
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font-family: system-ui, Segoe UI, sans-serif; color: #fff; user-select: none; }
-  canvas { display: block; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+  canvas { display: block; touch-action: none; }
   #crosshair, #hitmarker { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
   #hitmarker { opacity: 0; transition: opacity .15s; }
   #hitmarker.head line { stroke: #ff3b3b; }
-  #damage { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 160px rgba(220,0,0,.85); opacity: 0; transition: opacity .35s; }
-  #hud { position: fixed; bottom: 24px; left: 28px; right: 28px; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; text-shadow: 0 1px 3px #000; }
-  .hudbox { background: rgba(0,0,0,.35); padding: 10px 16px; border-radius: 8px; }
-  .big { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .small { font-size: 12px; opacity: .75; letter-spacing: .08em; text-transform: uppercase; }
-  #hpbar { width: 200px; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  #scope { position: fixed; inset: 0; pointer-events: none; display: none;
+    background: radial-gradient(circle at center, transparent 0, transparent 34vmin, #000 34.3vmin); }
+  #scope::before, #scope::after { content: ''; position: absolute; background: #000; }
+  #scope::before { left: 0; right: 0; top: 50%; height: 1px; }
+  #scope::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+  #damage { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 160px rgba(220,0,0,.85); opacity: 0; }
+  #flashbang { position: fixed; inset: 0; pointer-events: none; background: #fff; opacity: 0; }
+  #hud { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: calc(22px + env(safe-area-inset-left)); right: calc(22px + env(safe-area-inset-right)); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  .hudbox { background: rgba(0,0,0,.35); padding: 8px 14px; border-radius: 8px; }
+  .big { white-space: nowrap; font-size: 36px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .small { font-size: 11px; opacity: .75; letter-spacing: .08em; text-transform: uppercase; }
+  #hpbar { width: 180px; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
   #hpfill { height: 100%; width: 100%; background: #4ade80; transition: width .15s, background .15s; }
-  #killfeed { position: fixed; top: 16px; right: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; }
-  .kf { background: rgba(0,0,0,.5); padding: 6px 12px; border-radius: 6px; font-size: 14px; animation: fade 5s forwards; }
+  #slots { display: flex; gap: 6px; pointer-events: auto; }
+  .slot { background: rgba(0,0,0,.4); border: 2px solid transparent; border-radius: 6px; padding: 4px 8px; font-size: 12px; text-align: center; min-width: 54px; cursor: pointer; }
+  .slot b { display: block; font-size: 10px; opacity: .6; }
+  .slot.on { border-color: #facc15; background: rgba(250,204,21,.15); }
+  .slot.off { opacity: .35; }
+  #killfeed { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 5px; align-items: flex-end; pointer-events: none; }
+  .kf { background: rgba(0,0,0,.5); padding: 5px 10px; border-radius: 6px; font-size: 13px; animation: fade 5s forwards; }
   .kf .me { color: #facc15; font-weight: 600; }
+  .kf .wpn { opacity: .7; margin: 0 6px; font-size: 11px; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; padding: 0 4px; }
   @keyframes fade { 0%, 80% { opacity: 1 } 100% { opacity: 0 } }
-  #center-msg { position: fixed; top: 32%; width: 100%; text-align: center; font-size: 28px; font-weight: 700; text-shadow: 0 2px 6px #000; pointer-events: none; }
-  #scoreboard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(10,12,18,.88); border-radius: 12px; padding: 20px 28px; min-width: 380px; display: none; }
+  #center-msg { position: fixed; top: 30%; width: 100%; text-align: center; font-size: 26px; font-weight: 700; text-shadow: 0 2px 6px #000; pointer-events: none; }
+  #stats { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; pointer-events: none; }
+  #scoreboard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(10,12,18,.9); border-radius: 12px; padding: 18px 26px; min-width: 420px; display: none; }
   #scoreboard table { width: 100%; border-collapse: collapse; }
-  #scoreboard th, #scoreboard td { padding: 6px 10px; text-align: left; }
+  #scoreboard th, #scoreboard td { padding: 5px 10px; text-align: left; }
   #scoreboard th { font-size: 12px; opacity: .6; text-transform: uppercase; }
-  #scoreboard td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  #scoreboard .n { text-align: right; font-variant-numeric: tabular-nums; }
   #scoreboard tr.me td { color: #facc15; }
-  #overlay { position: fixed; inset: 0; background: rgba(8,10,15,.82); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; z-index: 10; }
-  #overlay h1 { margin: 0; font-size: 56px; letter-spacing: .06em; }
-  #overlay input { font-size: 18px; padding: 10px 14px; border-radius: 8px; border: 1px solid #444; background: #1b1e26; color: #fff; width: 260px; text-align: center; }
-  #overlay button { font-size: 18px; padding: 12px 40px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; font-weight: 700; cursor: pointer; }
-  #overlay button:hover { background: #f43f5e; }
-  #controls { font-size: 14px; opacity: .7; text-align: center; line-height: 1.7; }
-  #status { font-size: 14px; color: #fca5a5; min-height: 18px; }
-  #ping { position: fixed; top: 12px; left: 14px; font-size: 12px; opacity: .6; }
+
+  /* ---------- Menu ---------- */
+  #overlay { position: fixed; inset: 0; background: rgba(8,10,15,.82); display: flex; align-items: center; justify-content: center; z-index: 20; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .menu { display: flex; flex-direction: column; align-items: center; gap: 14px; max-height: 100%; overflow-y: auto; padding: 16px; }
+  .menu h1 { margin: 0; font-size: 52px; letter-spacing: .06em; }
+  .menu .sub { margin-top: -10px; opacity: .6; font-size: 14px; }
+  #name { font-size: 18px; padding: 10px 14px; border-radius: 8px; border: 1px solid #444; background: #1b1e26; color: #fff; width: 260px; text-align: center; }
+  .btn { font-size: 18px; padding: 12px 40px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; font-weight: 700; cursor: pointer; min-width: 260px; }
+  .btn:hover { background: #f43f5e; }
+  .btn-secondary { font-size: 15px; padding: 10px 24px; border: 1px solid #555; border-radius: 8px; background: #1b1e26; color: #fff; cursor: pointer; min-width: 260px; }
+  #controls { font-size: 13px; opacity: .7; text-align: center; line-height: 1.7; max-width: 560px; }
+  #status { font-size: 14px; color: #fca5a5; min-height: 18px; text-align: center; }
+  #settings { display: none; width: min(560px, 92vw); background: #141821; border-radius: 12px; padding: 16px 20px; flex-direction: column; gap: 10px; }
+  #settings.open { display: flex; }
+  .set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
+  .set-ctl { display: flex; align-items: center; gap: 8px; }
+  .set-ctl input[type=range] { width: 170px; }
+  .set-val { width: 42px; text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
+  .set-row select, .set-row input[type=color] { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 4px; }
+  #ios-hint { display: none; font-size: 13px; opacity: .8; text-align: center; max-width: 320px; }
+  body.ios #ios-hint { display: block; }
+  #rotate { display: none; position: fixed; inset: 0; z-index: 30; background: #0b0d12; align-items: center; justify-content: center; flex-direction: column; gap: 12px; font-size: 18px; text-align: center; padding: 24px; }
+  #rotate .ico { font-size: 56px; animation: rot 1.6s ease-in-out infinite; }
+  @keyframes rot { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
+  @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+
+  /* ---------- Touch controls ---------- */
+  #touch { display: none; position: fixed; inset: 0; z-index: 5; }
+  body.touch.playing #touch { display: block; }
+  body.touch #controls { display: none; }
+  body.touch #crosshair { transform: translate(-50%, -50%) scale(.85); }
+  #t-look { position: absolute; top: 0; bottom: 0; right: 0; width: 58%; touch-action: none; }
+  #t-joyzone { position: absolute; top: 25%; bottom: 0; left: 0; width: 42%; touch-action: none; }
+  #t-joy { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; left: 110px; top: 60%; border-radius: 50%; opacity: .55; pointer-events: none; }
+  #t-joy.active { opacity: 1; }
+  #t-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; }
+  .tb { position: absolute; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 20px; touch-action: none; padding: 0; }
+  body.touch #hud { bottom: auto; top: calc(8px + env(safe-area-inset-top)); left: 50%; right: auto; transform: translateX(-50%) scale(.8); transform-origin: top center; gap: 12px; }
+  body.touch #killfeed { top: 92px; }
+  body.touch .big { font-size: 26px; }
+  body.touch #stats { top: auto; bottom: calc(4px + env(safe-area-inset-bottom)); left: calc(12px + env(safe-area-inset-left)); }
+  body.touch #hpbar { width: 120px; }
+
+  /* Android: Material-style solid round buttons */
+  body.android #t-joy { border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.25); }
+  body.android #t-knob { background: rgba(255,255,255,.85); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  body.android .tb { border: 0; border-radius: 50%; background: rgba(30,30,36,.65); box-shadow: 0 3px 8px rgba(0,0,0,.45); width: 58px; height: 58px; }
+  body.android .tb:active { background: rgba(225,29,72,.8); transform: scale(.94); }
+  body.android #t-fire { width: 92px; height: 92px; right: 40px; bottom: 40px; background: rgba(225,29,72,.75); font-size: 34px; }
+  body.android #t-fire2 { width: 64px; height: 64px; left: 30px; top: 32%; background: rgba(225,29,72,.6); }
+  body.android #t-aim { right: 150px; bottom: 30px; }
+  body.android #t-jump { right: 44px; bottom: 150px; }
+  body.android #t-reload { right: 140px; bottom: 110px; width: 48px; height: 48px; font-size: 16px; }
+  body.android #t-nade { right: 210px; bottom: 60px; width: 48px; height: 48px; font-size: 16px; }
+  body.android #t-switch { right: 120px; bottom: 185px; width: 48px; height: 48px; }
+  body.android #t-pause { left: 50%; top: auto; bottom: 10px; transform: translateX(-50%); width: 44px; height: 32px; border-radius: 16px; font-size: 13px; }
+
+  /* iOS: frosted glass, rounded squares, honouring the notch and home indicator */
+  body.ios #t-joy { border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.12); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  body.ios #t-knob { background: rgba(255,255,255,.75); }
+  body.ios .tb { border: 1px solid rgba(255,255,255,.35); border-radius: 18px; background: rgba(255,255,255,.14); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); width: 60px; height: 60px; font-size: 19px; }
+  body.ios .tb:active { background: rgba(255,255,255,.35); }
+  body.ios #t-fire { width: 96px; height: 96px; border-radius: 30px; right: calc(28px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); background: rgba(255,59,48,.45); font-size: 34px; }
+  body.ios #t-fire2 { width: 66px; height: 66px; left: calc(24px + env(safe-area-inset-left)); top: 30%; background: rgba(255,59,48,.35); }
+  body.ios #t-aim { right: calc(140px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); }
+  body.ios #t-jump { right: calc(34px + env(safe-area-inset-right)); bottom: calc(138px + env(safe-area-inset-bottom)); }
+  body.ios #t-reload { right: calc(128px + env(safe-area-inset-right)); bottom: calc(100px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
+  body.ios #t-nade { right: calc(200px + env(safe-area-inset-right)); bottom: calc(54px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
+  body.ios #t-switch { right: calc(108px + env(safe-area-inset-right)); bottom: calc(170px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
+  body.ios #t-pause { left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 46px; height: 30px; border-radius: 15px; font-size: 12px; }
 </style>
 <script type="importmap">
   { "imports": { "three": "/vendor/three.module.js" } }
@@ -45,32 +125,43 @@
 <body>
   <svg id="crosshair" width="24" height="24" viewBox="0 0 24 24" stroke="#fff" stroke-width="2" style="filter:drop-shadow(0 0 1px #000)"><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/><line x1="2" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="22" y2="12"/></svg>
   <svg id="hitmarker" width="28" height="28" viewBox="0 0 28 28" stroke="#fff" stroke-width="2.5"><line x1="4" y1="4" x2="10" y2="10"/><line x1="24" y1="4" x2="18" y2="10"/><line x1="4" y1="24" x2="10" y2="18"/><line x1="24" y1="24" x2="18" y2="18"/></svg>
+  <div id="scope"></div>
   <div id="damage"></div>
+  <div id="flashbang"></div>
   <div id="killfeed"></div>
   <div id="center-msg"></div>
-  <div id="ping"></div>
+  <div id="stats"></div>
   <div id="hud">
     <div class="hudbox">
       <div class="small">Здоровье</div>
       <div class="big" id="hp">100</div>
       <div id="hpbar"><div id="hpfill"></div></div>
     </div>
+    <div id="slots"></div>
     <div class="hudbox" style="text-align:right">
-      <div class="small" id="reloadlbl">Патроны</div>
-      <div class="big" id="ammo">30 / ∞</div>
+      <div class="small" id="wname">Автомат</div>
+      <div class="big" id="ammo">30 / 120</div>
     </div>
   </div>
   <div id="scoreboard">
-    <table><thead><tr><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th></tr></thead><tbody id="sb-body"></tbody></table>
+    <table><thead><tr><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">Пинг</th></tr></thead><tbody id="sb-body"></tbody></table>
   </div>
+  <div id="touch"></div>
+  <div id="rotate"><div class="ico">📱</div>Поверните телефон горизонтально</div>
   <div id="overlay">
-    <h1>ARENA</h1>
-    <input id="name" maxlength="16" placeholder="Ваш ник" autocomplete="off">
-    <button id="play">ИГРАТЬ</button>
-    <div id="status"></div>
-    <div id="controls">
-      WASD — движение · Пробел — прыжок · Shift — бег<br>
-      ЛКМ — стрельба · ПКМ — прицел · R — перезарядка · Tab — счёт
+    <div class="menu">
+      <h1>ARENA</h1>
+      <div class="sub">Карта: Вилла</div>
+      <input id="name" maxlength="16" placeholder="Ваш ник" autocomplete="off">
+      <button class="btn" id="play">ИГРАТЬ</button>
+      <button class="btn-secondary" id="open-settings">Настройки</button>
+      <div id="settings"></div>
+      <div id="status"></div>
+      <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
+      <div id="controls">
+        WASD — движение · Пробел — прыжок · Shift — бег · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
+        1–6 или колесо — оружие · Q — прошлое оружие · G — граната · R — перезарядка · Tab — счёт · Esc — меню
+      </div>
     </div>
   </div>
   <script type="module" src="/main.js"></script>

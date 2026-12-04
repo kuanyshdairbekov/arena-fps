@@ -1,0 +1,9 @@
+{
+  "name": "Arena FPS",
+  "short_name": "Arena",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12"
+}

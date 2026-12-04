@@ -1,8 +1,11 @@
 services:
   - type: web
-    name: arena-fps
+    name: arena-fps-eu
     runtime: node
     plan: free
+    # Frankfurt is much closer to Central Asia / Europe than the default US region,
+    # which cuts ping roughly in half.
+    region: frankfurt
     buildCommand: npm install
     startCommand: node server.js
-    healthCheckPath: /
+    healthCheckPath: /health
