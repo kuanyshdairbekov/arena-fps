@@ -2,6 +2,10 @@
 
 Браузерный PvP-шутер от первого лица (Three.js + Node.js WebSocket).
 
+**Играть:** https://arena-fps-psi.vercel.app
+
+Страница игры размещена на Vercel, игровой сервер — на Render (https://arena-fps-hdxv.onrender.com, адрес задаётся в `public/config.js`). Бесплатный сервер Render засыпает без игроков, первое подключение может занять до минуты.
+
 ## Запуск
 
 ```powershell
