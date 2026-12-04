@@ -6,7 +6,7 @@ import { settings, onChange } from './settings.js';
 
 const NAMES = [
   'rifle', 'pistol', 'shotgun', 'sniper', 'knife_swing', 'knife_hit',
-  'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot',
+  'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot', 'bounce', 'pickup',
 ];
 
 // Max clip length in seconds: generated clips have long tails, and rapid fire
@@ -14,6 +14,7 @@ const NAMES = [
 const MAX_LEN = {
   rifle: 0.7, pistol: 0.6, shotgun: 1.4, sniper: 2.2, knife_swing: 0.45, knife_hit: 0.5,
   explosion: 3, pin: 0.8, reload: 2.2, empty: 0.3, step: 0.35, hit: 0.35, headshot: 0.5,
+  bounce: 0.35, pickup: 0.9,
 };
 
 function trim(buf, maxLen) {

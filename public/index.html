@@ -47,6 +47,15 @@
   #scoreboard th { font-size: 12px; opacity: .6; text-transform: uppercase; }
   #scoreboard .n { text-align: right; font-variant-numeric: tabular-nums; }
   #scoreboard tr.me td { color: #facc15; }
+  #scoreboard tr.bot td:first-child { color: #ff8a80; }
+  #sb-stats { display: flex; gap: 18px; justify-content: center; font-size: 14px; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  #sb-stats b { font-size: 18px; }
+  #toast { position: fixed; left: 50%; top: 62%; transform: translateX(-50%); font-size: 18px; font-weight: 700; color: #a7f3d0; text-shadow: 0 1px 3px #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #bots { display: flex; flex-direction: column; align-items: center; gap: 8px; background: #141821; border-radius: 12px; padding: 12px 16px; width: min(420px, 92vw); }
+  #bots .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  #bots select { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 6px; font-size: 14px; }
+  #bots .btn-secondary { min-width: 0; padding: 8px 14px; }
+  #bots .title { font-size: 13px; opacity: .7; }
 
   /* ---------- Menu ---------- */
   #overlay { position: fixed; inset: 0; background: rgba(8,10,15,.82); display: flex; align-items: center; justify-content: center; z-index: 20; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -102,6 +111,8 @@
   body.android #t-reload { right: 140px; bottom: 110px; width: 48px; height: 48px; font-size: 16px; }
   body.android #t-nade { right: 210px; bottom: 60px; width: 48px; height: 48px; font-size: 16px; }
   body.android #t-switch { right: 120px; bottom: 185px; width: 48px; height: 48px; }
+  body.android #t-crouch { right: 50px; bottom: 222px; width: 48px; height: 48px; }
+  body.android #t-crouch.on, body.ios #t-crouch.on { background: rgba(250,204,21,.7); }
   body.android #t-pause { left: 50%; top: auto; bottom: 10px; transform: translateX(-50%); width: 44px; height: 32px; border-radius: 16px; font-size: 13px; }
 
   /* iOS: frosted glass, rounded squares, honouring the notch and home indicator */
@@ -116,6 +127,7 @@
   body.ios #t-reload { right: calc(128px + env(safe-area-inset-right)); bottom: calc(100px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
   body.ios #t-nade { right: calc(200px + env(safe-area-inset-right)); bottom: calc(54px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
   body.ios #t-switch { right: calc(108px + env(safe-area-inset-right)); bottom: calc(170px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
+  body.ios #t-crouch { right: calc(40px + env(safe-area-inset-right)); bottom: calc(210px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
   body.ios #t-pause { left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 46px; height: 30px; border-radius: 15px; font-size: 12px; }
 </style>
 <script type="importmap">
@@ -143,7 +155,9 @@
       <div class="big" id="ammo">30 / 120</div>
     </div>
   </div>
+  <div id="toast"></div>
   <div id="scoreboard">
+    <div id="sb-stats"></div>
     <table><thead><tr><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">Пинг</th></tr></thead><tbody id="sb-body"></tbody></table>
   </div>
   <div id="touch"></div>
@@ -154,13 +168,27 @@
       <div class="sub">Карта: Вилла</div>
       <input id="name" maxlength="16" placeholder="Ваш ник" autocomplete="off">
       <button class="btn" id="play">ИГРАТЬ</button>
+      <div id="bots">
+        <div class="title">Боты <span id="bot-count"></span></div>
+        <div class="row">
+          <select id="bot-diff" aria-label="Сложность ботов">
+            <option value="easy">Лёгкие</option>
+            <option value="normal" selected>Обычные</option>
+            <option value="hard">Сложные</option>
+          </select>
+          <button class="btn-secondary" id="bot-add">+1 бот</button>
+          <button class="btn-secondary" id="bot-add3">+3 бота</button>
+          <button class="btn-secondary" id="bot-clear">Убрать</button>
+        </div>
+      </div>
       <button class="btn-secondary" id="open-settings">Настройки</button>
       <div id="settings"></div>
       <div id="status"></div>
       <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
       <div id="controls">
-        WASD — движение · Пробел — прыжок · Shift — бег · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
-        1–6 или колесо — оружие · Q — прошлое оружие · G — граната · R — перезарядка · Tab — счёт · Esc — меню
+        WASD — движение · Пробел — прыжок · Shift — бег · C — присесть · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
+        1–6 или колесо — оружие · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка · Tab — счёт · Esc — меню<br>
+        Ящики с патронами и аптечки на карте восстанавливаются каждые 20 сек
       </div>
     </div>
   </div>

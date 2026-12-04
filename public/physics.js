@@ -1,0 +1,88 @@
+// Shared movement and grenade physics: the client predicts its own player with it,
+// the server runs bots and grenades with exactly the same code.
+
+import { PLAYER, NADE } from './map.js';
+
+export const CROUCH = { height: 1.2, eye: 1.0, speedMul: 0.5 };
+export const STEP = 0.55;
+const R = PLAYER.radius;
+
+export function hitWorld(solids, x, y, z, h = PLAYER.height) {
+  for (const b of solids) {
+    if (x + R > b.minX && x - R < b.maxX && z + R > b.minZ && z - R < b.maxZ && y + h > b.minY && y < b.maxY) return b;
+  }
+  return null;
+}
+
+// s: { pos: {x,y,z}, vel: {x,y,z}, onGround, crouch }
+// inp: { wx, wz (unit direction or 0), speed, jump, crouch }
+export function stepPlayer(s, inp, dt, solids) {
+  if (inp.crouch) s.crouch = true;
+  else if (s.crouch && !hitWorld(solids, s.pos.x, s.pos.y, s.pos.z, PLAYER.height)) s.crouch = false;
+  const h = s.crouch ? CROUCH.height : PLAYER.height;
+  const p = s.pos, v = s.vel;
+
+  const accel = s.onGround ? 14 : 3;
+  v.x += (inp.wx * inp.speed - v.x) * Math.min(1, accel * dt);
+  v.z += (inp.wz * inp.speed - v.z) * Math.min(1, accel * dt);
+  if (s.onGround && inp.jump && !s.crouch) { v.y = 8; s.onGround = false; }
+  v.y = Math.max(v.y - 24 * dt, -40);
+
+  const moveH = (axis, amount) => {
+    p[axis] += amount;
+    if (!hitWorld(solids, p.x, p.y, p.z, h)) return;
+    if (s.onGround) { // step up stairs / small ledges
+      p.y += STEP;
+      if (!hitWorld(solids, p.x, p.y, p.z, h)) {
+        p.y -= STEP;
+        const b = hitWorld(solids, p.x, p.y, p.z, h);
+        if (b) p.y = b.maxY;
+        return;
+      }
+      p.y -= STEP;
+    }
+    p[axis] -= amount;
+    v[axis] = 0;
+  };
+  const moveV = (amount) => {
+    p.y += amount;
+    const b = hitWorld(solids, p.x, p.y, p.z, h);
+    if (!b) return;
+    if (amount < 0) { p.y = b.maxY; s.onGround = true; } else p.y = b.minY - h;
+    v.y = 0;
+  };
+
+  const dx = v.x * dt, dy = v.y * dt, dz = v.z * dt;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) / 0.2));
+  s.onGround = false;
+  for (let i = 0; i < steps; i++) {
+    moveV(dy / steps);
+    moveH('x', dx / steps);
+    moveH('z', dz / steps);
+  }
+  if (s.onGround && !hitWorld(solids, p.x, p.y - 0.05, p.z, h)) s.onGround = false;
+}
+
+function nadeCollides(solids, x, y, z) {
+  const r = NADE.radius;
+  for (const b of solids) {
+    if (x + r > b.minX && x - r < b.maxX && y + r > b.minY && y - r < b.maxY && z + r > b.minZ && z - r < b.maxZ) return true;
+  }
+  return false;
+}
+// n: { p: [x,y,z], v: [x,y,z] }. Returns the impact speed of the hardest bounce (0 if none).
+export function stepNade(n, dt, solids) {
+  let impact = 0;
+  n.v[1] -= NADE.gravity * dt;
+  for (let axis = 0; axis < 3; axis++) {
+    const prev = n.p[axis];
+    n.p[axis] += n.v[axis] * dt;
+    if (nadeCollides(solids, n.p[0], n.p[1], n.p[2])) {
+      n.p[axis] = prev;
+      impact = Math.max(impact, Math.abs(n.v[axis]));
+      n.v[axis] *= -NADE.bounce;
+      for (let k = 0; k < 3; k++) if (k !== axis) n.v[k] *= NADE.friction;
+    }
+  }
+  return impact;
+}

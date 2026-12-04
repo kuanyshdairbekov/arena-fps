@@ -46,6 +46,7 @@ export function setupTouch(actions) {
     <button class="tb" id="t-reload" aria-label="Перезарядка">R</button>
     <button class="tb" id="t-nade" aria-label="Граната">G</button>
     <button class="tb" id="t-switch" aria-label="Сменить оружие">⇄</button>
+    <button class="tb" id="t-crouch" aria-label="Присесть">⤓</button>
   `;
 
   // ---- Look: drag anywhere on the right side ----
@@ -96,7 +97,13 @@ export function setupTouch(actions) {
   tap('#t-aim', actions.aim);
   tap('#t-jump', actions.jump);
   tap('#t-reload', actions.reload);
-  tap('#t-nade', actions.nade);
+  // Grenade: hold to aim (dragging also turns the view), release to throw
+  trackDrag(root.querySelector('#t-nade'),
+    () => { navigator.vibrate?.(10); actions.nadeDown(); },
+    (dx, dy) => { touch.lookDX += dx; touch.lookDY += dy; },
+    () => actions.nadeUp());
+  const crouchBtn = root.querySelector('#t-crouch');
+  tap('#t-crouch', () => crouchBtn.classList.toggle('on', actions.crouch()));
   tap('#t-switch', actions.next);
   tap('#t-pause', actions.pause);
 }
