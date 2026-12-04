@@ -6,7 +6,7 @@ import { settings, onChange } from './settings.js';
 
 const NAMES = [
   'rifle', 'pistol', 'shotgun', 'sniper', 'knife_swing', 'knife_hit',
-  'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot', 'bounce', 'pickup',
+  'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot', 'bounce', 'pickup', 'door',
 ];
 
 // Max clip length in seconds: generated clips have long tails, and rapid fire
@@ -14,7 +14,7 @@ const NAMES = [
 const MAX_LEN = {
   rifle: 0.7, pistol: 0.6, shotgun: 1.4, sniper: 2.2, knife_swing: 0.45, knife_hit: 0.5,
   explosion: 3, pin: 0.8, reload: 2.2, empty: 0.3, step: 0.35, hit: 0.35, headshot: 0.5,
-  bounce: 0.35, pickup: 0.9,
+  bounce: 0.35, pickup: 0.9, door: 1.2,
 };
 
 function trim(buf, maxLen) {
@@ -123,6 +123,7 @@ function fallback(name, dest) {
     case 'hit': tone(900, 0.06); break;
     case 'headshot': tone(1500, 0.08); break;
     case 'knife_hit': tone(200, 0.1, 'sawtooth'); break;
+    case 'door': tone(140, 0.25, 'sawtooth', 0.05); noise(0.15, 500); break;
     default: tone(500, 0.06, 'triangle', 0.08);
   }
 }

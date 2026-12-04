@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { MAP, PLAYER, HITBOX, WEAPONS, NET } from './public/map.js';
+import { MAP, PLAYER, HITBOX, WEAPONS, NET, leafBox } from './public/map.js';
 import { CROUCH, stepPlayer, stepNade } from './public/physics.js';
 import { buildNav } from './nav.js';
 
@@ -48,19 +48,38 @@ const server = http.createServer((req, res) => {
 });
 
 
-// ---------- game state ----------
+// ---------- shared ----------
 const wss = new WebSocketServer({ server, perMessageDeflate: false });
-const players = new Map(); // id -> player (humans and bots)
-const nades = new Map();   // id -> grenade
-let nextId = 1, nextNade = 1;
-
-const SOLIDS = MAP.boxes;
-const nav = buildNav(SOLIDS, MAP.bounds);
+let nextId = 1;
+// The nav graph ignores doors: bots open closed doors when they walk into them
+const nav = buildNav(MAP.boxes, MAP.bounds);
 const ROAM = nav.reachableFrom(nav.nearest(MAP.spawns[0]));
 console.log(`Nav graph: ${nav.nodes.length} points, ${ROAM.length} reachable`);
+const PICKUP_RESPAWN_MS = 20000;
+const TEAM_NAMES = ['Дом', 'Улица'];
+
+// ---------- one match ----------
+// Two matches run side by side: 'ffa' (everyone against everyone) and 'tdm'
+// (house team against street team). Each has its own players, doors and pickups.
+function createGame(mode) {
+const teams = mode === 'tdm';
+const players = new Map(); // id -> player (humans and bots)
+const nades = new Map();   // id -> grenade
+const knives = new Map();  // id -> knife thrown by the paw
+let nextNade = 1, nextKnife = 1;
+const teamScore = [0, 0];
+
+const doorOpen = MAP.doors.map(() => false);
+const doorBoxes = MAP.doors.map((d) => d.leaves.map((l) => ({ ...leafBox(l, false), door: true })));
+const SOLIDS = MAP.boxes.concat(doorBoxes.flat());
+const doorCenter = MAP.doors.map((d) => {
+  let x = 0, z = 0;
+  for (const l of d.leaves) { x += l.h[0] + l.dir[0] * l.w / 2; z += l.h[1] + l.dir[1] * l.w / 2; }
+  return [x / d.leaves.length, z / d.leaves.length];
+});
 
 const pickups = MAP.pickups.map((d, i) => ({ i, type: d.type, p: d.p, active: true, at: 0 }));
-const PICKUP_RESPAWN_MS = 20000;
+const enemies = (a, b) => a !== b && (!teams || a.team !== b.team);
 
 function send(ws, msg) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(msg));
@@ -74,13 +93,14 @@ function broadcast(msg, exceptId) {
 const humans = () => [...players.values()].filter((p) => !p.isBot);
 const bots = () => [...players.values()].filter((p) => p.isBot);
 
-function pickSpawn(forId) {
+function pickSpawn(me) {
   // Choose the spawn point farthest from all living enemies
-  let best = MAP.spawns[0], bestScore = -1;
-  for (const s of MAP.spawns) {
+  const list = teams ? MAP.teamSpawns[me.team] : MAP.spawns;
+  let best = list[0], bestScore = -1;
+  for (const s of list) {
     let minD = Infinity;
     for (const p of players.values()) {
-      if (p.id === forId || !p.alive) continue;
+      if (!enemies(p, me) || !p.alive) continue;
       minD = Math.min(minD, Math.hypot(p.p[0] - s[0], p.p[1] - s[1], p.p[2] - s[2]));
     }
     const score = (minD === Infinity ? 1000 : minD) + Math.random() * 6;
@@ -90,11 +110,12 @@ function pickSpawn(forId) {
 }
 
 function spawn(p) {
-  const [x, y, z] = pickSpawn(p.id);
+  const [x, y, z] = pickSpawn(p);
   p.p = [x, y, z];
   p.c = false;
   p.hist = [];
-  p.yaw = Math.atan2(x, z); // face the centre
+  // face the centre; in team mode the house faces the street and vice versa
+  p.yaw = teams ? (p.team === 0 ? Math.PI : 0) : Math.atan2(x, z);
   p.pitch = 0;
   p.hp = PLAYER.maxHp;
   p.alive = true;
@@ -182,14 +203,17 @@ function rewindTime(shooter, now) {
 // ---------- damage ----------
 function applyDamage(victim, attacker, dmg, w, head, from) {
   if (!victim.alive) return;
+  if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
   victim.hp = Math.max(0, victim.hp - Math.round(dmg));
   if (victim.isBot && attacker !== victim) { victim.bot.lastHurtBy = attacker.id; victim.bot.hurtAt = Date.now(); }
   broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, head, w, from });
   if (victim.hp <= 0) {
     victim.alive = false;
     victim.deaths++;
-    if (attacker !== victim) attacker.kills++;
-    else attacker.kills = Math.max(0, attacker.kills - 1);
+    if (attacker !== victim) {
+      attacker.kills++;
+      if (teams) teamScore[attacker.team]++;
+    } else attacker.kills = Math.max(0, attacker.kills - 1);
     broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w });
     setTimeout(() => { if (players.has(victim.id)) spawn(victim); }, RESPAWN_MS);
   }
@@ -212,11 +236,12 @@ function handleShoot(shooter, msg, now) {
   if (Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 2.5) return;
   const dirs = (Array.isArray(msg.d) ? msg.d : []).slice(0, def.pellets || 1).map(norm).filter(Boolean);
   if (!dirs.length) return;
+  if (def.proj) { throwKnife(shooter, o, dirs[0], now, msg.k); return; }
 
   const t = rewindTime(shooter, now);
   const targets = [];
   for (const p of players.values()) {
-    if (p !== shooter && p.alive) targets.push({ p, s: stateAt(p, t) });
+    if (enemies(p, shooter) && p.alive) targets.push({ p, s: stateAt(p, t) });
   }
 
   const ends = [];
@@ -248,6 +273,89 @@ function handleShoot(shooter, msg, now) {
   for (const [victim, { dmg, head }] of dmgBy) applyDamage(victim, shooter, dmg, msg.w, head, eye);
 }
 
+// Ray against a player's hitboxes as they were at time t. Returns { t, head } or null.
+function rayPlayer(o, d, v, t, max) {
+  const s = stateAt(v, t);
+  const [x, y, z] = s.p;
+  let best = max, head = false, hit = false;
+  const th = raySphere(o, d, [x, y + (s.c ? HITBOX.crouchHeadY : HITBOX.headY), z], HITBOX.headR);
+  if (th < best) { best = th; head = true; hit = true; }
+  const h = HITBOX.bodyHalf;
+  const tb = rayBox(o, d, x - h, y, z - h, x + h, y + (s.c ? HITBOX.crouchTop : HITBOX.bodyTop), z + h);
+  if (tb < best) { best = tb; head = false; hit = true; }
+  return hit ? { t: best, head } : null;
+}
+
+// ---------- paw: throws knives that fly in an arc ----------
+function throwKnife(p, o, d, now, k) {
+  const def = WEAPONS.paw;
+  const id = nextKnife++;
+  const v = d.map((c) => c * def.speed);
+  knives.set(id, { id, owner: p.id, team: p.team, from: o.slice(), p: o.slice(), v, born: now, lag: now - rewindTime(p, now) });
+  broadcast({ t: 'kf', id: p.id, n: id, p: o, v, k: Number.isFinite(k) ? k : undefined });
+}
+function knifeTick(now, dt) {
+  const def = WEAPONS.paw;
+  const sub = 3, h = dt / sub;
+  for (const kn of knives.values()) {
+    const owner = players.get(kn.owner);
+    let end = null, victim = null, head = false;
+    for (let s = 0; s < sub && !end; s++) {
+      const o = kn.p;
+      const step = [kn.v[0] * h, kn.v[1] * h - 0.5 * def.gravity * h * h, kn.v[2] * h];
+      const len = Math.hypot(...step);
+      const d = step.map((c) => c / len);
+      let best = worldHit(o, d, len);
+      for (const v of players.values()) {
+        if (!v.alive || v.id === kn.owner || (teams && v.team === kn.team)) continue;
+        const r = rayPlayer(o, d, v, now - kn.lag, best);
+        if (r && r.t < best) { best = r.t; victim = v; head = r.head; }
+      }
+      if (best < len) end = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
+      else { kn.p = [o[0] + step[0], o[1] + step[1], o[2] + step[2]]; kn.v[1] -= def.gravity * h; }
+    }
+    if (end) {
+      knives.delete(kn.id);
+      broadcast({ t: 'kx', n: kn.id, p: end.map(r2), s: victim ? 0 : 1 });
+      if (victim && owner) applyDamage(victim, owner, def.dmg * (head ? def.headMul : 1), 'paw', head, kn.from);
+    } else if (now - kn.born > 3000) {
+      knives.delete(kn.id);
+      broadcast({ t: 'kx', n: kn.id, p: kn.p.map(r2), s: 0 });
+    }
+  }
+}
+
+// ---------- doors ----------
+function doorBlocked(i, open) {
+  const R = PLAYER.radius;
+  for (const l of MAP.doors[i].leaves) {
+    const b = leafBox(l, open);
+    for (const p of players.values()) {
+      if (!p.alive) continue;
+      const h = p.c ? CROUCH.height : PLAYER.height;
+      if (p.p[0] + R > b.minX && p.p[0] - R < b.maxX && p.p[2] + R > b.minZ && p.p[2] - R < b.maxZ
+        && p.p[1] + h > b.minY && p.p[1] < b.maxY) return true;
+    }
+  }
+  return false;
+}
+function toggleDoor(i, by) {
+  const open = !doorOpen[i];
+  if (doorBlocked(i, open)) { if (by?.ws) send(by.ws, { t: 'chat', text: 'Дверь упирается в игрока' }); return; }
+  doorOpen[i] = open;
+  MAP.doors[i].leaves.forEach((l, j) => Object.assign(doorBoxes[i][j], leafBox(l, open)));
+  broadcast({ t: 'door', i, o: open ? 1 : 0, by: by?.id });
+}
+function handleDoor(p, msg, now) {
+  const i = msg.i;
+  if (!p.alive || !Number.isInteger(i) || !MAP.doors[i]) return;
+  if (now - (p.lastDoor || 0) < 300) return;
+  const [x, z] = doorCenter[i];
+  if (Math.hypot(p.p[0] - x, p.p[2] - z) > 3 || p.p[1] > 2) return;
+  p.lastDoor = now;
+  toggleDoor(i, p);
+}
+
 function handleMelee(p, msg, now) {
   const def = WEAPONS.knife;
   if (!p.alive) return;
@@ -260,7 +368,7 @@ function handleMelee(p, msg, now) {
   const t = rewindTime(p, now);
   let best = null, bestDist = Infinity;
   for (const v of players.values()) {
-    if (v === p || !v.alive) continue;
+    if (!enemies(v, p) || !v.alive) continue;
     const s = stateAt(v, t);
     const chest = [s.p[0], s.p[1] + (s.c ? 0.7 : 1.1), s.p[2]];
     const to = [chest[0] - eye[0], chest[1] - eye[1], chest[2] - eye[2]];
@@ -349,7 +457,13 @@ const DIFF = {
   normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, fov: 0.35, rate: 1.5, head: 0.12 },
   hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, fov: 0.15, rate: 1.15, head: 0.3 },
 };
-const BOT_GUNS = [['rifle', 0.45], ['pistol', 0.2], ['shotgun', 0.2], ['sniper', 0.15]];
+const BOT_GUNS = [['rifle', 0.4], ['pistol', 0.18], ['shotgun', 0.17], ['sniper', 0.15], ['paw', 0.1]];
+// Team mode: newcomers (and bots) go to the smaller team
+function smallerTeam() {
+  const n = [0, 0];
+  for (const p of players.values()) n[p.team]++;
+  return n[0] <= n[1] ? 0 : 1;
+}
 const DIFF_NAME = { easy: 'лёгкий', normal: 'обычный', hard: 'сложный' };
 
 function addBot(diff) {
@@ -360,6 +474,7 @@ function addBot(diff) {
     p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
     hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
     kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false,
+    team: teams ? smallerTeam() : 0, skin: Math.random() < 0.5 ? 'f' : 'm',
     bot: { diff: DIFF[diff] ? diff : 'normal' },
   };
   players.set(b.id, b);
@@ -407,7 +522,7 @@ function botTick(b, now, dt) {
     const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
     let best = null, bestScore = Infinity;
     for (const v of players.values()) {
-      if (v === b || !v.alive) continue;
+      if (!enemies(v, b) || !v.alive) continue;
       const tp = [v.p[0], v.p[1] + (v.c ? 0.9 : 1.4), v.p[2]];
       const dx = tp[0] - eye[0], dz = tp[2] - eye[2];
       const dist = Math.hypot(dx, tp[1] - eye[1], dz);
@@ -527,6 +642,18 @@ function botTick(b, now, dt) {
     }
   }
 
+  // ---- doors: open a closed door the bot is walking into
+  if ((mx || mz) && b.p[1] < 2) {
+    for (let i = 0; i < doorOpen.length; i++) {
+      if (doorOpen[i]) continue;
+      const near = doorBoxes[i].some((bb) => {
+        const dx = Math.max(bb.minX - b.p[0], 0, b.p[0] - bb.maxX), dz = Math.max(bb.minZ - b.p[2], 0, b.p[2] - bb.maxZ);
+        return Math.hypot(dx, dz) < 0.9;
+      });
+      if (near && now - (b.lastDoor || 0) > 800) { b.lastDoor = now; toggleDoor(i, null); }
+    }
+  }
+
   // ---- physics (same code as the players' client)
   const speed = PLAYER.speed * def.speedMul * speedMul;
   stepPlayer(B.st, { wx: mx, wz: mz, speed, jump, crouch: false }, dt, SOLIDS);
@@ -536,7 +663,7 @@ function botTick(b, now, dt) {
 }
 
 // ---------- connections ----------
-wss.on('connection', (ws) => {
+function connect(ws) {
   let me = null;
 
   ws.on('message', (raw) => {
@@ -553,17 +680,22 @@ wss.on('connection', (ws) => {
 
     if (msg.t === 'join' && !me) {
       const name = String(msg.name || '').replace(/[^\p{L}\p{N} _\-]/gu, '').trim().slice(0, 16) || `Player${nextId}`;
+      const team = teams ? (msg.team === 0 || msg.team === 1 ? msg.team : smallerTeam()) : 0;
       me = {
         id: nextId++, ws, name, isBot: false,
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false,
+        team, skin: msg.skin === 'f' ? 'f' : 'm',
       };
       players.set(me.id, me);
-      send(ws, { t: 'welcome', id: me.id, ts: now, pk: pickups.map((p) => (p.active ? 1 : 0)) });
-      broadcast({ t: 'chat', text: `${name} присоединился` });
+      send(ws, {
+        t: 'welcome', id: me.id, ts: now, mode, team,
+        pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)),
+      });
+      broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       spawn(me);
-      console.log(`+ ${name} (#${me.id}) — players: ${players.size}`);
+      console.log(`+ ${name} (#${me.id}) [${mode}] — players: ${players.size}`);
       return;
     }
     if (!me) return;
@@ -585,6 +717,7 @@ wss.on('connection', (ws) => {
       case 'shoot': handleShoot(me, msg, now); break;
       case 'melee': handleMelee(me, msg, now); break;
       case 'nade': handleNade(me, msg, now); break;
+      case 'door': handleDoor(me, msg, now); break;
       case 'bots': {
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));
@@ -607,14 +740,17 @@ wss.on('connection', (ws) => {
     players.delete(me.id);
     broadcast({ t: 'leave', id: me.id });
     broadcast({ t: 'chat', text: `${me.name} вышел` });
-    // Bots only play while people are online
-    if (!humans().length) for (const b of bots()) removeBot(b);
-    console.log(`- ${me.name} (#${me.id}) — players: ${players.size}`);
+    // Bots only play while people are online; an empty match starts over
+    if (!humans().length) {
+      for (const b of bots()) removeBot(b);
+      teamScore[0] = teamScore[1] = 0;
+      for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
+    }
+    console.log(`- ${me.name} (#${me.id}) [${mode}] — players: ${players.size}`);
   });
-});
+}
 
 // ---------- simulation loop ----------
-const r2 = (v) => Math.round(v * 100) / 100;
 let lastTick = Date.now();
 setInterval(() => {
   const now = Date.now();
@@ -627,6 +763,7 @@ setInterval(() => {
     for (let i = 0; i < sub; i++) stepNade(n, dt / sub, SOLIDS);
     if (now >= n.explodeAt) { explode(n); nades.delete(n.id); }
   }
+  knifeTick(now, dt);
 
   if (!players.size) return;
   for (const b of bots()) botTick(b, now, dt);
@@ -641,12 +778,27 @@ setInterval(() => {
     };
     if (p.c) s.c = 1;
     if (p.isBot) s.b = 1;
+    if (p.skin === 'f') s.s = 'f';
+    if (teams) s.tm = p.team;
     list.push(s);
   }
   const nl = [];
   for (const n of nades.values()) nl.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2) });
-  broadcast({ t: 'snap', ts: now, players: list, nades: nl });
+  const snap = { t: 'snap', ts: now, players: list, nades: nl };
+  if (teams) snap.sc = teamScore;
+  broadcast(snap);
 }, NET.tickMs);
+
+return { connect };
+}
+
+const r2 = (v) => Math.round(v * 100) / 100;
+const games = { ffa: createGame('ffa'), tdm: createGame('tdm') };
+wss.on('connection', (ws, req) => {
+  let mode = 'ffa';
+  try { if (new URL(req.url, 'http://x').searchParams.get('mode') === 'tdm') mode = 'tdm'; } catch { /* default */ }
+  games[mode].connect(ws);
+});
 
 server.listen(PORT, () => {
   console.log(`\n  Arena FPS server is running`);

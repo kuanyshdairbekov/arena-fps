@@ -47,6 +47,7 @@ export function setupTouch(actions) {
     <button class="tb" id="t-nade" aria-label="Граната">G</button>
     <button class="tb" id="t-switch" aria-label="Сменить оружие">⇄</button>
     <button class="tb" id="t-crouch" aria-label="Присесть">⤓</button>
+    <button class="tb" id="t-use" aria-label="Дверь">🚪</button>
   `;
 
   // ---- Look: drag anywhere on the right side ----
@@ -105,6 +106,7 @@ export function setupTouch(actions) {
   const crouchBtn = root.querySelector('#t-crouch');
   tap('#t-crouch', () => crouchBtn.classList.toggle('on', actions.crouch()));
   tap('#t-switch', actions.next);
+  tap('#t-use', actions.use);
   tap('#t-pause', actions.pause);
 }
 

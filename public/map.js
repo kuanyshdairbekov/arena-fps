@@ -5,13 +5,16 @@
 // a grand hall with a double staircase, a library gallery, a courtyard with a fountain,
 // a garage, a gazebo, and a back garden with a sunken pool and a pool house.
 
-const C = {
+export const C = {
   house: 0xd9cba3, inner: 0xc9b48a, wood: 0x7a5a3a, roof: 0x9c4a32,
   balcony: 0xbfae8a, hedge: 0x3d6b35, stone: 0xa0a4a8, gazebo: 0xe8e2d4,
   garage: 0x7c7f86, car: 0x8a2a2a, crate: 0xb07a3a, perim: 0x8c7d6a,
   low: 0x9a8d78, trunk: 0x5b3f26, leaf: 0x2f5a2a, step: 0x9c7d56,
   gold: 0xc9a227, column: 0xeee6d2, counter: 0x5a5f66, shelf: 0x4e3524, bed: 0x6d2233,
   tile: 0x7fb6c9, lounger: 0xf2efe6, parasol: 0xb8323a,
+  fence: 0x7b4636, pillar: 0xb9b0a0, asphalt: 0x55575c, lamp: 0x2b2e33,
+  facade1: 0xc8a27a, facade2: 0x9fb0b8, facade3: 0xd8c7a0, facade4: 0xa9786a,
+  sakura: 0xf4a7c4, door: 0x6e4526,
 };
 
 const boxes = [];
@@ -65,16 +68,46 @@ const win = (a, b, y = 0) => ({ a, b, lo: y + 1.0, hi: y + 2.4 });
 const GROUND = 0x6b6255;
 const POOL = { x0: -9, x1: 9, z0: -40, z1: -32, floor: -1.6 };
 const ground = (x0, x1, z0, z1) => { box(x0, x1, -2, 0, z0, z1, GROUND).ground = true; };
-ground(-42, 42, POOL.z1, 32);
+ground(-42, 42, POOL.z1, 49);
 ground(-42, 42, -50, POOL.z0);
 ground(-42, POOL.x0, POOL.z0, POOL.z1);
 ground(POOL.x1, 42, POOL.z0, POOL.z1);
 
 // ---------- Perimeter ----------
-box(-41, -40, 0, 8, -49, 31, C.perim);
-box(40, 41, 0, 8, -49, 31, C.perim);
+box(-41, -40, 0, 8, -49, 46, C.perim);
+box(40, 41, 0, 8, -49, 46, C.perim);
 box(-41, 41, 0, 8, -49, -48, C.perim);
-box(-41, 41, 0, 8, 30, 31, C.perim);
+
+// ---------- Street fence: tall brick fence with three gates ----------
+const FENCE_Z = 30.3, FENCE_H = 4;
+for (const [x0, x1] of [[-40, -32], [-28, -3], [3, 28], [32, 40]]) box(x0, x1, 0, FENCE_H, FENCE_Z - 0.3, FENCE_Z + 0.3, C.fence);
+for (const x of [-36, -32, -28, -22, -16, -9.5, -3, 3, 9.5, 16, 22, 28, 32, 36]) {
+  cbox(x, FENCE_Z, 0.8, 0.8, FENCE_H + 0.4, 0, C.pillar);
+}
+
+// ---------- Street outside the fence ----------
+// Row of town houses closing the street off
+for (const [x0, x1, h, c] of [[-41, -27, 11, C.facade1], [-27, -12, 9, C.facade2], [-12, 4, 12, C.facade3], [4, 19, 10, C.facade4], [19, 41, 11, C.facade1]]) {
+  box(x0, x1, 0, h, 45, 48, c).facade = true;
+  box(x0, x1, h, h + 0.4, 44.6, 48, C.roof);
+}
+// Parked cars along both kerbs (cover for the attackers)
+const CAR = [0x8a2a2a, 0x2a4a8a, 0xd9d4c7, 0x2f6b3a, 0x444a52];
+[[-27, 32.9], [-9, 32.9], [17, 32.9], [34, 32.9], [-32, 42.6], [-16, 42.6], [8, 42.6], [26, 42.6]].forEach(([x, z], i) => {
+  cbox(x, z, 4.2, 1.9, 1.0, 0, CAR[i % CAR.length]).car = true;
+  cbox(x + 0.3, z, 2.4, 1.7, 0.65, 1.0, CAR[i % CAR.length]).cabin = true;
+});
+// Street lamps and bins
+for (const x of [-20, 0, 20]) {
+  cbox(x, 31.4, 0.18, 0.18, 4.6, 0, C.lamp);
+  cbox(x, 31.9, 0.4, 1.2, 0.15, 4.6, C.lamp).lamp = true;
+}
+cbox(-37, 43.3, 2, 1.2, 1.3, 0, 0x2f5d3a);
+cbox(37, 43.3, 2, 1.2, 1.3, 0, 0x2f5d3a);
+deco.push({ minX: -40, maxX: 40, minZ: 30.6, maxZ: 45, color: C.asphalt, kind: 'asphalt' });
+deco.push({ minX: -40, maxX: 40, minZ: 30.6, maxZ: 32.6, color: 0x9a9890, y: 0.01, kind: 'paving' });
+deco.push({ minX: -40, maxX: 40, minZ: 43.6, maxZ: 45, color: 0x9a9890, y: 0.01, kind: 'paving' });
+for (let x = -36; x < 38; x += 6) deco.push({ minX: x, maxX: x + 3, minZ: 37.85, maxZ: 38.15, color: 0xe8e4d8, y: 0.012 });
 
 // ---------- Mansion (x -14..14, z -26..-6) ----------
 const F1 = 0, SLAB = 3.5, F2 = 3.8, TOP = 7, T = 0.4;
@@ -138,6 +171,20 @@ cbox(-10.5, -12, 1.6, 1, 0.8, F2, C.wood);      // reading desk
 // Bedroom (first floor east): bed, sofa
 cbox(10.5, -21, 2.2, 2.6, 0.7, F2, C.bed);
 cbox(9, -11, 3, 1, 1, F2, C.wood);
+
+// ---------- Wooden doors on the ground floor ----------
+// Each leaf turns around its hinge h: it lies along dir when closed and along n when open.
+const doors = [];
+const leaf = (hx, hz, dx, dz, w, nx, nz) => ({ h: [hx, hz], dir: [dx, dz], w, n: [nx, nz] });
+doors.push({ leaves: [leaf(-1.5, -6, 1, 0, 1.5, 0, -1), leaf(1.5, -6, -1, 0, 1.5, 0, -1)] }); // front, double
+doors.push({ leaves: [leaf(-10, -26, 1, 0, 2, 0, 1)] });      // back, west
+doors.push({ leaves: [leaf(10, -26, -1, 0, 2, 0, 1)] });      // back, east
+doors.push({ leaves: [leaf(-14, -16, 0, -1, 2, 1, 0)] });     // west side
+doors.push({ leaves: [leaf(14, -10, 0, -1, 2, -1, 0)] });     // east side
+doors.push({ leaves: [leaf(-5, -8.5, 0, -1, 1.5, -1, 0)] });  // hall -> dining
+doors.push({ leaves: [leaf(-5, -20.5, 0, -1, 1.5, -1, 0)] }); // hall -> dining (back)
+doors.push({ leaves: [leaf(5, -8.5, 0, -1, 1.5, 1, 0)] });    // hall -> kitchen
+doors.push({ leaves: [leaf(5, -23.2, 0, -1, 1.8, 1, 0)] });   // hall -> kitchen (back)
 
 // ---------- Courtyard ----------
 cbox(0, 8, 5, 5, 0.7, 0, C.stone);   // fountain basin
@@ -217,21 +264,31 @@ cbox(17.6, -44, 1.6, 1.6, 1.6, 0, C.crate);
 cbox(0, -45, 5, 1.2, 1.1, 0, C.low);
 
 // Trees: trunk + canopy
+// (drawn as rounded trees with apples by the client; these boxes are the collision)
 for (const [x, z] of [[20, -15], [30, -22], [-30, -21], [32, 23], [-34, 24], [-22, 18], [-26, -36], [36, -32], [-6, -46]]) {
-  cbox(x, z, 0.5, 0.5, 3.2, 0, C.trunk);
-  cbox(x, z, 3.2, 3.2, 2.2, 3.2, C.leaf);
+  cbox(x, z, 0.5, 0.5, 3.2, 0, C.trunk).tree = 'trunk';
+  cbox(x, z, 3.2, 3.2, 2.2, 3.2, C.leaf).tree = 'apple';
 }
+// One cherry blossom tree in the courtyard
+cbox(19, 10, 0.45, 0.45, 3, 0, C.trunk).tree = 'trunk';
+cbox(19, 10, 3.4, 3.4, 2, 3, C.sakura).tree = 'sakura';
 
+// Floors inside buildings (visual only, on top of the ground)
+deco.push({ minX: -13.8, maxX: 13.8, minZ: -25.8, maxZ: -6.2, color: 0x8a5a34, kind: 'planks', y: 0.008 });
+deco.push({ minX: 22.2, maxX: 33.8, minZ: -45.8, maxZ: -38.2, color: 0xb9b2a6, kind: 'tiles', y: 0.008 });
+deco.push({ minX: 24, maxX: 37.8, minZ: 2.2, maxZ: 15.8, color: 0x8d8c88, kind: 'asphalt', y: 0.008 });
+deco.push({ minX: -34, maxX: -26, minZ: 4, maxZ: 12, color: 0xb0a898, kind: 'paving', y: 0.008 });
 // Visual-only ground patches
 deco.push({ minX: -26, maxX: -10, minZ: 1, maxZ: 22, color: 0x4a7a3a });
 deco.push({ minX: 10, maxX: 22, minZ: 1, maxZ: 22, color: 0x4a7a3a });
-deco.push({ minX: -3, maxX: 3, minZ: -6, maxZ: 30, color: 0x8b8378 });
+deco.push({ minX: -3, maxX: 3, minZ: -6, maxZ: 30.6, color: 0x8b8378, kind: 'paving' });
 deco.push({ minX: -38, maxX: -16, minZ: -47, maxZ: -30, color: 0x4a7a3a });
 deco.push({ minX: 18, maxX: 38, minZ: -36, maxZ: -30, color: 0x4a7a3a });
 
 export const MAP = {
   name: 'Villa',
-  bounds: { minX: -42, maxX: 42, minZ: -50, maxZ: 32 },
+  bounds: { minX: -42, maxX: 42, minZ: -50, maxZ: 46 },
+  doors,
   boxes, // everything solid, including the ground pieces (flag `ground`)
   deco,
   // [x, y, z]
@@ -242,6 +299,13 @@ export const MAP = {
     [-10, 0, -21], [7, 0, -12], [-10, F2, -10],
     [-35, 0, -14], [34, 0, -12],
     [-25, 0, -33], [28, 0, -41], [12, 0, -46], [-3, POOL.floor, -36], [10, F2, -16],
+    [-20, 0, 38], [20, 0, 38], [0, 0, 40],
+  ],
+  // Team mode: the house team defends the mansion, the street team starts behind the fence
+  teamSpawns: [
+    [[-10, 0, -21], [-9, 0, -12], [7, 0, -12], [10, 0, -21], [-3, 0, -8], [3, 0, -8],
+      [-12, F2, -10], [-12, F2, -20], [8, F2, -24], [10, F2, -14]],
+    [[-34, 0, 38], [-24, 0, 40], [-14, 0, 37], [-5, 0, 40], [5, 0, 40], [14, 0, 37], [24, 0, 40], [34, 0, 38]],
   ],
   // Ammo crates refill reserve ammo and one grenade; medkits heal 50 HP
   pickups: [
@@ -252,6 +316,27 @@ export const MAP = {
     { type: 'med', p: [35, 0, -5] }, { type: 'med', p: [-35, 0, -26] }, { type: 'med', p: [-8, F2, -24] },
   ],
 };
+
+export const DOOR = { thick: 0.08, height: 2.75 };
+// Collision box of a door leaf, closed or open
+export function leafBox(l, open) {
+  const t = DOOR.thick / 2;
+  const [hx, hz] = l.h, [dx, dz] = l.dir, [nx, nz] = l.n;
+  let ax, az, bx, bz, px, pz;
+  if (!open) {
+    ax = hx + dx * 0.03; az = hz + dz * 0.03; bx = hx + dx * (l.w - 0.03); bz = hz + dz * (l.w - 0.03);
+    px = Math.abs(dz) * t; pz = Math.abs(dx) * t;
+  } else {
+    const cx = hx + dx * 0.05, cz = hz + dz * 0.05;
+    ax = cx + nx * 0.03; az = cz + nz * 0.03; bx = cx + nx * (l.w - 0.03); bz = cz + nz * (l.w - 0.03);
+    px = Math.abs(nz) * t; pz = Math.abs(nx) * t;
+  }
+  return {
+    minX: Math.min(ax, bx) - px, maxX: Math.max(ax, bx) + px,
+    minY: 0, maxY: DOOR.height,
+    minZ: Math.min(az, bz) - pz, maxZ: Math.max(az, bz) + pz,
+  };
+}
 
 export const PLAYER = {
   radius: 0.35,   // collision half-width
@@ -298,6 +383,12 @@ export const WEAPONS = {
   knife: {
     slot: 5, name: 'Нож', short: 'K', type: 'melee',
     dmg: 45, heavyDmg: 90, fireMs: 400, heavyMs: 1000, range: 2.4, speedMul: 1.12,
+  },
+  paw: {
+    slot: 7, name: 'Лапка', short: 'PW', type: 'gun', proj: true, auto: false,
+    dmg: 55, headMul: 2, fireMs: 380, mag: 8, reserve: 40, reloadMs: 1700,
+    spread: 0.01, adsSpread: 0.002, moveSpread: 0.012, recoil: 0.015,
+    speed: 45, gravity: 5, range: 120, speedMul: 1.05, adsFov: 62,
   },
   grenade: {
     slot: 6, name: 'Граната', short: 'G', type: 'nade',

@@ -56,6 +56,22 @@
   #bots select { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 6px; font-size: 14px; }
   #bots .btn-secondary { min-width: 0; padding: 8px 14px; }
   #bots .title { font-size: 13px; opacity: .7; }
+  #setup { display: flex; flex-direction: column; gap: 8px; background: #141821; border-radius: 12px; padding: 12px 16px; width: min(520px, 94vw); }
+  #setup .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+  #setup .lbl { font-size: 13px; opacity: .7; min-width: 64px; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg button { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  .seg button.on { background: #e11d48; border-color: #e11d48; font-weight: 700; }
+  #teamscore { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; gap: 2px; font-size: 16px; font-weight: 700; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  #teamscore span { padding: 5px 14px; background: rgba(0,0,0,.45); }
+  #teamscore .t0 { color: #93c5fd; border-radius: 8px 0 0 8px; border-bottom: 3px solid #3b82f6; }
+  #teamscore .t1 { color: #fca5a5; border-radius: 0 8px 8px 0; border-bottom: 3px solid #ef4444; }
+  #teamscore .mine { background: rgba(255,255,255,.14); }
+  #teamscore b { font-size: 20px; margin: 0 4px; }
+  body.touch #teamscore { top: 60px; }
+  #hint { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); background: rgba(0,0,0,.5); padding: 6px 14px; border-radius: 8px; font-size: 15px; display: none; pointer-events: none; }
+  #t-use { display: none !important; }
+  body.near-door #t-use { display: flex !important; }
 
   /* ---------- Menu ---------- */
   #overlay { position: fixed; inset: 0; background: rgba(8,10,15,.82); display: flex; align-items: center; justify-content: center; z-index: 20; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -113,6 +129,8 @@
   body.android #t-switch { right: 120px; bottom: 185px; width: 48px; height: 48px; }
   body.android #t-crouch { right: 50px; bottom: 222px; width: 48px; height: 48px; }
   body.android #t-crouch.on, body.ios #t-crouch.on { background: rgba(250,204,21,.7); }
+  body.android #t-use { right: 230px; bottom: 150px; width: 56px; height: 56px; background: rgba(140,90,40,.8); }
+  body.ios #t-use { right: calc(220px + env(safe-area-inset-right)); bottom: calc(140px + env(safe-area-inset-bottom)); background: rgba(160,110,60,.45); }
   body.android #t-pause { left: 50%; top: auto; bottom: 10px; transform: translateX(-50%); width: 44px; height: 32px; border-radius: 16px; font-size: 13px; }
 
   /* iOS: frosted glass, rounded squares, honouring the notch and home indicator */
@@ -156,6 +174,8 @@
     </div>
   </div>
   <div id="toast"></div>
+  <div id="teamscore"></div>
+  <div id="hint"></div>
   <div id="scoreboard">
     <div id="sb-stats"></div>
     <table><thead><tr><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">Пинг</th></tr></thead><tbody id="sb-body"></tbody></table>
@@ -165,8 +185,16 @@
   <div id="overlay">
     <div class="menu">
       <h1>ARENA</h1>
-      <div class="sub">Карта: Вилла</div>
+      <div class="sub" id="sub">Карта: Вилла</div>
       <input id="name" maxlength="16" placeholder="Ваш ник" autocomplete="off">
+      <div id="setup">
+        <div class="row"><span class="lbl">Режим</span>
+          <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button></div></div>
+        <div class="row" id="team-row"><span class="lbl">Сторона</span>
+          <div class="seg" id="team-seg"><button data-v="0">🏠 Дом (защита)</button><button data-v="1">🚗 Улица (атака)</button><button data-v="-1">Авто</button></div></div>
+        <div class="row"><span class="lbl">Скин</span>
+          <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский (аниме)</button></div></div>
+      </div>
       <button class="btn" id="play">ИГРАТЬ</button>
       <div id="bots">
         <div class="title">Боты <span id="bot-count"></span></div>
@@ -187,7 +215,8 @@
       <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
       <div id="controls">
         WASD — движение · Пробел — прыжок · Shift — бег · C — присесть · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
-        1–6 или колесо — оружие · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка · Tab — счёт · Esc — меню<br>
+        1–7 или колесо — оружие (7 — Лапка, стреляет ножами) · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка<br>
+        E — открыть/закрыть дверь · Tab — счёт · Esc — меню<br>
         Ящики с патронами и аптечки на карте восстанавливаются каждые 20 сек
       </div>
     </div>
