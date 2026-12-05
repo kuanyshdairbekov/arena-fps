@@ -4,7 +4,7 @@ import { hitWorld, stepPlayer, stepNade, CROUCH } from './physics.js';
 import { SERVER_URL } from './config.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
 import { initAudio, play, setListener } from './audio.js';
-import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH } from './touch.js';
+import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -1672,7 +1672,7 @@ function showMenu() {
   playing = false;
   document.body.classList.remove('playing');
   ui.overlay.style.display = 'flex';
-  keys.clear(); mouseDown = false; touch.fire = false;
+  keys.clear(); mouseDown = false; releaseAllTouches();
   cancelNade(); nadeKeyHeld = false;
   if (!settings.toggleAim) aiming = false;
   if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; }

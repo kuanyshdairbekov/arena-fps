@@ -110,13 +110,33 @@ export function setupTouch(actions) {
   tap('#t-pause', actions.pause);
 }
 
+// Every drag in progress, so all of them can be released at once (menu, app switch)
+const activeDrags = new Set();
+export function releaseAllTouches() {
+  for (const end of [...activeDrags]) end();
+  touch.move.x = touch.move.y = 0;
+  touch.sprint = false;
+  touch.fire = false;
+}
+addEventListener('blur', releaseAllTouches);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAllTouches(); });
+
 // Pointer tracking for one element; supports several fingers on different elements.
+// Phones sometimes never deliver the finger's "up" event (system gestures, pop-ups);
+// a new touch on the element then replaces the stale one instead of being ignored.
 function trackDrag(el, onStart, onMove, onEnd) {
   let id = null, lx = 0, ly = 0;
+  const release = () => {
+    if (id === null) return;
+    id = null;
+    activeDrags.delete(release);
+    onEnd?.();
+  };
   el.addEventListener('pointerdown', (e) => {
-    if (id !== null) return;
     e.preventDefault();
+    if (id !== null) release();
     id = e.pointerId; lx = e.clientX; ly = e.clientY;
+    activeDrags.add(release);
     el.setPointerCapture?.(id);
     onStart?.(e.clientX, e.clientY);
   });
@@ -127,13 +147,10 @@ function trackDrag(el, onStart, onMove, onEnd) {
     lx = e.clientX; ly = e.clientY;
     onMove?.(dx, dy, e.clientX, e.clientY);
   });
-  const end = (e) => {
-    if (e.pointerId !== id) return;
-    id = null;
-    onEnd?.();
-  };
+  const end = (e) => { if (e.pointerId === id) release(); };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  el.addEventListener('lostpointercapture', end);
 }
 
 // Fullscreen + landscape lock where the platform allows it (Android / Chrome).

@@ -14,6 +14,33 @@ export function hitWorld(solids, x, y, z, h = PLAYER.height) {
   return null;
 }
 
+// If the player ended up inside something (a door swung onto them, lag, a bad spawn),
+// move them out the shortest way: up onto a low box, otherwise sideways out of it.
+export function unstick(s, solids, h = PLAYER.height) {
+  const p = s.pos;
+  for (let iter = 0; iter < 6; iter++) {
+    const b = hitWorld(solids, p.x, p.y, p.z, h);
+    if (!b) return iter > 0;
+    if (b.ground || (b.maxY - p.y <= STEP && !hitWorld(solids, p.x, b.maxY, p.z, h))) {
+      p.y = b.maxY;
+      continue;
+    }
+    const pushes = [
+      ['x', b.minX - R - 0.02 - p.x], ['x', b.maxX + R + 0.02 - p.x],
+      ['z', b.minZ - R - 0.02 - p.z], ['z', b.maxZ + R + 0.02 - p.z],
+    ].sort((a, c) => Math.abs(a[1]) - Math.abs(c[1]));
+    let freed = false;
+    for (const [ax, d] of pushes) {
+      p[ax] += d;
+      if (!hitWorld(solids, p.x, p.y, p.z, h)) { freed = true; break; }
+      p[ax] -= d;
+    }
+    // Still blocked by something else: leave this box anyway and try again
+    if (!freed) p[pushes[0][0]] += pushes[0][1];
+  }
+  return true;
+}
+
 // s: { pos: {x,y,z}, vel: {x,y,z}, onGround, crouch }
 // inp: { wx, wz (unit direction or 0), speed, jump, crouch }
 export function stepPlayer(s, inp, dt, solids) {
@@ -21,6 +48,7 @@ export function stepPlayer(s, inp, dt, solids) {
   else if (s.crouch && !hitWorld(solids, s.pos.x, s.pos.y, s.pos.z, PLAYER.height)) s.crouch = false;
   const h = s.crouch ? CROUCH.height : PLAYER.height;
   const p = s.pos, v = s.vel;
+  unstick(s, solids, h);
 
   const accel = s.onGround ? 14 : 3;
   v.x += (inp.wx * inp.speed - v.x) * Math.min(1, accel * dt);

@@ -5,7 +5,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MAP, PLAYER, HITBOX, WEAPONS, NET, leafBox } from './public/map.js';
-import { CROUCH, stepPlayer, stepNade } from './public/physics.js';
+import { CROUCH, stepPlayer, stepNade, hitWorld } from './public/physics.js';
 import { buildNav } from './nav.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -98,6 +98,7 @@ function pickSpawn(me) {
   const list = teams ? MAP.teamSpawns[me.team] : MAP.spawns;
   let best = list[0], bestScore = -1;
   for (const s of list) {
+    if (hitWorld(SOLIDS, s[0], s[1], s[2])) continue; // e.g. a door swung over it
     let minD = Infinity;
     for (const p of players.values()) {
       if (!enemies(p, me) || !p.alive) continue;
@@ -327,7 +328,7 @@ function knifeTick(now, dt) {
 
 // ---------- doors ----------
 function doorBlocked(i, open) {
-  const R = PLAYER.radius;
+  const R = PLAYER.radius + 0.3; // margin: positions from phones arrive late
   for (const l of MAP.doors[i].leaves) {
     const b = leafBox(l, open);
     for (const p of players.values()) {
