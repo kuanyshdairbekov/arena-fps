@@ -57,6 +57,9 @@ const ROAM = nav.reachableFrom(nav.nearest(MAP.spawns[0]));
 console.log(`Nav graph: ${nav.nodes.length} points, ${ROAM.length} reachable`);
 const PICKUP_RESPAWN_MS = 20000;
 const TEAM_NAMES = ['Дом', 'Улица'];
+// Rounds: 20 minutes of play, then a results screen and a short break before the next one
+const ROUND_MS = (Number(process.env.ROUND_MIN) || 20) * 60 * 1000;
+const BREAK_MS = (Number(process.env.BREAK_SEC) || 15) * 1000;
 
 // ---------- one match ----------
 // Two matches run side by side: 'ffa' (everyone against everyone) and 'tdm'
@@ -110,7 +113,43 @@ function pickSpawn(me) {
   return best;
 }
 
+// ---------- rounds ----------
+let roundEnd = 0;     // when the current round ends (0: no round, nobody is playing)
+let breakUntil = 0;   // during the results break: when the next round starts
+let lastResult = null;
+function startRound(now) {
+  roundEnd = now + ROUND_MS;
+  breakUntil = 0;
+  lastResult = null;
+  teamScore[0] = teamScore[1] = 0;
+  nades.clear(); knives.clear();
+  for (const pk of pickups) pk.active = true;
+  for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
+  broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
+  for (const p of players.values()) { p.kills = 0; p.deaths = 0; spawn(p); }
+}
+function endRound(now) {
+  breakUntil = now + BREAK_MS;
+  const rows = [...players.values()]
+    .map((p) => ({ id: p.id, n: p.name, k: p.kills, d: p.deaths, b: p.isBot ? 1 : 0, tm: teams ? p.team : undefined, s: p.skin === 'f' ? 'f' : undefined }))
+    .sort((a, b) => b.k - a.k || a.d - b.d);
+  let winner;
+  if (teams) winner = teamScore[0] === teamScore[1] ? -1 : teamScore[0] > teamScore[1] ? 0 : 1;
+  else winner = rows.length && !(rows[1] && rows[1].k === rows[0].k && rows[1].d === rows[0].d) ? rows[0].id : -1;
+  lastResult = { t: 'end', mode, rows, winner, sc: teams ? teamScore.slice() : undefined, ms: BREAK_MS };
+  for (const p of players.values()) p.alive = false;
+  nades.clear(); knives.clear();
+  broadcast(lastResult);
+}
+function roundTick(now) {
+  if (!humans().length) return;
+  if (!roundEnd) startRound(now);
+  else if (breakUntil && now >= breakUntil) startRound(now);
+  else if (!breakUntil && now >= roundEnd) endRound(now);
+}
+
 function spawn(p) {
+  if (breakUntil) { p.alive = false; return; } // nobody plays during the results break
   const [x, y, z] = pickSpawn(p);
   p.p = [x, y, z];
   p.c = false;
@@ -216,7 +255,8 @@ function applyDamage(victim, attacker, dmg, w, head, from) {
       if (teams) teamScore[attacker.team]++;
     } else attacker.kills = Math.max(0, attacker.kills - 1);
     broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w });
-    setTimeout(() => { if (players.has(victim.id)) spawn(victim); }, RESPAWN_MS);
+    const seq = victim.seq;
+    setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
   }
 }
 
@@ -695,7 +735,11 @@ function connect(ws) {
         pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)),
       });
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
-      spawn(me);
+      if (!roundEnd) startRound(now); // first player starts the round (and spawns)
+      else {
+        spawn(me);
+        if (breakUntil && lastResult) send(ws, { ...lastResult, ms: breakUntil - now });
+      }
       console.log(`+ ${name} (#${me.id}) [${mode}] — players: ${players.size}`);
       return;
     }
@@ -746,6 +790,8 @@ function connect(ws) {
       for (const b of bots()) removeBot(b);
       teamScore[0] = teamScore[1] = 0;
       for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
+      roundEnd = breakUntil = 0;
+      lastResult = null;
     }
     console.log(`- ${me.name} (#${me.id}) [${mode}] — players: ${players.size}`);
   });
@@ -767,6 +813,7 @@ setInterval(() => {
   knifeTick(now, dt);
 
   if (!players.size) return;
+  roundTick(now);
   for (const b of bots()) botTick(b, now, dt);
   pickupTick(now);
 
@@ -786,6 +833,8 @@ setInterval(() => {
   const nl = [];
   for (const n of nades.values()) nl.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2) });
   const snap = { t: 'snap', ts: now, players: list, nades: nl };
+  // seconds left in the round, or in the break (negative)
+  snap.tl = breakUntil ? -Math.ceil((breakUntil - now) / 1000) : Math.max(0, Math.ceil((roundEnd - now) / 1000));
   if (teams) snap.sc = teamScore;
   broadcast(snap);
 }, NET.tickMs);

@@ -16,6 +16,8 @@ const ui = {
   sb: $('scoreboard'), sbBody: $('sb-body'), sbStats: $('sb-stats'), stats: $('stats'), scope: $('scope'), crosshair: $('crosshair'),
   toast: $('toast'), botDiff: $('bot-diff'), botAdd: $('bot-add'), botAdd3: $('bot-add3'), botClear: $('bot-clear'), botCount: $('bot-count'),
   setup: $('setup'), teamRow: $('team-row'), teamScore: $('teamscore'), hint: $('hint'), sub: $('sub'),
+  end: $('endscreen'), endTitle: $('end-title'), endSub: $('end-sub'), endBody: $('end-body'), endTimer: $('end-timer'),
+  scoreBtn: $('open-score'), sbClose: $('sb-close'),
 };
 // Match choices made in the menu before joining
 const choice = {
@@ -981,6 +983,9 @@ function removeRemote(id) {
 }
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 let teamMode = false, teamScore = [0, 0];
+let timeLeft = null;         // seconds left in the round; negative during the results break
+let endShown = false;
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 // Interpolate the remote's buffered snapshots at render time rt
 function sampleRemote(r, rt) {
@@ -1275,6 +1280,13 @@ function onMessage(m) {
       }
       break;
     case 'door': setDoor(m.i, !!m.o); break;
+    case 'end': showEndScreen(m); break;
+    case 'round':
+      hideEndScreen();
+      (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
+      for (const [id, k] of knifeObjs) { dropKnife(k); knifeObjs.delete(id); }
+      killfeed('<span style="opacity:.85">Новый раунд!</span>');
+      break;
     case 'kf': {
       const mine = m.id === me.id && localKnives.get(m.k);
       if (mine) { localKnives.delete(m.k); knifeObjs.set(m.n, mine); break; }
@@ -1312,6 +1324,7 @@ function onMessage(m) {
     }
     case 'spawn':
       if (m.id === me.id) {
+        hideEndScreen();
         me.pos.fromArray(m.p);
         me.vel.set(0, 0, 0);
         me.yaw = m.yaw; me.pitch = 0;
@@ -1331,6 +1344,7 @@ function onMessage(m) {
       clockOffset = clockOffset === null || off < clockOffset ? off : clockOffset + (off - clockOffset) * 0.02;
       lastSnap = m.players;
       if (m.sc) teamScore = m.sc;
+      if (Number.isFinite(m.tl)) timeLeft = m.tl;
       const seen = new Set();
       for (const p of m.players) {
         seen.add(p.id);
@@ -1540,6 +1554,41 @@ function throwPawKnife(def, origin, base, spread) {
   if (me.ammo[me.w] === 0) startReload(performance.now() + 150);
 }
 
+// ---- End of round: results window ----
+function showEndScreen(m) {
+  endShown = true;
+  me.alive = false; aiming = false; me.nadeAiming = false;
+  scoreboardOpen = false;
+  ui.center.textContent = '';
+  const nameCell = (r) => `${esc(r.n)}${r.b ? ' <span class="tag">BOT</span>' : ''}${r.s === 'f' ? ' ♀' : ''}`;
+  if (m.mode === 'tdm') {
+    const [a, b] = m.sc;
+    if (m.winner === -1) ui.endTitle.innerHTML = 'Ничья';
+    else ui.endTitle.innerHTML = `Победила команда <span style="color:${TEAM_CSS[m.winner]}">«${TEAM_NAME[m.winner]}»</span>`;
+    const mine = me.team === m.winner ? 'Ваша команда победила!' : m.winner === -1 ? '' : 'Ваша команда проиграла';
+    ui.endSub.innerHTML = `<span style="color:${TEAM_CSS[0]}">Дом ${a}</span> : <span style="color:${TEAM_CSS[1]}">${b} Улица</span>`
+      + (mine ? `<br><span style="font-size:15px;opacity:.85">${mine}</span>` : '');
+  } else {
+    const w = m.rows.find((r) => r.id === m.winner);
+    ui.endTitle.innerHTML = w ? `Победитель: <span style="color:#facc15">${esc(w.n)}</span>` : 'Ничья';
+    const place = m.rows.findIndex((r) => r.id === me.id) + 1;
+    ui.endSub.innerHTML = place ? `Ваше место: <b>${place}</b> из ${m.rows.length}` : '';
+  }
+  const best = m.rows[0];
+  ui.endBody.innerHTML = m.rows.map((r, i) => {
+    const style = m.mode === 'tdm' ? ` style="border-left:4px solid ${TEAM_CSS[r.tm ?? 0]}"` : '';
+    const kd = (r.k / Math.max(1, r.d)).toFixed(2);
+    return `<tr class="${r.id === me.id ? 'me' : ''}"><td class="n">${i + 1}</td><td${style}>${nameCell(r)}${r === best && r.k > 0 ? ' 🏆' : ''}</td>`
+      + `<td class="n">${r.k}</td><td class="n">${r.d}</td><td class="n">${kd}</td></tr>`;
+  }).join('');
+  ui.endTimer.textContent = `Новый раунд через ${Math.round(m.ms / 1000)} сек`;
+  ui.end.style.display = 'flex';
+}
+function hideEndScreen() {
+  endShown = false;
+  ui.end.style.display = 'none';
+}
+
 function useDoor() {
   const i = nearDoor();
   if (i >= 0) sendMsg({ t: 'door', i });
@@ -1675,7 +1724,7 @@ function showMenu() {
   keys.clear(); mouseDown = false; releaseAllTouches();
   cancelNade(); nadeKeyHeld = false;
   if (!settings.toggleAim) aiming = false;
-  if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; }
+  if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; }
 }
 function hideMenu() {
   playing = true;
@@ -1707,6 +1756,11 @@ ui.botDiff.onchange = () => localStorage.setItem('arena-bot-diff', ui.botDiff.va
 ui.botAdd.onclick = () => botCommand({ t: 'bots', action: 'add', n: 1, difficulty: ui.botDiff.value });
 ui.botAdd3.onclick = () => botCommand({ t: 'bots', action: 'add', n: 3, difficulty: ui.botDiff.value });
 ui.botClear.onclick = () => { pendingBots.length = 0; botCommand({ t: 'bots', action: 'clear' }); };
+
+// Score from the menu (phones have no Tab key); tap the table or ✕ to close it
+ui.scoreBtn.onclick = () => { scoreboardOpen = true; };
+ui.sbClose.onclick = () => { scoreboardOpen = false; };
+ui.sb.addEventListener('pointerdown', (e) => { if (IS_TOUCH || !playing) { e.stopPropagation(); scoreboardOpen = false; } });
 
 ui.settingsBtn.onclick = () => {
   ui.settings.classList.toggle('open');
@@ -1779,6 +1833,7 @@ setupTouch({
   nadeUp: () => quickNadeUp(),
   crouch: () => { me.crouchToggle = !me.crouchToggle; return me.crouchToggle; },
   use: () => useDoor(),
+  score: () => { scoreboardOpen = !scoreboardOpen; return scoreboardOpen; },
   next: () => cycleWeapon(1),
   pause: () => showMenu(),
 });
@@ -1828,11 +1883,16 @@ function updateHUD(now, dt) {
     ui.botCount.textContent = nb ? `(в игре: ${nb})` : '';
   }
 
-  // Team score at the top of the screen
-  ui.teamScore.style.display = teamMode && me.seq > 0 ? 'flex' : 'none';
-  if (teamMode) {
-    ui.teamScore.innerHTML = `<span class="t0${me.team === 0 ? ' mine' : ''}">ДОМ <b>${teamScore[0]}</b></span>`
-      + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${teamScore[1]}</b> УЛИЦА</span>`;
+  // Round timer (and team score) at the top of the screen
+  ui.teamScore.style.display = me.seq > 0 && timeLeft !== null ? 'flex' : 'none';
+  if (timeLeft !== null) {
+    const t = timeLeft >= 0 ? fmtTime(timeLeft) : 'итоги';
+    const timer = `<span class="time${timeLeft >= 0 && timeLeft <= 60 ? ' low' : ''}">${t}</span>`;
+    ui.teamScore.innerHTML = teamMode
+      ? `<span class="t0${me.team === 0 ? ' mine' : ''}">ДОМ <b>${teamScore[0]}</b></span>${timer}`
+        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${teamScore[1]}</b> УЛИЦА</span>`
+      : timer;
+    if (endShown && timeLeft < 0) ui.endTimer.textContent = `Новый раунд через ${-timeLeft} сек`;
   }
   // Door hint
   const dIdx = playing ? nearDoor() : -1;
@@ -1840,14 +1900,16 @@ function updateHUD(now, dt) {
   if (dIdx >= 0) ui.hint.textContent = `${IS_TOUCH ? '🚪' : 'E'} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`;
   document.body.classList.toggle('near-door', dIdx >= 0);
 
-  // Scoreboard (Tab): FPS and ping on top, bots marked
+  // Scoreboard (Tab / 📊 / menu button): FPS and ping on top, bots marked
   ui.sb.style.display = scoreboardOpen ? 'block' : 'none';
+  document.getElementById('t-score')?.classList.toggle('on', scoreboardOpen);
   if (scoreboardOpen) {
     const people = lastSnap.filter((p) => !p.b).length;
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
     ui.sbStats.innerHTML = `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${lastSnap.length - people}</b></span>`
-      + (teamMode ? `<span style="color:${TEAM_CSS[0]}">Дом <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">Улица <b>${teamScore[1]}</b></span>` : '');
+      + (teamMode ? `<span style="color:${TEAM_CSS[0]}">Дом <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">Улица <b>${teamScore[1]}</b></span>` : '')
+      + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : '');
     const rows = [...lastSnap].sort((a, b) => (teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || b.k - a.k || a.d - b.d);
     ui.sbBody.innerHTML = rows.map((p) => {
       const ping = p.b ? 'BOT' : p.id === me.id ? Math.round(rtt) : p.r;

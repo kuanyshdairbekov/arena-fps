@@ -41,7 +41,27 @@
   @keyframes fade { 0%, 80% { opacity: 1 } 100% { opacity: 0 } }
   #center-msg { position: fixed; top: 30%; width: 100%; text-align: center; font-size: 26px; font-weight: 700; text-shadow: 0 2px 6px #000; pointer-events: none; }
   #stats { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; pointer-events: none; }
-  #scoreboard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(10,12,18,.9); border-radius: 12px; padding: 18px 26px; min-width: 420px; display: none; }
+  #scoreboard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(10,12,18,.92); border-radius: 12px; padding: 18px 26px; min-width: min(420px, 94vw); max-height: 92vh; overflow-y: auto; display: none; z-index: 25; }
+  #sb-close { position: absolute; top: 6px; right: 10px; background: none; border: 0; color: #fff; font-size: 20px; opacity: .7; cursor: pointer; display: none; }
+  body.touch #sb-close, body:not(.playing) #sb-close { display: block; }
+  body.touch #scoreboard { padding: 12px 16px; font-size: 14px; }
+  #teamscore .time { color: #fff; background: rgba(0,0,0,.6); min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; border-radius: 8px; }
+  #teamscore .t0 + .time, #teamscore .time:has(+ .t1) { border-radius: 0; }
+  #teamscore .time.low { color: #fca5a5; }
+  #endscreen { position: fixed; inset: 0; z-index: 22; display: none; align-items: center; justify-content: center; background: rgba(6,8,12,.72); padding: 12px; }
+  #endscreen .box { background: #141821; border-radius: 14px; padding: 20px 26px; width: min(560px, 96vw); max-height: 94vh; overflow-y: auto; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+  #endscreen .lbl { font-size: 12px; letter-spacing: .12em; opacity: .6; text-transform: uppercase; }
+  #end-title { font-size: 28px; font-weight: 800; margin: 6px 0; }
+  #end-sub { font-size: 20px; font-weight: 700; margin-bottom: 12px; }
+  #endscreen table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  #endscreen th, #endscreen td { padding: 5px 8px; text-align: left; }
+  #endscreen th { font-size: 11px; opacity: .6; text-transform: uppercase; }
+  #endscreen .n { text-align: right; font-variant-numeric: tabular-nums; }
+  #endscreen tr.me td { color: #facc15; }
+  #endscreen .tag { font-size: 10px; color: #ff8a80; }
+  #end-timer { margin-top: 12px; font-size: 14px; opacity: .75; }
+  body.touch #endscreen .box { padding: 12px 16px; }
+  body.touch #end-title { font-size: 22px; }
   #scoreboard table { width: 100%; border-collapse: collapse; }
   #scoreboard th, #scoreboard td { padding: 5px 10px; text-align: left; }
   #scoreboard th { font-size: 12px; opacity: .6; text-transform: uppercase; }
@@ -129,6 +149,11 @@
   body.android #t-switch { right: 120px; bottom: 185px; width: 48px; height: 48px; }
   body.android #t-crouch { right: 50px; bottom: 222px; width: 48px; height: 48px; }
   body.android #t-crouch.on, body.ios #t-crouch.on { background: rgba(250,204,21,.7); }
+  body.android #t-score { left: calc(50% + 34px); top: auto; bottom: 10px; width: 44px; height: 32px; border-radius: 16px; font-size: 15px; }
+  body.ios #t-score { left: calc(50% + 34px); bottom: calc(6px + env(safe-area-inset-bottom)); width: 46px; height: 30px; border-radius: 15px; font-size: 14px; }
+  body.android #t-pause { margin-left: -28px; }
+  body.ios #t-pause { margin-left: -28px; }
+  #t-score.on { background: rgba(250,204,21,.6) !important; }
   body.android #t-use { right: 230px; bottom: 150px; width: 56px; height: 56px; background: rgba(140,90,40,.8); }
   body.ios #t-use { right: calc(220px + env(safe-area-inset-right)); bottom: calc(140px + env(safe-area-inset-bottom)); background: rgba(160,110,60,.45); }
   body.android #t-pause { left: 50%; top: auto; bottom: 10px; transform: translateX(-50%); width: 44px; height: 32px; border-radius: 16px; font-size: 13px; }
@@ -176,7 +201,15 @@
   <div id="toast"></div>
   <div id="teamscore"></div>
   <div id="hint"></div>
+  <div id="endscreen"><div class="box">
+    <div class="lbl">Раунд окончен</div>
+    <div id="end-title"></div>
+    <div id="end-sub"></div>
+    <table><thead><tr><th class="n">#</th><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">У/С</th></tr></thead><tbody id="end-body"></tbody></table>
+    <div id="end-timer"></div>
+  </div></div>
   <div id="scoreboard">
+    <button id="sb-close" aria-label="Закрыть">✕</button>
     <div id="sb-stats"></div>
     <table><thead><tr><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">Пинг</th></tr></thead><tbody id="sb-body"></tbody></table>
   </div>
@@ -209,6 +242,7 @@
           <button class="btn-secondary" id="bot-clear">Убрать</button>
         </div>
       </div>
+      <button class="btn-secondary" id="open-score" style="display:none">Счёт матча</button>
       <button class="btn-secondary" id="open-settings">Настройки</button>
       <div id="settings"></div>
       <div id="status"></div>
@@ -216,7 +250,7 @@
       <div id="controls">
         WASD — движение · Пробел — прыжок · Shift — бег · C — присесть · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
         1–7 или колесо — оружие (7 — Лапка, стреляет ножами) · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка<br>
-        E — открыть/закрыть дверь · Tab — счёт · Esc — меню<br>
+        E — открыть/закрыть дверь · Tab — счёт · Esc — меню · Раунд длится 20 минут, затем итоги<br>
         Ящики с патронами и аптечки на карте восстанавливаются каждые 20 сек
       </div>
     </div>

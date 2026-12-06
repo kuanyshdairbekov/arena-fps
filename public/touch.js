@@ -48,6 +48,7 @@ export function setupTouch(actions) {
     <button class="tb" id="t-switch" aria-label="Сменить оружие">⇄</button>
     <button class="tb" id="t-crouch" aria-label="Присесть">⤓</button>
     <button class="tb" id="t-use" aria-label="Дверь">🚪</button>
+    <button class="tb" id="t-score" aria-label="Счёт">📊</button>
   `;
 
   // ---- Look: drag anywhere on the right side ----
@@ -107,6 +108,8 @@ export function setupTouch(actions) {
   tap('#t-crouch', () => crouchBtn.classList.toggle('on', actions.crouch()));
   tap('#t-switch', actions.next);
   tap('#t-use', actions.use);
+  const scoreBtn = root.querySelector('#t-score');
+  tap('#t-score', () => scoreBtn.classList.toggle('on', actions.score()));
   tap('#t-pause', actions.pause);
 }
 
