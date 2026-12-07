@@ -14,6 +14,7 @@ const RESPAWN_MS = 3000;
 
 // ---------- static file server ----------
 const ROOTS = {
+  '/vendor/jsm/': path.join(__dirname, 'node_modules', 'three', 'examples', 'jsm'),
   '/vendor/': path.join(__dirname, 'node_modules', 'three', 'build'),
   '/': path.join(__dirname, 'public'),
 };
@@ -36,7 +37,7 @@ const server = http.createServer((req, res) => {
     return res.end("export const SERVER_URL = '';\n");
   }
   if (urlPath === '/health') { res.writeHead(200); return res.end('ok'); }
-  const prefix = urlPath.startsWith('/vendor/') ? '/vendor/' : '/';
+  const prefix = urlPath.startsWith('/vendor/jsm/') ? '/vendor/jsm/' : urlPath.startsWith('/vendor/') ? '/vendor/' : '/';
   const root = ROOTS[prefix];
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
   if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
@@ -68,8 +69,8 @@ function createGame(mode) {
 const teams = mode === 'tdm';
 const players = new Map(); // id -> player (humans and bots)
 const nades = new Map();   // id -> grenade
-const knives = new Map();  // id -> knife thrown by the paw
-let nextNade = 1, nextKnife = 1;
+const rockets = new Map(); // id -> rocket fired by the launcher
+let nextNade = 1, nextRocket = 1;
 const teamScore = [0, 0];
 
 const doorOpen = MAP.doors.map(() => false);
@@ -122,7 +123,7 @@ function startRound(now) {
   breakUntil = 0;
   lastResult = null;
   teamScore[0] = teamScore[1] = 0;
-  nades.clear(); knives.clear();
+  nades.clear(); rockets.clear();
   for (const pk of pickups) pk.active = true;
   for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
   broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
@@ -138,7 +139,7 @@ function endRound(now) {
   else winner = rows.length && !(rows[1] && rows[1].k === rows[0].k && rows[1].d === rows[0].d) ? rows[0].id : -1;
   lastResult = { t: 'end', mode, rows, winner, sc: teams ? teamScore.slice() : undefined, ms: BREAK_MS };
   for (const p of players.values()) p.alive = false;
-  nades.clear(); knives.clear();
+  nades.clear(); rockets.clear();
   broadcast(lastResult);
 }
 function roundTick(now) {
@@ -277,7 +278,7 @@ function handleShoot(shooter, msg, now) {
   if (Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 2.5) return;
   const dirs = (Array.isArray(msg.d) ? msg.d : []).slice(0, def.pellets || 1).map(norm).filter(Boolean);
   if (!dirs.length) return;
-  if (def.proj) { throwKnife(shooter, o, dirs[0], now, msg.k); return; }
+  if (def.proj) { fireRocket(shooter, o, dirs[0], now, msg.k); return; }
 
   const t = rewindTime(shooter, now);
   const targets = [];
@@ -327,18 +328,18 @@ function rayPlayer(o, d, v, t, max) {
   return hit ? { t: best, head } : null;
 }
 
-// ---------- paw: throws knives that fly in an arc ----------
-function throwKnife(p, o, d, now, k) {
-  const def = WEAPONS.paw;
-  const id = nextKnife++;
+// ---------- rocket launcher: a rocket flies almost straight and explodes on impact ----------
+function fireRocket(p, o, d, now, k) {
+  const def = WEAPONS.rpg;
+  const id = nextRocket++;
   const v = d.map((c) => c * def.speed);
-  knives.set(id, { id, owner: p.id, team: p.team, from: o.slice(), p: o.slice(), v, born: now, lag: now - rewindTime(p, now) });
-  broadcast({ t: 'kf', id: p.id, n: id, p: o, v, k: Number.isFinite(k) ? k : undefined });
+  rockets.set(id, { id, owner: p.id, team: p.team, from: o.slice(), p: o.slice(), v, born: now, lag: now - rewindTime(p, now) });
+  broadcast({ t: 'rf', id: p.id, n: id, p: o, v, k: Number.isFinite(k) ? k : undefined });
 }
-function knifeTick(now, dt) {
-  const def = WEAPONS.paw;
-  const sub = 3, h = dt / sub;
-  for (const kn of knives.values()) {
+function rocketTick(now, dt) {
+  const def = WEAPONS.rpg;
+  const sub = 4, h = dt / sub;
+  for (const kn of rockets.values()) {
     const owner = players.get(kn.owner);
     let end = null, victim = null, head = false;
     for (let s = 0; s < sub && !end; s++) {
@@ -352,16 +353,15 @@ function knifeTick(now, dt) {
         const r = rayPlayer(o, d, v, now - kn.lag, best);
         if (r && r.t < best) { best = r.t; victim = v; head = r.head; }
       }
-      if (best < len) end = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
+      // stop a little short of a wall so the blast is on our side of it
+      if (best < len) { const b = victim ? best : Math.max(0, best - 0.25); end = [o[0] + d[0] * b, o[1] + d[1] * b, o[2] + d[2] * b]; }
       else { kn.p = [o[0] + step[0], o[1] + step[1], o[2] + step[2]]; kn.v[1] -= def.gravity * h; }
     }
+    if (!end && now - kn.born > 4000) end = kn.p;
     if (end) {
-      knives.delete(kn.id);
-      broadcast({ t: 'kx', n: kn.id, p: end.map(r2), s: victim ? 0 : 1 });
-      if (victim && owner) applyDamage(victim, owner, def.dmg * (head ? def.headMul : 1), 'paw', head, kn.from);
-    } else if (now - kn.born > 3000) {
-      knives.delete(kn.id);
-      broadcast({ t: 'kx', n: kn.id, p: kn.p.map(r2), s: 0 });
+      rockets.delete(kn.id);
+      broadcast({ t: 'rx', n: kn.id, p: end.map(r2) });
+      if (owner) blast(end, owner, def, 'rpg', victim);
     }
   }
 }
@@ -448,19 +448,27 @@ function handleNade(p, msg, now) {
 }
 
 function explode(n) {
-  const def = WEAPONS.grenade;
   const owner = players.get(n.owner);
   broadcast({ t: 'boom', n: n.id, p: n.p });
+  if (owner) blast(n.p, owner, WEAPONS.grenade, 'grenade', null);
+}
+
+// Splash damage around a point; walls shield. `direct` (a player hit by a rocket) takes full damage.
+function blast(at, owner, def, w, direct) {
   for (const v of players.values()) {
     if (!v.alive) continue;
     const chest = [v.p[0], v.p[1] + (v.c ? 0.6 : 1.0), v.p[2]];
-    const dist = Math.hypot(chest[0] - n.p[0], chest[1] - n.p[1], chest[2] - n.p[2]);
-    if (dist > def.radius) continue;
-    const from = [n.p[0], n.p[1] + 0.3, n.p[2]];
-    if (!lineOfSight(from, chest) && !lineOfSight(from, eyeOf(v))) continue;
-    let dmg = def.dmg * (1 - dist / def.radius);
-    if (v.id === n.owner) dmg *= 0.5;
-    if (owner) applyDamage(v, owner, dmg, 'grenade', false, n.p);
+    const dist = Math.hypot(chest[0] - at[0], chest[1] - at[1], chest[2] - at[2]);
+    let dmg;
+    if (v === direct) dmg = def.dmg;
+    else {
+      if (dist > def.radius) continue;
+      const from = [at[0], at[1] + 0.3, at[2]];
+      if (!lineOfSight(from, chest) && !lineOfSight(from, eyeOf(v))) continue;
+      dmg = def.dmg * (1 - dist / def.radius);
+    }
+    if (v === owner) dmg *= 0.5;
+    applyDamage(v, owner, dmg, w, false, at);
   }
 }
 
@@ -498,7 +506,7 @@ const DIFF = {
   normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, fov: 0.35, rate: 1.5, head: 0.12 },
   hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, fov: 0.15, rate: 1.15, head: 0.3 },
 };
-const BOT_GUNS = [['rifle', 0.4], ['pistol', 0.18], ['shotgun', 0.17], ['sniper', 0.15], ['paw', 0.1]];
+const BOT_GUNS = [['rifle', 0.42], ['pistol', 0.18], ['shotgun', 0.17], ['sniper', 0.15], ['rpg', 0.08]];
 // Team mode: newcomers (and bots) go to the smaller team
 function smallerTeam() {
   const n = [0, 0];
@@ -810,7 +818,7 @@ setInterval(() => {
     for (let i = 0; i < sub; i++) stepNade(n, dt / sub, SOLIDS);
     if (now >= n.explodeAt) { explode(n); nades.delete(n.id); }
   }
-  knifeTick(now, dt);
+  rocketTick(now, dt);
 
   if (!players.size) return;
   roundTick(now);

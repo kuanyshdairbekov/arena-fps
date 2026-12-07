@@ -5,6 +5,14 @@ import { SERVER_URL } from './config.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
 import { initAudio, play, setListener } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, buildSoldier, makeArms, poseArms, applyHandSkin, rocketMesh, nadeMesh } from './models.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -46,31 +54,33 @@ bindSeg('skin-seg', 'skin', 'arena-skin');
 ui.name.value = localStorage.getItem('arena-name') || '';
 
 // ================= Renderer / scene =================
-const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 2));
+// High quality (desktop by default): ambient occlusion, bloom, 4K shadows
+const HIGH = settings.graphics === 'high' || (settings.graphics !== 'low' && !IS_TOUCH);
+const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH && !HIGH, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH || HIGH ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
 
 const HORIZON = 0xd3e2ee;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
-scene.fog = new THREE.Fog(HORIZON, 70, 190);
+scene.fog = new THREE.Fog(HORIZON, 55, 230);
 
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.03, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 1.15));
-scene.add(new THREE.AmbientLight(0xffffff, 0.12));
-const sun = new THREE.DirectionalLight(0xffeccc, 2.6);
+scene.add(new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 0.55));
+const sun = new THREE.DirectionalLight(0xffe6c4, 3.0);
 sun.position.set(34, 52, 18);
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
+const SHADOW = HIGH ? 4096 : IS_TOUCH ? 1024 : 2048;
+sun.shadow.mapSize.set(SHADOW, SHADOW);
 Object.assign(sun.shadow.camera, { left: -66, right: 66, top: 62, bottom: -62, near: 1, far: 180 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
@@ -84,15 +94,27 @@ scene.add(sun, sun.target);
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color(0x5b95d6) }, horizon: { value: new THREE.Color(HORIZON) },
-        ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir },
+        top: { value: new THREE.Color(0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
+        ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir }, time: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunDir; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunDir; uniform float time; varying vec3 vDir;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
         void main() {
           float h = vDir.y;
           vec3 c = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -h * 4.0));
           float s = max(0.0, dot(vDir, sunDir));
+          // drifting cumulus clouds, lit from the sun side
+          if (h > 0.0) {
+            vec2 uv = vDir.xz / (h + 0.15) * 1.4 + vec2(time * 0.004, time * 0.001);
+            float d = fbm(uv);
+            float cl = smoothstep(0.52, 0.78, d) * smoothstep(0.0, 0.22, h);
+            vec3 cc = mix(vec3(0.72, 0.75, 0.8), vec3(1.0, 0.98, 0.95), smoothstep(0.5, 0.9, fbm(uv * 1.7 + 3.0)) * 0.6 + s * 0.4);
+            c = mix(c, cc, cl * 0.9);
+          }
           c += vec3(1.0, 0.9, 0.7) * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.25);
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
@@ -105,12 +127,60 @@ scene.add(sun, sun.target);
   scene.add(sky);
   // camera follows; the dome is centred on it each frame
   scene.userData.sky = sky;
+  // Image-based lighting from the same sky: reflections on metal, glass, paint and water
+  const envScene = new THREE.Scene();
+  envScene.add(sky.clone());
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(envScene, 0.03, 0.1, 1000).texture;
+  scene.environmentIntensity = 0.75;
+  pmrem.dispose();
+}
+
+// Post-processing: ground-truth ambient occlusion, soft bloom on bright lights, MSAA
+let composer = null;
+if (HIGH) {
+  const w = innerWidth, h = innerHeight;
+  const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = new GTAOPass(scene, camera, w, h);
+  ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.5, scale: 1.4, samples: 16 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  ao.blendIntensity = 1;
+  // keep name tags, smoke, glass, water and leaf cards out of the occlusion buffer
+  ao.overrideVisibility = function () {
+    const cache = this._visibilityCache;
+    this.scene.traverse((o) => {
+      cache.set(o, o.visible);
+      if (o.isPoints || o.isLine || o.isSprite || (o.material && (o.material.transparent || o.material.alphaTest > 0))) o.visible = false;
+    });
+  };
+  composer.addPass(ao);
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.5, 1.0));
+  composer.addPass(new OutputPass());
+  // light colour grading: a touch less saturation, more contrast, warm tint, vignette
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(l), c, 0.86);
+        c = (c - 0.5) * 1.07 + 0.5;
+        c *= vec3(1.03, 1.0, 0.96);
+        c *= mix(0.74, 1.0, smoothstep(0.85, 0.3, length(vUv - 0.5)));
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+      }`,
+  }));
+  composer.setSize(w, h);
 }
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer?.setSize(innerWidth, innerHeight);
 });
 
 // ================= Map =================
@@ -285,7 +355,7 @@ const waterMeshes = [];
       if (kind) {
         const uv = geo.attributes.uv, s = TEX_SCALE[kind];
         for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / s, (uv.getY(i) * h) / s);
-        mat = surfaceMat(kind, kind === 'grass' ? 0x5f9445 : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+        mat = surfaceMat(kind, kind === 'grass' ? 0x587a3a : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
       } else {
         mat = new THREE.MeshStandardMaterial({ color: d.color, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
       }
@@ -298,9 +368,8 @@ const waterMeshes = [];
     if (d.water) waterMeshes.push(m);
   }
 
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2630, roughness: 0.1, metalness: 0.6 });
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0x2b2e33, emissive: 0xffd9a0, emissiveIntensity: 0.6 });
-  const carMats = new Map();
+  // Cars and street lamps are drawn as detailed models; their boxes stay as invisible colliders for shots
+  const hidden = new THREE.MeshBasicMaterial({ visible: false });
   for (const b of MAP.boxes) {
     if (b.tree) continue; // drawn below
     const w = b.maxX - b.minX, h = b.maxY - b.minY, d = b.maxZ - b.minZ;
@@ -308,14 +377,19 @@ const waterMeshes = [];
     let mat;
     if (b.ground) {
       worldUV(geo, w, h, d, TEX_SCALE.grass);
-      mat = surfaceMat('grass', 0x6d8a4a, { roughness: 1 });
+      mat = surfaceMat('grass', 0x5d7440, { roughness: 1 });
     } else if (b.car) {
-      if (!carMats.has(b.color)) carMats.set(b.color, new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.3, metalness: 0.55 }));
-      mat = carMats.get(b.color);
-    } else if (b.cabin) {
-      mat = glass;
-    } else if (b.lamp) {
-      mat = lampMat;
+      const car = carModel(w, d, b.color);
+      car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
+      scene.add(car);
+      mat = hidden;
+    } else if (b.cabin || b.lamp) {
+      mat = hidden;
+    } else if (b.color === C.lamp && w < 0.3) {
+      const lamp = lampModel(h, 0.5);
+      lamp.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
+      scene.add(lamp);
+      mat = hidden;
     } else {
       const kind = b.facade ? 'facade' : KIND.get(b.color) || 'plaster';
       worldUV(geo, w, h, d, TEX_SCALE[kind]);
@@ -323,7 +397,7 @@ const waterMeshes = [];
     }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
-    mesh.castShadow = !b.ground;
+    mesh.castShadow = !b.ground && mat !== hidden;
     mesh.receiveShadow = true;
     scene.add(mesh);
     worldMeshes.push(mesh);
@@ -334,8 +408,34 @@ const waterMeshes = [];
 const petals = [];
 {
   const bark = surfaceMat('planks', 0x6a4a30);
-  const leafMats = [0x3f7d34, 0x4a8a3a, 0x356d2d].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, flatShading: true }));
-  const pinkMats = [0xf7b7cf, 0xf9cfe0, 0xf29fbf].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, flatShading: true }));
+  // inner canopy volume (dark) + many leaf cards around it for a natural silhouette
+  const leafMats = [0x2a4f22, 0x315a27, 0x26461f].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));
+  const pinkMats = [0xd98aa8, 0xe29ab5, 0xcf7f9e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  const cardTex = (pink) => canvasTex(256, (g, s) => {
+    for (let i = 0; i < 520; i++) {
+      const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * s * 0.44;
+      const x = s / 2 + Math.cos(a) * d, y = s / 2 + Math.sin(a) * d, r = 4 + rnd() * 6;
+      g.fillStyle = pink ? `hsl(${330 + rnd() * 25},${55 + rnd() * 30}%,${72 + rnd() * 18}%)` : `hsl(${80 + rnd() * 45},${35 + rnd() * 35}%,${16 + rnd() * 24}%)`;
+      g.beginPath(); g.ellipse(x, y, r, r * 0.48, rnd() * Math.PI, 0, Math.PI * 2); g.fill();
+      if (!pink && rnd() < 0.3) { g.strokeStyle = 'rgba(20,35,10,0.6)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.stroke(); }
+    }
+  }, false);
+  const cards = { leaf: { pos: [], nrm: [], uv: [], idx: [] }, pink: { pos: [], nrm: [], uv: [], idx: [] } };
+  const tU = new THREE.Vector3(), tV = new THREE.Vector3(), tN = new THREE.Vector3(), tC = new THREE.Vector3();
+  function addCard(c, center, size, into) {
+    tN.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
+    tU.set(0, 1, 0).cross(tN); if (tU.lengthSq() < 0.01) tU.set(1, 0, 0); tU.normalize().multiplyScalar(size / 2);
+    tV.copy(tN).cross(tU).normalize().multiplyScalar(size / 2);
+    const base = into.pos.length / 3;
+    for (const [a, b, u, v] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
+      tC.copy(c).addScaledVector(tU, a).addScaledVector(tV, b);
+      into.pos.push(tC.x, tC.y, tC.z);
+      const n = tC.clone().sub(center); n.y += 0.4; n.normalize(); // outward normals: soft, rounded shading
+      into.nrm.push(n.x, n.y, n.z);
+      into.uv.push(u, v);
+    }
+    into.idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2);
+  }
   const appleMat = new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.35, metalness: 0.05 });
   const appleGeo = new THREE.SphereGeometry(0.11, 10, 8);
   const apples = []; // positions, drawn as one instanced mesh
@@ -363,10 +463,15 @@ const petals = [];
       const p = new THREE.Vector3(cx + Math.cos(a) * r, cy + (i === 0 ? sy * 0.35 : (rnd() - 0.4) * sy), cz + Math.sin(a) * r);
       const s = (i === 0 ? 1.3 : 0.95 + rnd() * 0.35) * (sakura ? 1.05 : 1);
       const m = new THREE.Mesh(blobGeo, mats[i % mats.length]);
-      m.position.copy(p); m.scale.set(s, s * 0.85, s); m.rotation.set(rnd() * 3, rnd() * 3, 0);
+      m.position.copy(p); m.scale.set(s * 0.8, s * 0.7, s * 0.8); m.rotation.set(rnd() * 3, rnd() * 3, 0);
       m.castShadow = m.receiveShadow = true;
       g.add(m); worldMeshes.push(m);
       blobs.push({ p, s });
+      const center = new THREE.Vector3(cx, cy - sy * 0.3, cz);
+      for (let j = 0; j < 16; j++) {
+        const c = p.clone().add(new THREE.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.85, rnd() - 0.5).multiplyScalar(s * 1.6));
+        addCard(c, center, s * (0.9 + rnd() * 0.5), sakura ? cards.pink : cards.leaf);
+      }
     }
     if (!sakura) {
       for (let i = 0; i < 14; i++) {
@@ -399,6 +504,18 @@ const petals = [];
     }
     scene.add(g);
   }
+  for (const [k, d] of Object.entries(cards)) {
+    if (!d.pos.length) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(d.nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uv, 2));
+    geo.setIndex(d.idx);
+    const mat = new THREE.MeshStandardMaterial({ map: cardTex(k === 'pink'), alphaTest: 0.45, roughness: 0.85 });
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
   const am = new THREE.InstancedMesh(appleGeo, appleMat, apples.length);
   const m4 = new THREE.Matrix4();
   apples.forEach((p, i) => am.setMatrixAt(i, m4.makeTranslation(p.x, p.y, p.z)));
@@ -423,10 +540,12 @@ function animatePetals(dt, now) {
 {
   const lawns = MAP.deco.filter((d) => d.color === 0x4a7a3a);
   const area = lawns.reduce((s, d) => s + (d.maxX - d.minX) * (d.maxZ - d.minZ), 0);
-  const count = IS_TOUCH ? 2500 : 9000;
-  const geo = new THREE.ConeGeometry(0.022, 0.2, 3);
-  geo.translate(0, 0.1, 0);
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const count = IS_TOUCH ? 3000 : 16000;
+  // a small tuft of three crossed blades; normals point up so they shade like the lawn
+  const blade = (rot) => { const g = new THREE.PlaneGeometry(0.035, 0.22, 1, 2); g.translate(0, 0.11, 0); g.rotateY(rot); return g; };
+  const geo = mergeGeometries([blade(0), blade(1.05), blade(2.1)]);
+  { const p = geo.attributes.position, n = geo.attributes.normal; for (let i = 0; i < p.count; i++) { if (p.getY(i) > 0.2) p.setX(i, p.getX(i) * 0.15), p.setZ(i, p.getZ(i) * 0.15); n.setXYZ(i, 0, 1, 0); } }
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
   const inst = new THREE.InstancedMesh(geo, mat, count);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
   let n = 0;
@@ -440,7 +559,7 @@ function animatePetals(dt, now) {
     const s = 0.6 + rnd() * 0.7;
     m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
     inst.setMatrixAt(n, m4);
-    inst.setColorAt(n, col.setHSL(0.25 + rnd() * 0.06, 0.5, 0.16 + rnd() * 0.1));
+    inst.setColorAt(n, col.setHSL(0.2 + rnd() * 0.07, 0.35 + rnd() * 0.15, 0.2 + rnd() * 0.12));
     n++;
   }
   inst.count = n;
@@ -515,138 +634,9 @@ function nearDoor() {
   return best;
 }
 
-// ================= Weapon viewmodels =================
-const M = {
-  dark: new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.5, metalness: 0.6 }),
-  wood: new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.8 }),
-  red: new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.6 }),
-  steel: new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.25, metalness: 0.9 }),
-  green: new THREE.MeshStandardMaterial({ color: 0x3f5a2a, roughness: 0.7 }),
-};
-const boxM = (w, h, d, mat, x = 0, y = 0, z = 0, rx = 0) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z); m.rotation.x = rx; return m;
-};
-const cylM = (r, len, mat, x = 0, y = 0, z = 0) => {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
-  m.rotation.x = Math.PI / 2; m.position.set(x, y, z); return m;
-};
-
-// First-person hands: tactical glove + forearm running back out of view
-M.glove = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.8 });
-M.sleeve = new THREE.MeshStandardMaterial({ color: 0x6f7148, roughness: 0.9 });
-M.cuff = new THREE.MeshStandardMaterial({ color: 0x2a2b22, roughness: 0.8 });
-M.fur = new THREE.MeshStandardMaterial({ color: 0xf6ecdf, roughness: 1 });
-M.furOrange = new THREE.MeshStandardMaterial({ color: 0xe0913f, roughness: 1 });
-M.pad = new THREE.MeshStandardMaterial({ color: 0xf59fb6, roughness: 0.55 });
-// Hands follow the chosen skin: soldier gloves or the anime girl's sailor uniform
-function applyHandSkin(skin) {
-  const f = skin === 'f';
-  M.glove.color.setHex(f ? 0xf6d3bf : 0x5a4632);
-  M.sleeve.color.setHex(f ? 0xf3f3f6 : 0x6f7148);
-  M.cuff.color.setHex(f ? 0x1f2a55 : 0x2a2b22);
-}
-function arm(x, y, z, side = 1, yaw = 0.35, pitch = 0.25) {
-  const a = new THREE.Group();
-  a.add(boxM(0.075, 0.085, 0.11, M.glove));
-  a.add(boxM(0.03, 0.035, 0.07, M.glove, -side * 0.045, 0.015, -0.025));
-  a.add(boxM(0.095, 0.1, 0.06, M.cuff, 0, -0.01, 0.075));
-  a.add(boxM(0.09, 0.095, 0.5, M.sleeve, 0, -0.015, 0.33));
-  a.position.set(x, y, z);
-  a.rotation.set(pitch, side * yaw, 0, 'YXZ');
-  return a;
-}
-
-function buildViewmodel(w) {
-  const g = new THREE.Group();
-  const muzzle = new THREE.Object3D();
-  switch (w) {
-    case 'rifle':
-      g.add(boxM(0.08, 0.1, 0.45, M.dark), cylM(0.018, 0.3, M.dark, 0, 0.02, -0.35),
-        boxM(0.06, 0.14, 0.06, M.dark, 0, -0.1, 0.1, 0.3), boxM(0.05, 0.14, 0.07, M.red, 0, -0.1, -0.08),
-        boxM(0.03, 0.03, 0.08, M.red, 0, 0.065, 0),
-        arm(0.01, -0.1, 0.14, 1), arm(-0.015, -0.065, -0.26, -1, 0.6, 0.3));
-      muzzle.position.set(0, 0.02, -0.52); break;
-    case 'shotgun':
-      g.add(boxM(0.09, 0.1, 0.38, M.dark), cylM(0.028, 0.5, M.dark, 0, 0.03, -0.42),
-        boxM(0.07, 0.07, 0.26, M.wood, 0, -0.02, -0.3), boxM(0.07, 0.12, 0.25, M.wood, 0, -0.05, 0.27, 0.15),
-        arm(0.01, -0.09, 0.16, 1), arm(-0.015, -0.065, -0.3, -1, 0.6, 0.3));
-      muzzle.position.set(0, 0.03, -0.68); break;
-    case 'sniper':
-      g.add(boxM(0.08, 0.09, 0.5, M.green), cylM(0.016, 0.55, M.dark, 0, 0.02, -0.5),
-        cylM(0.035, 0.26, M.dark, 0, 0.1, -0.02), boxM(0.07, 0.13, 0.22, M.green, 0, -0.04, 0.32, 0.15),
-        boxM(0.05, 0.1, 0.05, M.dark, 0, -0.09, 0.08, 0.3),
-        arm(0.01, -0.1, 0.12, 1), arm(-0.015, -0.06, -0.24, -1, 0.6, 0.3));
-      muzzle.position.set(0, 0.02, -0.78); break;
-    case 'pistol':
-      g.add(boxM(0.05, 0.06, 0.2, M.dark, 0, 0.03, -0.04), boxM(0.045, 0.13, 0.06, M.dark, 0, -0.05, 0.03, 0.25),
-        boxM(0.02, 0.02, 0.03, M.red, 0, 0.07, -0.12),
-        arm(0.005, -0.075, 0.05, 1, 0.3), arm(-0.04, -0.09, 0.06, -1, 0.5, 0.2));
-      muzzle.position.set(0, 0.03, -0.16); break;
-    case 'knife': {
-      const blade = boxM(0.012, 0.045, 0.24, M.steel, 0, 0, -0.14);
-      g.add(blade, boxM(0.03, 0.04, 0.11, M.dark, 0, 0, 0.04), boxM(0.05, 0.06, 0.015, M.dark, 0, 0, -0.02),
-        arm(0, -0.005, 0.05, 1, 0.2, 0.1));
-      g.rotation.set(0.2, 0.3, -0.5);
-      muzzle.position.set(0, 0, -0.3); break;
-    }
-    case 'paw': {
-      // A fluffy tabby cat paw, palm up with pink toe beans; a knife pokes out between the toes
-      const p = new THREE.Group();
-      p.rotation.set(0.7, 0, -0.25);
-      p.scale.setScalar(0.8);
-      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.074, 0.3, 14), M.fur);
-      fore.rotation.x = Math.PI / 2; fore.position.set(0, -0.02, 0.14);
-      p.add(fore);
-      for (const z of [0.08, 0.18]) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.074, 0.013, 6, 18), M.furOrange);
-        ring.position.set(0, -0.02, z); ring.scale.set(1.02, 1.02, 1.6);
-        p.add(ring);
-      }
-
-      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14), M.fur);
-      palm.scale.set(1.05, 0.62, 1.15); palm.position.set(0, 0, -0.04);
-      const back = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10), M.furOrange);
-      back.scale.set(1.0, 0.45, 1.0); back.position.set(0, -0.025, -0.03);
-      p.add(palm, back);
-      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), M.pad);
-      pad.scale.set(1.35, 0.3, 1.05); pad.position.set(0, 0.05, -0.03);
-      p.add(pad);
-      for (let i = 0; i < 4; i++) {
-        const x = -0.057 + i * 0.038, z = -0.128 + Math.abs(x) * 0.45;
-        const toe = new THREE.Mesh(new THREE.SphereGeometry(0.031, 12, 10), M.fur);
-        toe.scale.set(1, 0.8, 1.1); toe.position.set(x, 0.012, z);
-        const bean = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), M.pad);
-        bean.scale.set(1, 0.42, 1.15); bean.position.set(x, 0.036, z - 0.004);
-        p.add(toe, bean);
-      }
-      const knife = new THREE.Group();
-      knife.add(boxM(0.008, 0.032, 0.17, M.steel, 0, 0.02, -0.25), boxM(0.016, 0.02, 0.05, M.dark, 0, 0.018, -0.15));
-      p.add(knife);
-      g.add(p);
-      g.userData.knife = knife;
-      muzzle.position.set(0, 0.02, -0.36); break;
-    }
-    case 'grenade': {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), M.green);
-      s.scale.y = 1.2;
-      g.add(s, boxM(0.03, 0.04, 0.03, M.dark, 0, 0.075, 0), arm(0.005, -0.06, 0.04, 1, 0.3, 0.35));
-      muzzle.position.set(0, 0, -0.1); break;
-    }
-  }
-  g.add(muzzle);
-  g.userData.muzzle = muzzle;
-  return g;
-}
-const VM_POSE = {
-  rifle: { hip: [0.22, -0.22, -0.55], ads: [0, -0.125, -0.42] },
-  shotgun: { hip: [0.22, -0.23, -0.5], ads: [0, -0.15, -0.4] },
-  sniper: { hip: [0.22, -0.22, -0.55], ads: [0, -0.2, -0.3] },
-  pistol: { hip: [0.2, -0.2, -0.42], ads: [0, -0.1, -0.35] },
-  knife: { hip: [0.25, -0.25, -0.42], ads: [0.25, -0.25, -0.42] },
-  paw: { hip: [0.17, -0.15, -0.42], ads: [0.03, -0.12, -0.38] },
-  grenade: { hip: [0.22, -0.22, -0.4], ads: [0.22, -0.22, -0.4] },
-};
+// ================= Weapon viewmodels (built in models.js) =================
+const M = MAT;
+const boxM = box;
 const viewmodels = {};
 for (const w of WEAPON_ORDER) {
   viewmodels[w] = buildViewmodel(w);
@@ -747,205 +737,24 @@ function nameSprite(text, isBot, team) {
   s.renderOrder = 10;
   return s;
 }
-function remoteGun(w) {
-  switch (w) {
-    case 'rifle': return boxM(0.08, 0.1, 0.6, M.dark, 0.25, 0, -0.35);
-    case 'shotgun': return boxM(0.09, 0.1, 0.7, M.wood, 0.25, 0, -0.38);
-    case 'sniper': return boxM(0.08, 0.1, 0.95, M.green, 0.25, 0, -0.45);
-    case 'pistol': return boxM(0.06, 0.12, 0.25, M.dark, 0.25, 0, -0.3);
-    case 'knife': return boxM(0.02, 0.05, 0.3, M.steel, 0.25, 0, -0.3);
-    case 'paw': {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), M.fur);
-      s.scale.set(1, 0.7, 1.2); s.position.set(0.25, 0, -0.32);
-      const pd = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), M.pad);
-      pd.position.set(0, 0.06, -0.02); pd.scale.set(1.2, 0.4, 1);
-      s.add(pd);
-      return s;
-    }
-    default: { const s = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), M.green); s.position.set(0.25, 0, -0.3); return s; }
-  }
-}
-// Menacing soldier: dark plate armour, spiked pauldrons, a skull mask with glowing
-// red eyes and horns, plus a glowing accent stripe in the player's own colour.
-const RM = {
-  armor: new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.5, metalness: 0.55 }),
-  cloth: new THREE.MeshStandardMaterial({ color: 0x24201c, roughness: 0.95 }),
-  helmet: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.35, metalness: 0.4 }),
-  bone: new THREE.MeshStandardMaterial({ color: 0xd6cfbf, roughness: 0.7 }),
-  eye: new THREE.MeshBasicMaterial({ color: 0xff2a14 }),
-  spike: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.25, metalness: 0.9 }),
-  horn: new THREE.MeshStandardMaterial({ color: 0x15110e, roughness: 0.6 }),
-};
-const spikeGeo = new THREE.ConeGeometry(0.035, 0.17, 6);
-const hornGeo = new THREE.ConeGeometry(0.045, 0.24, 8);
-const eyeGeo = new THREE.SphereGeometry(0.032, 8, 6);
-function limb(from, to, t, mat) {
-  const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
-  const m = new THREE.Mesh(new THREE.BoxGeometry(t, t, a.distanceTo(b)), mat);
-  m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.clone().sub(a).normalize());
-  return m;
-}
-// Anime-style girl: big sparkly eyes, long twin-tailed hair, sailor uniform, pleated skirt
-const AM = {
-  skin: new THREE.MeshStandardMaterial({ color: 0xf8d9c6, roughness: 0.65 }),
-  shirt: new THREE.MeshStandardMaterial({ color: 0xf4f4f7, roughness: 0.8 }),
-  navy: new THREE.MeshStandardMaterial({ color: 0x1f2a55, roughness: 0.8 }),
-  skirt: new THREE.MeshStandardMaterial({ color: 0x24305f, roughness: 0.85, flatShading: true }),
-  bow: new THREE.MeshStandardMaterial({ color: 0xd61f3c, roughness: 0.5 }),
-  sock: new THREE.MeshStandardMaterial({ color: 0x16161c, roughness: 0.7 }),
-  shoe: new THREE.MeshStandardMaterial({ color: 0x3a2116, roughness: 0.4 }),
-  white: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-  blush: new THREE.MeshBasicMaterial({ color: 0xff9db0, transparent: true, opacity: 0.6 }),
-  mouth: new THREE.MeshBasicMaterial({ color: 0xa8324a }),
-};
-function buildGirl(rig, hairColor) {
-  const hair = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.45 });
-  const iris = new THREE.MeshBasicMaterial({ color: hairColor.clone().multiplyScalar(0.75) });
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(s * 0.1, 0.9, 0);
-    hip.add(boxM(0.13, 0.46, 0.14, AM.skin, 0, -0.23, 0));
-    const knee = new THREE.Group(); knee.position.y = -0.46;
-    knee.add(boxM(0.125, 0.4, 0.135, AM.sock, 0, -0.19, 0), boxM(0.13, 0.09, 0.25, AM.shoe, 0, -0.41, -0.04));
-    hip.add(knee);
-    rig.add(hip);
-    legs.push({ hip, knee });
-  }
-  const torso = new THREE.Group(); torso.position.y = 0.9;
-  rig.add(torso);
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.33, 0.3, 14), AM.skirt);
-  skirt.position.y = 0.0;
-  torso.add(skirt);
-  torso.add(boxM(0.33, 0.12, 0.21, AM.shirt, 0, 0.18, 0));
-  torso.add(boxM(0.37, 0.34, 0.23, AM.shirt, 0, 0.38, 0));                // blouse
-  torso.add(boxM(0.39, 0.05, 0.25, AM.navy, 0, 0.56, 0));                 // sailor collar
-  torso.add(boxM(0.34, 0.2, 0.03, AM.navy, 0, 0.46, 0.125));              // collar flap at the back
-  torso.add(boxM(0.36, 0.025, 0.035, AM.shirt, 0, 0.5, 0.14));            // white stripe on the flap
-  for (const s of [-1, 1]) {
-    const b = boxM(0.09, 0.06, 0.03, AM.bow, s * 0.05, 0.47, -0.125);
-    b.rotation.z = s * 0.4; torso.add(b);
-  }
-  torso.add(boxM(0.03, 0.12, 0.02, AM.bow, 0, 0.39, -0.125));
-  torso.add(cylM(0.045, 0.08, AM.skin, 0, 0.62, 0).rotateX(Math.PI / 2));
-  const head = new THREE.Group(); head.position.y = 0.8;
-  torso.add(head);
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), AM.skin);
-  face.scale.set(1, 1.04, 0.96);
-  head.add(face);
-  for (const s of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 10), AM.white);
-    w.scale.set(0.95, 1.3, 0.3); w.position.set(s * 0.062, -0.005, -0.142);
-    const ir = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 10), iris);
-    ir.scale.set(0.95, 1.35, 0.3); ir.position.set(s * 0.062, -0.012, -0.152);
-    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), AM.white);
-    hl.position.set(s * 0.062 + 0.012, 0.012, -0.162);
-    const lash = boxM(0.07, 0.012, 0.02, AM.sock, s * 0.064, 0.055, -0.15);
-    lash.rotation.z = -s * 0.18;
-    const bl = new THREE.Mesh(new THREE.CircleGeometry(0.022, 10), AM.blush);
-    bl.scale.set(1.5, 0.7, 1); bl.position.set(s * 0.095, -0.065, -0.142); bl.rotation.y = Math.PI + s * 0.5;
-    head.add(w, ir, hl, lash, bl);
-  }
-  head.add(boxM(0.025, 0.008, 0.01, AM.mouth, 0, -0.085, -0.153));
-  // Hair: cap down to the brows (bangs), long back, side locks, twin tails and an ahoge
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.178, 22, 14, 0, Math.PI * 2, 0, 1.32), hair);
-  cap.position.set(0, 0.012, 0.008);
-  cap.rotation.x = -0.12;
-  head.add(cap);
-  const backH = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.75), hair);
-  backH.position.set(0, -0.03, 0.035); backH.scale.set(1.02, 1.15, 0.98); backH.rotation.x = 0.9;
-  head.add(backH);
-  head.add(boxM(0.27, 0.42, 0.06, hair, 0, -0.26, 0.11));
-  for (let i = 0; i < 5; i++) {
-    const c = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 6), hair);
-    c.rotation.x = Math.PI - 0.25; c.position.set(-0.1 + i * 0.05, 0.06 - Math.abs(i - 2) * 0.012, -0.152);
-    head.add(c);
-  }
-  for (const s of [-1, 1]) {
-    const lock = boxM(0.04, 0.24, 0.05, hair, s * 0.15, -0.1, -0.08);
-    lock.rotation.z = s * 0.08;
-    const tie = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), AM.bow);
-    tie.position.set(s * 0.17, 0.11, 0.05);
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.015, 0.75, 10), hair);
-    tail.position.set(s * 0.24, -0.25, 0.08); tail.rotation.z = s * 0.2;
-    head.add(lock, tie, tail);
-  }
-  const ahoge = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.12, 5), hair);
-  ahoge.position.set(0.02, 0.2, -0.02); ahoge.rotation.set(-0.5, 0, -0.4);
-  head.add(ahoge);
-  return { legs, torso };
-}
-
 function makeRemote(id, name, isBot, skin = 'm', team) {
   const group = new THREE.Group();
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
   const col = team !== undefined ? new THREE.Color(TEAM_COLOR[team]) : colorFor(id);
-  const accent = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.8 });
-  if (skin === 'f') return finishRemote(id, name, isBot, team, skin, group, rig, buildGirl(rig, col.clone().lerp(new THREE.Color(0xffffff), 0.25)), AM.shirt, AM.skin);
-
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(s * 0.14, 0.9, 0);
-    hip.add(boxM(0.17, 0.5, 0.2, RM.cloth, 0, -0.25, 0));
-    const knee = new THREE.Group(); knee.position.y = -0.48;
-    knee.add(boxM(0.16, 0.42, 0.19, RM.armor, 0, -0.2, 0), boxM(0.18, 0.1, 0.3, RM.armor, 0, -0.4, -0.05));
-    knee.add(boxM(0.17, 0.12, 0.04, RM.armor, 0, -0.02, -0.11)); // knee guard
-    hip.add(knee);
-    rig.add(hip);
-    legs.push({ hip, knee });
-  }
-
-  const torso = new THREE.Group(); torso.position.y = 0.9;
-  rig.add(torso);
-  torso.add(boxM(0.5, 0.64, 0.3, RM.armor, 0, 0.33, 0));            // chest plate
-  torso.add(boxM(0.36, 0.05, 0.02, accent, 0, 0.47, -0.16));          // glowing stripe
-  torso.add(boxM(0.06, 0.3, 0.02, accent, 0, 0.27, -0.16));
-  torso.add(boxM(0.46, 0.13, 0.27, RM.cloth, 0, 0, 0));              // belt
-  for (const s of [-1, 1]) {
-    torso.add(boxM(0.2, 0.13, 0.28, RM.armor, s * 0.34, 0.62, 0));    // pauldron
-    for (const z of [-0.07, 0.07]) {
-      const sp = new THREE.Mesh(spikeGeo, RM.spike);
-      sp.position.set(s * 0.38, 0.76, z);
-      sp.rotation.z = -s * 0.35;
-      torso.add(sp);
-    }
-  }
-  const head = new THREE.Group(); head.position.y = 0.72;
-  torso.add(head);
-  head.add(boxM(0.3, 0.32, 0.3, RM.helmet, 0, 0.04, 0));
-  head.add(boxM(0.24, 0.2, 0.04, RM.bone, 0, 0.0, -0.155));          // skull face plate
-  head.add(boxM(0.08, 0.04, 0.02, RM.horn, 0, -0.06, -0.18));        // teeth slit
-  head.add(cylM(0.055, 0.08, RM.armor, 0, -0.1, -0.2));             // respirator
-  for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(eyeGeo, RM.eye);
-    e.position.set(s * 0.06, 0.04, -0.175);
-    e.scale.set(1.3, 0.7, 0.5);
-    const h = new THREE.Mesh(hornGeo, RM.horn);
-    h.position.set(s * 0.13, 0.25, 0);
-    h.rotation.set(-0.3, 0, -s * 0.55);
-    head.add(e, h);
-  }
-
-  return finishRemote(id, name, isBot, team, skin, group, rig, { legs, torso }, RM.armor, RM.cloth);
-}
-function finishRemote(id, name, isBot, team, skin, group, rig, { legs, torso }, armMat, handMat) {
+  const { legs, torso, accent, thin } = buildSoldier(rig, col, skin, id);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
   const guns = {};
   for (const w of WEAPON_ORDER) { guns[w] = remoteGun(w); guns[w].visible = false; aim.add(guns[w]); }
-  const thin = skin === 'f' ? 0.8 : 1;
-  aim.add(limb([0.3 * thin, 0.1, 0.02], [0.25, -0.03, -0.18], 0.12 * thin, armMat));   // right arm
-  aim.add(limb([-0.3 * thin, 0.1, 0.02], [0.18, -0.02, -0.42], 0.11 * thin, armMat));  // left arm
-  aim.add(boxM(0.09 * thin, 0.09 * thin, 0.1, handMat, 0.25, -0.03, -0.2), boxM(0.09 * thin, 0.09 * thin, 0.1, handMat, 0.19, -0.02, -0.44));
-
-  rig.traverse((o) => { if (o.isMesh && !o.material.isMeshBasicMaterial) o.castShadow = true; });
+  const arms = makeArms(aim, accent, thin, skin);
+  poseArms(arms, 'rifle', thin);
   const tag = nameSprite(isBot ? `${name} · BOT` : name, isBot, team);
   group.add(tag);
   group.visible = false;
   scene.add(group);
   const r = {
-    group, rig, torso, aim, legs, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
+    group, rig, torso, aim, legs, arms, thin, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
     stepAcc: 0, walk: 0, crouchK: 0, deadT: 0, last: new THREE.Vector3(),
   };
   remotes.set(id, r);
@@ -1021,50 +830,108 @@ function tracer(from, to, color = 0xffe08a, life = 0.08) {
   scene.add(spark);
   fx.push({ obj: spark, t: 0.15, max: 0.15 });
 }
-function explosionFx(p) {
-  const s = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }));
-  s.position.fromArray(p);
+// Explosion: bright core, fireball, rolling dark smoke, flying debris and a flash of light
+// Soft puff texture for smoke and fire billboards
+const puffTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 26; i++) {
+    const x = 64 + (Math.random() - 0.5) * 50, y = 64 + (Math.random() - 0.5) * 50, r = 18 + Math.random() * 28;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+function puff(at, color, f, additive = false) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color, transparent: true, depthWrite: false, rotation: Math.random() * 6.28,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }));
+  s.position.copy(at).add(f.off || new THREE.Vector3());
+  s.scale.setScalar(f.base);
   scene.add(s);
-  fx.push({ obj: s, t: 0.45, max: 0.45, grow: 9 });
-  const light = new THREE.PointLight(0xffa040, 30, 20);
-  light.position.fromArray(p);
-  scene.add(light);
-  fx.push({ obj: light, t: 0.3, max: 0.3, light: true });
+  fx.push({ obj: s, smoke: true, ...f });
+  return s;
 }
-// Knives thrown by the paw: fly in a shallow arc, stick into walls
-const knifeObjs = new Map();   // server id -> knife
-const localKnives = new Map(); // my token -> knife until the server confirms it
-let knifeToken = 1;
-function addKnife(p, v) {
-  const g = new THREE.Group();
-  g.add(boxM(0.012, 0.04, 0.22, M.steel, 0, 0, 0.09), boxM(0.022, 0.03, 0.1, M.dark, 0, 0, -0.07), boxM(0.05, 0.012, 0.02, M.dark, 0, 0, -0.02));
+const debrisGeo = new THREE.BoxGeometry(0.06, 0.04, 0.05);
+function explosionFx(p) {
+  const at = new THREE.Vector3().fromArray(p);
+  puff(at, 0xfff2c8, { t: 0.2, max: 0.2, base: 2.5, grow: 1.5, op: 1 }, true);
+  for (let i = 0; i < 8; i++) {
+    const off = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.5, Math.random() - 0.5).multiplyScalar(1.4);
+    puff(at, i % 2 ? 0xff7a1a : 0xffae40, { t: 0.45 + Math.random() * 0.25, max: 0.7, base: 1.6 + Math.random(), grow: 1.4, op: 1, off, vel: off.clone().multiplyScalar(2.5) }, true);
+  }
+  for (let i = 0; i < 12; i++) {
+    const off = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(1.8);
+    const v = 0.16 + Math.random() * 0.14;
+    puff(at, new THREE.Color(v, v * 0.97, v * 0.93), { t: 2.4 + Math.random() * 1.2, max: 3.6, base: 1.6 + Math.random(), grow: 1.6, op: 0.85, off,
+      vel: new THREE.Vector3(off.x * 0.5, 0.9 + Math.random() * 0.8, off.z * 0.5) });
+  }
+  for (let i = 0; i < 14; i++) {
+    const vel = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(6 + Math.random() * 8);
+    const m = new THREE.Mesh(debrisGeo, new THREE.MeshStandardMaterial({ color: 0x3a342c, roughness: 1, transparent: true }));
+    m.position.copy(at);
+    scene.add(m);
+    fx.push({ obj: m, smoke: true, t: 0.9, max: 0.9, op: 1, vel, g: 18 });
+  }
+  const light = new THREE.PointLight(0xffa040, 60, 28);
+  light.position.copy(at).y += 0.5;
+  scene.add(light);
+  fx.push({ obj: light, t: 0.35, max: 0.35, light: true, power: 60 });
+  // scorch mark
+  const scorch = new THREE.Mesh(new THREE.CircleGeometry(1.4, 20), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+  scorch.rotation.x = -Math.PI / 2;
+  scorch.position.set(at.x, 0.02, at.z);
+  if (at.y < 1.2) { scene.add(scorch); fx.push({ obj: scorch, t: 12, max: 12, op: 0.6 }); }
+}
+function blastFx(p) {
+  explosionFx(p);
+  play('explosion', { at: p, vol: 1.4, maxDist: 200 });
+  const d = me.pos.distanceTo(new THREE.Vector3().fromArray(p));
+  shake = Math.max(shake, Math.max(0, 1 - d / 18));
+  if (d < 8) flashScreen(ui.flash, 0.5 * (1 - d / 8), 0.6);
+}
+// Rockets from the launcher: fly almost straight with a smoke trail, explode on impact
+const rocketObjs = new Map();   // server id -> rocket
+const localRockets = new Map(); // my token -> rocket until the server confirms it
+let rocketToken = 1;
+
+function addRocket(p, v) {
+  const g = rocketMesh();
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const fire = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc070 }));
+  fire.position.z = -0.32; fire.scale.set(1, 1, 2.5);
+  g.add(fire);
+  const glow = new THREE.PointLight(0xffa050, 4, 6);
+  glow.position.z = -0.4;
+  g.add(glow);
   g.position.fromArray(p);
   scene.add(g);
-  return { obj: g, p: p.slice(), v: v.slice(), born: performance.now(), stuck: 0, spin: 0 };
+  return { obj: g, p: p.slice(), v: v.slice(), born: performance.now(), hit: 0, puff: 0 };
 }
-function dropKnife(k) { scene.remove(k.obj); }
+function dropRocket(k) { scene.remove(k.obj); }
 const tmpLook = new THREE.Vector3();
-function stepKnives(dt) {
-  const g = WEAPONS.paw.gravity, now = performance.now();
-  for (const map of [knifeObjs, localKnives]) {
+function stepRockets(dt) {
+  const g = WEAPONS.rpg.gravity, now = performance.now();
+  for (const map of [rocketObjs, localRockets]) {
     for (const [id, k] of map) {
-      if (k.stuck) {
-        if (now > k.stuck) { dropKnife(k); map.delete(id); }
-        continue;
-      }
+      if (k.hit) { if (now > k.hit) { dropRocket(k); map.delete(id); } continue; }
       k.p[0] += k.v[0] * dt; k.p[1] += k.v[1] * dt - 0.5 * g * dt * dt; k.p[2] += k.v[2] * dt;
       k.v[1] -= g * dt;
       k.obj.position.fromArray(k.p);
-      // stop at walls right away; the server's 'kx' puts it at the exact spot
+      k.obj.lookAt(tmpLook.set(k.p[0] + k.v[0], k.p[1] + k.v[1], k.p[2] + k.v[2]));
+      // smoke trail
+      k.puff -= dt;
+      if (k.puff <= 0) {
+        k.puff = 0.016;
+        const at = k.obj.position.clone().addScaledVector(tmpLook.set(k.v[0], k.v[1], k.v[2]).normalize(), -0.45);
+        puff(at, 0xd6d2ca, { t: 1.6, max: 1.6, base: 0.25, grow: 4, op: 0.55, vel: new THREE.Vector3(0, 0.25, 0) });
+      }
+      // hide inside walls right away; the server's 'rx' says where it blew up
       if (solids.some((b) => k.p[0] > b.minX && k.p[0] < b.maxX && k.p[1] > b.minY && k.p[1] < b.maxY && k.p[2] > b.minZ && k.p[2] < b.maxZ)) {
-        k.stuck = now + 6000;
+        k.obj.visible = false; k.hit = now + 400;
         continue;
       }
-      k.obj.lookAt(tmpLook.set(k.p[0] + k.v[0], k.p[1] + k.v[1], k.p[2] + k.v[2]));
-      k.spin += dt * 25;
-      k.obj.rotateZ(k.spin);
-      if (now - k.born > 3500) { dropKnife(k); map.delete(id); }
+      if (now - k.born > 4500) { dropRocket(k); map.delete(id); }
     }
   }
 }
@@ -1074,14 +941,16 @@ function updateFx(dt) {
     const f = fx[i];
     f.t -= dt;
     const k = Math.max(0, f.t / f.max);
-    if (f.light) f.obj.intensity = 30 * k;
+    if (f.light) f.obj.intensity = (f.power ?? 30) * k;
     else {
-      f.obj.material.opacity = k * 0.9;
-      if (f.grow) f.obj.scale.setScalar(1 + (1 - k) * f.grow);
+      f.obj.material.opacity = k * (f.op ?? 0.9);
+      if (f.grow) f.obj.scale.setScalar((f.base ?? 1) * (1 + (1 - k) * f.grow));
+      if (f.vel) { f.obj.position.addScaledVector(f.vel, dt); f.vel.y -= (f.g ?? 0) * dt; }
     }
     if (f.t <= 0) {
       scene.remove(f.obj);
-      f.obj.geometry?.dispose(); f.obj.material?.dispose?.();
+      if (!f.smoke) f.obj.geometry?.dispose();
+      f.obj.material?.dispose?.();
       fx.splice(i, 1);
     }
   }
@@ -1092,11 +961,10 @@ let shake = 0;
 // (so bounces look smooth), corrected from snapshots if they drift apart.
 const nadeObjs = new Map();   // server id -> { mesh, p, v }
 const localNades = new Map(); // my throw token -> same, until the server confirms it
-const nadeGeo = new THREE.SphereGeometry(0.1, 10, 8);
+
 let nadeToken = 1;
 function addNade(p, v) {
-  const mesh = new THREE.Mesh(nadeGeo, M.green);
-  mesh.castShadow = true;
+  const mesh = nadeMesh();
   mesh.position.fromArray(p);
   scene.add(mesh);
   return { mesh, p: p.slice(), v: v.slice(), born: performance.now(), lastBounce: 0 };
@@ -1284,25 +1152,20 @@ function onMessage(m) {
     case 'round':
       hideEndScreen();
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
-      for (const [id, k] of knifeObjs) { dropKnife(k); knifeObjs.delete(id); }
+      for (const [id, k] of rocketObjs) { dropRocket(k); rocketObjs.delete(id); }
       killfeed('<span style="opacity:.85">Новый раунд!</span>');
       break;
-    case 'kf': {
-      const mine = m.id === me.id && localKnives.get(m.k);
-      if (mine) { localKnives.delete(m.k); knifeObjs.set(m.n, mine); break; }
-      if (!knifeObjs.has(m.n) && m.p && m.v) knifeObjs.set(m.n, addKnife(m.p, m.v));
-      play('knife_swing', { at: m.p, vol: 0.8, rate: 1.35 });
+    case 'rf': {
+      const mine = m.id === me.id && localRockets.get(m.k);
+      if (mine) { localRockets.delete(m.k); rocketObjs.set(m.n, mine); break; }
+      if (!rocketObjs.has(m.n) && m.p && m.v) rocketObjs.set(m.n, addRocket(m.p, m.v));
+      play('shotgun', { at: m.p, vol: 1, rate: 0.6, maxDist: 120 });
       break;
     }
-    case 'kx': {
-      const k = knifeObjs.get(m.n);
-      if (!k) break;
-      k.p = m.p.slice();
-      k.obj.position.fromArray(m.p);
-      if (m.s) {
-        k.stuck = performance.now() + 6000;
-        play('bounce', { at: m.p, vol: 0.6, rate: 1.8, maxDist: 30 });
-      } else { dropKnife(k); knifeObjs.delete(m.n); }
+    case 'rx': {
+      const k = rocketObjs.get(m.n);
+      if (k) { dropRocket(k); rocketObjs.delete(m.n); }
+      blastFx(m.p);
       break;
     }
     case 'pk': if (pickupMeshes[m.i]) pickupMeshes[m.i].visible = !!m.a; break;
@@ -1385,23 +1248,19 @@ function onMessage(m) {
     case 'boom': {
       const n = nadeObjs.get(m.n);
       if (n) { dropNade(n); nadeObjs.delete(m.n); }
-      explosionFx(m.p);
-      play('explosion', { at: m.p, vol: 1.4, maxDist: 200 });
-      const d = me.pos.distanceTo(new THREE.Vector3().fromArray(m.p));
-      shake = Math.max(shake, Math.max(0, 1 - d / 18));
-      if (d < 8) flashScreen(ui.flash, 0.5 * (1 - d / 8), 0.6);
+      blastFx(m.p);
       break;
     }
 
     case 'hit':
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head);
-        play(m.w === 'knife' || m.w === 'paw' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
+        play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
       if (m.target === me.id) {
         me.hp = m.hp;
         flashScreen(ui.dmg, 1, 0.5);
-        play(m.w === 'knife' || m.w === 'paw' ? 'knife_hit' : 'hit', { vol: 0.9 });
+        play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
       }
       break;
 
@@ -1416,7 +1275,7 @@ function onMessage(m) {
         ui.center.innerHTML = `${who}<br><span style="font-size:17px;opacity:.8">Возрождение через 3 сек…</span>`;
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
-          + (m.w === 'paw' ? ' 🐾' : '');
+          + (m.w === 'rpg' ? ' 🚀' : '');
         setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 1500);
       }
       break;
@@ -1495,7 +1354,7 @@ function fireGun(def, now) {
   if (def.auto) spread += me.recoil * 0.004;
   if (me.crouch && me.onGround) spread *= 0.6;
 
-  if (def.proj) { throwPawKnife(def, origin, base, spread); return; }
+  if (def.proj) { fireRocket(def, origin, base, spread); return; }
 
   const targets = [...worldMeshes];
   for (const r of remotes.values()) if (r.group.visible && !(teamMode && r.team === me.team)) targets.push(r.group);
@@ -1532,26 +1391,30 @@ function fireGun(def, now) {
   if (me.ammo[me.w] === 0) startReload(now + 150);
 }
 
-// Paw: launches a real knife that flies in an arc (simulated here and on the server)
-function throwPawKnife(def, origin, base, spread) {
+// Rocket launcher: the rocket is simulated here and on the server, which decides the blast
+function fireRocket(def, origin, base, spread) {
   const d = base.clone();
   d.x += (Math.random() - 0.5) * spread * 2;
   d.y += (Math.random() - 0.5) * spread * 2;
   d.z += (Math.random() - 0.5) * spread * 2;
   d.normalize();
   const r4 = (v) => Math.round(v * 10000) / 10000;
-  const o = origin.clone().addScaledVector(d, 0.45).toArray().map(r4);
+  const o = origin.clone().addScaledVector(d, 0.6).toArray().map(r4);
   const dir = d.toArray().map(r4);
-  const k = knifeToken++;
-  localKnives.set(k, addKnife(o, dir.map((c) => c * def.speed)));
+  const k = rocketToken++;
+  localRockets.set(k, addRocket(o, dir.map((c) => c * def.speed)));
   sendMsg({ t: 'shoot', w: me.w, o, d: [dir], k });
   me.pitch = Math.min(Math.PI / 2 - 0.01, me.pitch + def.recoil);
   me.recoil = Math.min(me.recoil + 1, 6);
-  const kn = viewmodels.paw.userData.knife;
-  kn.visible = false;
-  setTimeout(() => { kn.visible = true; }, def.fireMs * 0.6);
-  play('knife_swing', { vol: 0.7, rate: 1.35 });
-  if (me.ammo[me.w] === 0) startReload(performance.now() + 150);
+  shake = Math.max(shake, 0.35);
+  // back-blast smoke behind the shooter
+  const back = origin.clone().addScaledVector(d, -1.2);
+  for (let i = 0; i < 6; i++) {
+    const off = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.4, Math.random() - 0.5).multiplyScalar(0.8);
+    puff(back, 0xcfc9bf, { t: 1.4, max: 1.4, base: 0.8, grow: 2, op: 0.5, off });
+  }
+  play('shotgun', { vol: 0.9, rate: 0.6 });
+  if (me.ammo[me.w] === 0) startReload(performance.now() + 250);
 }
 
 // ---- End of round: results window ----
@@ -1998,6 +1861,12 @@ function frame() {
   } else {
     vm.rotation.x = me.reloading ? -0.5 : me.recoil * 0.02;
   }
+  // loaded rocket sticks out of the launcher; the shotgun pump racks after each shot
+  if (me.w === 'rpg') vm.userData.warhead.visible = me.ammo.rpg > 0 || (me.reloading && me.reloadEnd - now < 900);
+  if (me.w === 'shotgun') {
+    const t = Math.min(1, Math.max(0, ((now - me.lastFire) / def.fireMs - 0.15) / 0.55));
+    vm.userData.pump.position.z = -0.33 + Math.sin(t * Math.PI) * 0.08;
+  }
 
   // Remote players: rendered NET.interpMs in the past between two real snapshots
   const rt = clockOffset === null ? 0 : now - clockOffset - NET.interpMs;
@@ -2014,7 +1883,11 @@ function frame() {
     r.group.position.fromArray(s.p);
     r.group.rotation.y = s.y;
     r.aim.rotation.x = s.pi;
-    for (const w of WEAPON_ORDER) r.guns[w].visible = w === r.w;
+    if (r.shownW !== r.w) {
+      for (const w of WEAPON_ORDER) r.guns[w].visible = w === r.w;
+      if (r.w) poseArms(r.arms, r.w, r.thin);
+      r.shownW = r.w;
+    }
     const moved = Math.hypot(s.p[0] - r.last.x, s.p[2] - r.last.z);
     r.last.set(s.p[0], s.p[1], s.p[2]);
     animateRemote(r, dt, moved < 1 && dt > 0 ? moved / dt : 0);
@@ -2025,7 +1898,7 @@ function frame() {
     }
   }
   stepNades(dt);
-  stepKnives(dt);
+  stepRockets(dt);
   animateDoors(dt);
   animatePetals(dt, now);
   updateArc(me.nadeAiming && me.alive && playing);
@@ -2035,8 +1908,9 @@ function frame() {
   updateFx(dt);
   netTick(now);
   updateHUD(now, dt);
-  renderer.render(scene, camera);
+  scene.userData.sky.material.uniforms.time.value = now / 1000;
+  if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 frame();

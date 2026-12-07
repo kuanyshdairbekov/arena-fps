@@ -174,7 +174,7 @@
   body.ios #t-pause { left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 46px; height: 30px; border-radius: 15px; font-size: 12px; }
 </style>
 <script type="importmap">
-  { "imports": { "three": "/vendor/three.module.js" } }
+  { "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/jsm/" } }
 </script>
 </head>
 <body>
@@ -226,7 +226,7 @@
         <div class="row" id="team-row"><span class="lbl">Сторона</span>
           <div class="seg" id="team-seg"><button data-v="0">🏠 Дом (защита)</button><button data-v="1">🚗 Улица (атака)</button><button data-v="-1">Авто</button></div></div>
         <div class="row"><span class="lbl">Скин</span>
-          <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский (аниме)</button></div></div>
+          <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
       </div>
       <button class="btn" id="play">ИГРАТЬ</button>
       <div id="bots">
@@ -249,7 +249,7 @@
       <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
       <div id="controls">
         WASD — движение · Пробел — прыжок · Shift — бег · C — присесть · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
-        1–7 или колесо — оружие (7 — Лапка, стреляет ножами) · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка<br>
+        1–7 или колесо — оружие (7 — Гранатомёт) · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка<br>
         E — открыть/закрыть дверь · Tab — счёт · Esc — меню · Раунд длится 20 минут, затем итоги<br>
         Ящики с патронами и аптечки на карте восстанавливаются каждые 20 сек
       </div>

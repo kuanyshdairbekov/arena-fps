@@ -384,11 +384,11 @@ export const WEAPONS = {
     slot: 5, name: 'Нож', short: 'K', type: 'melee',
     dmg: 45, heavyDmg: 90, fireMs: 400, heavyMs: 1000, range: 2.4, speedMul: 1.12,
   },
-  paw: {
-    slot: 7, name: 'Лапка', short: 'PW', type: 'gun', proj: true, auto: false,
-    dmg: 55, headMul: 2, fireMs: 380, mag: 8, reserve: 40, reloadMs: 1700,
-    spread: 0.01, adsSpread: 0.002, moveSpread: 0.012, recoil: 0.015,
-    speed: 45, gravity: 5, range: 120, speedMul: 1.05, adsFov: 62,
+  rpg: {
+    slot: 7, name: 'Гранатомёт', short: 'RPG', type: 'gun', proj: true, auto: false,
+    dmg: 125, radius: 5.5, headMul: 1, fireMs: 900, mag: 1, reserve: 5, reloadMs: 2600,
+    spread: 0.012, adsSpread: 0.002, moveSpread: 0.02, recoil: 0.09,
+    speed: 42, gravity: 1.6, range: 170, speedMul: 0.86, adsFov: 52,
   },
   grenade: {
     slot: 6, name: 'Граната', short: 'G', type: 'nade',
