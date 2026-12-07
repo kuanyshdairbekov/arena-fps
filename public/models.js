@@ -418,6 +418,8 @@ export function buildViewmodel(w) {
   g.userData.muzzle = muzzle;
   if (info.warhead) g.userData.warhead = info.warhead;
   if (info.pump) g.userData.pump = info.pump;
+  bakeNode(g, [muzzle, info.warhead, info.pump].filter(Boolean));
+  g.traverse((o) => { o.castShadow = false; });
   if (w === 'knife') g.rotation.set(0.2, 0.3, -0.5);
   if (w === 'rpg') g.rotation.z = 0.02;
   return g;
@@ -434,25 +436,68 @@ export const VM_POSE = {
 };
 
 // Merge a group's meshes into one mesh per material (few draw calls per remote player)
-function bake(group) {
-  group.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
-  const byMat = new Map();
-  group.traverse((o) => {
-    if (!o.isMesh) return;
-    let geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-    geo.clearGroups();
-    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-    if (!byMat.has(o.material)) byMat.set(o.material, []);
-    byMat.get(o.material).push(geo);
-  });
-  const out = new THREE.Group();
-  for (const [mat, geos] of byMat) {
+// Merge all static meshes under `node` into one mesh per material (far fewer draw calls).
+// Subtrees in `keep` stay as they are (animated parts); invisible colliders are just removed.
+// The removed meshes keep their matrixWorld, so they still work for raycasting.
+// Soldiers use one shared material: a texture atlas (left half camouflage, right half plain
+// white) tinted by vertex colours, so each body part is a single draw call.
+const atlasTex = tex(512, (g) => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  camoDraw(c.getContext('2d'), 256);
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) g.drawImage(c, i * 128, j * 128, 128, 128);
+  g.fillStyle = '#ffffff'; g.fillRect(256, 0, 256, 512);
+});
+atlasTex.wrapS = atlasTex.wrapT = THREE.ClampToEdgeWrapping;
+const SOLDIER = std({ map: atlasTex, vertexColors: true, roughness: 0.82, metalness: 0.05 });
+function atlasify(geo, mat) {
+  const n = geo.attributes.position.count, uv = geo.attributes.uv;
+  const camo = mat.map === T.camo;
+  for (let i = 0; i < n; i++) uv.setXY(i, camo ? Math.min(1, Math.max(0, uv.getX(i))) * 0.49 : 0.75, camo ? uv.getY(i) : 0.5);
+  const col = new Float32Array(n * 3), c = mat.color;
+  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+export function bakeNode(node, keep = [], { skipTransparent = false, atlas = false } = {}) {
+  node.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
+  const keepSet = new Set(keep);
+  const groups = new Map(), removed = [];
+  const visit = (o) => {
+    for (const c of [...o.children]) {
+      if (keepSet.has(c) || c.isCamera || c.isLight) continue;
+      if (c.isMesh && !c.isInstancedMesh && !c.isSkinnedMesh) {
+        if (c.material.visible === false) { c.parent.remove(c); removed.push(c); continue; }
+        if (!(skipTransparent && c.material.transparent) && c.geometry.attributes.normal) {
+          let geo = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
+          for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+          if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+          geo.clearGroups();
+          geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, c.matrixWorld));
+          if (atlas) atlasify(geo, c.material);
+          const key = atlas ? 'atlas' : `${c.material.uuid}|${c.castShadow}|${c.receiveShadow}`;
+          if (!groups.has(key)) groups.set(key, { mat: atlas ? SOLDIER : c.material, cast: c.castShadow, recv: c.receiveShadow, geos: [] });
+          groups.get(key).geos.push(geo);
+          visit(c); // a mesh's own children merge too
+          c.parent.remove(c); removed.push(c);
+          continue;
+        }
+      }
+      visit(c);
+    }
+  };
+  visit(node);
+  for (const { mat, cast, recv, geos } of groups.values()) {
     const m = new THREE.Mesh(mergeGeometries(geos, false), mat);
-    m.castShadow = true;
-    out.add(m);
+    m.castShadow = cast; m.receiveShadow = recv;
+    node.add(m);
   }
+  return removed;
+}
+function bake(group) {
+  const out = new THREE.Group();
+  out.add(group);
+  bakeNode(out, [], { atlas: true });
+  out.remove(group);
   return out;
 }
 const remoteInfo = {};
@@ -483,7 +528,7 @@ function accentMat(col) {
 export function buildSoldier(rig, col, skin, id = 0) {
   const f = skin === 'f';
   const accent = accentMat(col);
-  const k = f ? 0.88 : 1; // build
+  const k = f ? 1.04 : 1.2; // build: stocky soldiers
   const legs = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(s * 0.11 * k, 0.9, 0);
@@ -561,6 +606,9 @@ export function buildSoldier(rig, col, skin, id = 0) {
     head.add(cyl(0.02, 0.02, 0.015, MAT.headset, 0, 0.0, 0.112, 'y'));
   }
   for (const s of [-1, 1]) head.add(cyl(0.042, 0.042, 0.04, MAT.headset, s * 0.105, -0.01, 0.0, 'x')); // ear cups
+  // merge each body part's pieces (legs swing at hip and knee, so those stay separate)
+  for (const { hip, knee } of legs) { bakeNode(hip, [knee], { atlas: true }); bakeNode(knee, [], { atlas: true }); }
+  bakeNode(torso, [], { atlas: true });
   return { legs, torso, accent, thin: k };
 }
 
@@ -577,10 +625,17 @@ export function makeArms(aim, accent, thin, skin) {
       el: mesh(unitSph, sleeve), sh: mesh(unitSph, sleeve), hand: rbox(0.075 * thin, 0.085 * thin, 0.1, glove, 0, 0, 0, 0.02),
       r: 0.052 * thin,
     };
-    aim.add(a.up, a.fo, a.band, a.el, a.sh, a.hand);
+    src.add(a.up, a.fo, a.band, a.el, a.sh, a.hand);
     return a;
   };
-  return [mk(1), mk(-1)];
+  // posed pieces live in a hidden group; poseArms merges them into one atlas mesh
+  const src = new THREE.Group(); src.visible = false;
+  const out = new THREE.Mesh(new THREE.BufferGeometry(), SOLDIER);
+  out.castShadow = true;
+  aim.add(src, out);
+  const arms = [mk(1), mk(-1)];
+  arms.src = src; arms.out = out;
+  return arms;
 }
 const Y = new THREE.Vector3(0, 1, 0), tA = new THREE.Vector3(), tB = new THREE.Vector3(), tE = new THREE.Vector3();
 function seg(m, a, b, r) {
@@ -605,6 +660,20 @@ export function poseArms(arms, w, thin = 1) {
     seg(a.band, S.clone().lerp(E, 0.25), S.clone().lerp(E, 0.45), a.r * 1.08);
     a.hand.position.copy(H);
     a.hand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), tE.copy(H).sub(E).normalize());
+  }
+  if (arms.out) {
+    const geos = [];
+    for (const m of arms.src.children) {
+      m.updateMatrix();
+      const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+      geo.clearGroups();
+      geo.applyMatrix4(m.matrix);
+      atlasify(geo, m.material);
+      geos.push(geo);
+    }
+    arms.out.geometry.dispose();
+    arms.out.geometry = mergeGeometries(geos, false);
   }
 }
 

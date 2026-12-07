@@ -12,7 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, buildSoldier, makeArms, poseArms, applyHandSkin, rocketMesh, nadeMesh } from './models.js';
+import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, buildSoldier, makeArms, poseArms, applyHandSkin, rocketMesh, nadeMesh } from './models.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -57,10 +57,14 @@ ui.name.value = localStorage.getItem('arena-name') || '';
 // High quality (desktop by default): ambient occlusion, bloom, 4K shadows
 const HIGH = settings.graphics === 'high' || (settings.graphics !== 'low' && !IS_TOUCH);
 const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH && !HIGH, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH || HIGH ? 1.5 : 2));
+// Phones keep up to 1.5x; on computers full-HD-ish resolution is plenty (big screens and
+// integrated GPUs choke on 1.5-2x pixels, especially with post-processing)
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 1));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // redrawn every other frame (see frame())
+let shadowTick = 0;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
@@ -79,7 +83,7 @@ const sun = new THREE.DirectionalLight(0xffe6c4, 3.0);
 sun.position.set(34, 52, 18);
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
-const SHADOW = HIGH ? 4096 : IS_TOUCH ? 1024 : 2048;
+const SHADOW = IS_TOUCH ? 1024 : 2048;
 sun.shadow.mapSize.set(SHADOW, SHADOW);
 Object.assign(sun.shadow.camera, { left: -66, right: 66, top: 62, bottom: -62, near: 1, far: 180 });
 sun.shadow.bias = -0.0004;
@@ -144,8 +148,8 @@ if (HIGH) {
   composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const ao = new GTAOPass(scene, camera, w, h);
-  ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.5, scale: 1.4, samples: 16 });
-  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.5, scale: 1.4, samples: 8 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 8 });
   ao.blendIntensity = 1;
   // keep name tags, smoke, glass, water and leaf cards out of the occlusion buffer
   ao.overrideVisibility = function () {
@@ -540,7 +544,7 @@ function animatePetals(dt, now) {
 {
   const lawns = MAP.deco.filter((d) => d.color === 0x4a7a3a);
   const area = lawns.reduce((s, d) => s + (d.maxX - d.minX) * (d.maxZ - d.minZ), 0);
-  const count = IS_TOUCH ? 3000 : 16000;
+  const count = IS_TOUCH ? 3000 : HIGH ? 12000 : 7000;
   // a small tuft of three crossed blades; normals point up so they shade like the lawn
   const blade = (rot) => { const g = new THREE.PlaneGeometry(0.035, 0.22, 1, 2); g.translate(0, 0.11, 0); g.rotateY(rot); return g; };
   const geo = mergeGeometries([blade(0), blade(1.05), blade(2.1)]);
@@ -594,8 +598,10 @@ const doorPivots = MAP.doors.map((d, i) => d.leaves.map((l) => {
     k.position.set(len / 2 - 0.12, -0.25, zs * 0.08);
     leaf.add(k);
   }
-  leaf.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; worldMeshes.push(o); } });
+  leaf.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
   pivot.add(leaf);
+  bakeNode(leaf); // one mesh per material; these swing with the door, so shots test them directly
+  for (const m of leaf.children) worldMeshes.push(m);
   scene.add(pivot);
   pivot.userData = { closed: angleOf(l.dir), open: angleOf(l.n), door: i };
   return pivot;
@@ -632,6 +638,20 @@ function nearDoor() {
     if (d < bd) { bd = d; best = i; }
   }
   return best;
+}
+
+// ---- Merge the static world into one mesh per material ----
+// Thousands of separate boxes, car parts and leaves were thousands of draw calls per pass
+// (main, shadow and AO). The originals stay in worldMeshes for shot raycasts.
+bakeNode(scene, [scene.userData.sky, camera, ...waterMeshes, ...doorPivots.flat()], { skipTransparent: true });
+
+// Point lights are pooled: adding or removing a light recompiles every shader (a freeze)
+const lightPool = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa040, 0, 28); scene.add(l); return l; });
+let lightNext = 0;
+function flashLightAt(pos, color, power, dist, life) {
+  const l = lightPool[lightNext++ % lightPool.length];
+  l.color.setHex(color); l.distance = dist; l.position.copy(pos); l.intensity = power;
+  fx.push({ obj: l, t: life, max: life, light: true, power, pooled: true });
 }
 
 // ================= Weapon viewmodels (built in models.js) =================
@@ -820,15 +840,17 @@ function sampleRemote(r, rt) {
 
 // ================= Effects =================
 const fx = [];
+const sparkGeo = new THREE.SphereGeometry(0.05, 6, 6);
 function tracer(from, to, color = 0xffe08a, life = 0.08) {
+  if (document.hidden || fx.length > 150) return; // nothing to see; don't pile up effects
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]),
     new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
   scene.add(line);
   fx.push({ obj: line, t: life, max: life });
-  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffcc66, transparent: true }));
+  const spark = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffcc66, transparent: true }));
   spark.position.copy(to);
   scene.add(spark);
-  fx.push({ obj: spark, t: 0.15, max: 0.15 });
+  fx.push({ obj: spark, t: 0.15, max: 0.15, smoke: true });
 }
 // Explosion: bright core, fireball, rolling dark smoke, flying debris and a flash of light
 // Soft puff texture for smoke and fire billboards
@@ -873,10 +895,7 @@ function explosionFx(p) {
     scene.add(m);
     fx.push({ obj: m, smoke: true, t: 0.9, max: 0.9, op: 1, vel, g: 18 });
   }
-  const light = new THREE.PointLight(0xffa040, 60, 28);
-  light.position.copy(at).y += 0.5;
-  scene.add(light);
-  fx.push({ obj: light, t: 0.35, max: 0.35, light: true, power: 60 });
+  flashLightAt(at.clone().setY(at.y + 0.5), 0xffa040, 60, 28, 0.35);
   // scorch mark
   const scorch = new THREE.Mesh(new THREE.CircleGeometry(1.4, 20), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
   scorch.rotation.x = -Math.PI / 2;
@@ -901,9 +920,6 @@ function addRocket(p, v) {
   const fire = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc070 }));
   fire.position.z = -0.32; fire.scale.set(1, 1, 2.5);
   g.add(fire);
-  const glow = new THREE.PointLight(0xffa050, 4, 6);
-  glow.position.z = -0.4;
-  g.add(glow);
   g.position.fromArray(p);
   scene.add(g);
   return { obj: g, p: p.slice(), v: v.slice(), born: performance.now(), hit: 0, puff: 0 };
@@ -947,6 +963,7 @@ function updateFx(dt) {
       if (f.grow) f.obj.scale.setScalar((f.base ?? 1) * (1 + (1 - k) * f.grow));
       if (f.vel) { f.obj.position.addScaledVector(f.vel, dt); f.vel.y -= (f.g ?? 0) * dt; }
     }
+    if (f.t <= 0 && f.pooled) { f.obj.intensity = 0; fx.splice(i, 1); continue; }
     if (f.t <= 0) {
       scene.remove(f.obj);
       if (!f.smoke) f.obj.geometry?.dispose();
@@ -1909,6 +1926,7 @@ function frame() {
   netTick(now);
   updateHUD(now, dt);
   scene.userData.sky.material.uniforms.time.value = now / 1000;
+  renderer.shadowMap.needsUpdate = (shadowTick++ & 1) === 0;
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
