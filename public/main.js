@@ -62,7 +62,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH && !HIGH, powerP
 renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 1));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = HIGH ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false; // redrawn every other frame (see frame())
 let shadowTick = 0;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,7 +83,7 @@ const sun = new THREE.DirectionalLight(0xffe6c4, 3.0);
 sun.position.set(34, 52, 18);
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
-const SHADOW = IS_TOUCH ? 1024 : 2048;
+const SHADOW = IS_TOUCH || !HIGH ? 1024 : 2048;
 sun.shadow.mapSize.set(SHADOW, SHADOW);
 Object.assign(sun.shadow.camera, { left: -66, right: 66, top: 62, bottom: -62, near: 1, far: 180 });
 sun.shadow.bias = -0.0004;
@@ -106,7 +106,7 @@ scene.add(sun, sun.target);
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
         void main() {
           float h = vDir.y;
           vec3 c = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -h * 4.0));
@@ -126,7 +126,9 @@ scene.add(sun, sun.target);
         }`,
     }),
   );
-  sky.renderOrder = -1;
+  // drawn after the opaque world: the depth test skips every pixel hidden behind houses,
+  // trees and ground, so the cloud shader only runs where the sky is actually visible
+  sky.renderOrder = 1e6;
   sky.frustumCulled = false;
   scene.add(sky);
   // camera follows; the dome is centred on it each frame
@@ -186,6 +188,36 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer?.setSize(innerWidth, innerHeight);
 });
+
+// ---- Dynamic resolution (computers) ----
+// Big monitors and weak/integrated GPUs can't shade every pixel at full size, and then the
+// picture stutters. If the frame rate drops, render a bit smaller (the browser scales it up),
+// and if even that isn't enough on "auto" quality, switch the heavy post-processing off.
+const BASE_PR = renderer.getPixelRatio();
+const dyn = { scale: 1, cap: 1, acc: 0, n: 0, wait: 2 };
+function setRenderScale(s) {
+  dyn.scale = s;
+  renderer.setPixelRatio(BASE_PR * s);
+  renderer.setSize(innerWidth, innerHeight);
+  if (composer) { composer.setPixelRatio(BASE_PR * s); composer.setSize(innerWidth, innerHeight); }
+}
+function adaptQuality(dt) {
+  if (IS_TOUCH || document.hidden || !playing) { dyn.acc = dyn.n = 0; return; }
+  dyn.acc += dt; dyn.n++;
+  if (dyn.acc < 1.5) return;
+  const rate = dyn.n / dyn.acc;
+  dyn.acc = dyn.n = 0;
+  if (dyn.wait > 0) { dyn.wait--; return; } // let loading and spawning settle first
+  if (rate < 48) {
+    dyn.cap = Math.min(dyn.cap, dyn.scale - 0.05); // don't climb back to a size that was too slow
+    if (dyn.scale > 0.6) setRenderScale(Math.max(0.6, Math.round((dyn.scale - 0.15) * 100) / 100));
+    else if (composer && settings.graphics !== 'high') { composer = null; setRenderScale(0.8); dyn.cap = 1; }
+    dyn.wait = 1;
+  } else if (rate > 58 && dyn.scale + 0.1 <= dyn.cap) {
+    setRenderScale(Math.round((dyn.scale + 0.1) * 100) / 100);
+    dyn.wait = 3;
+  }
+}
 
 // ================= Map =================
 // Procedural surface textures (drawn once on canvases): near-white detail that is
@@ -914,12 +946,18 @@ const rocketObjs = new Map();   // server id -> rocket
 const localRockets = new Map(); // my token -> rocket until the server confirms it
 let rocketToken = 1;
 
-function addRocket(p, v) {
+// One template; every rocket is a clone sharing its geometry and materials
+// (building a new one per shot leaked GPU buffers that were never freed)
+const rocketTpl = (() => {
   const g = rocketMesh();
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   const fire = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc070 }));
   fire.position.z = -0.32; fire.scale.set(1, 1, 2.5);
   g.add(fire);
+  return g;
+})();
+function addRocket(p, v) {
+  const g = rocketTpl.clone();
   g.position.fromArray(p);
   scene.add(g);
   return { obj: g, p: p.slice(), v: v.slice(), born: performance.now(), hit: 0, puff: 0 };
@@ -980,8 +1018,9 @@ const nadeObjs = new Map();   // server id -> { mesh, p, v }
 const localNades = new Map(); // my throw token -> same, until the server confirms it
 
 let nadeToken = 1;
+const nadeTpl = nadeMesh();
 function addNade(p, v) {
-  const mesh = nadeMesh();
+  const mesh = nadeTpl.clone();
   mesh.position.fromArray(p);
   scene.add(mesh);
   return { mesh, p: p.slice(), v: v.slice(), born: performance.now(), lastBounce: 0 };
@@ -1461,7 +1500,7 @@ function showEndScreen(m) {
     return `<tr class="${r.id === me.id ? 'me' : ''}"><td class="n">${i + 1}</td><td${style}>${nameCell(r)}${r === best && r.k > 0 ? ' 🏆' : ''}</td>`
       + `<td class="n">${r.k}</td><td class="n">${r.d}</td><td class="n">${kd}</td></tr>`;
   }).join('');
-  ui.endTimer.textContent = `Новый раунд через ${Math.round(m.ms / 1000)} сек`;
+  setText(ui.endTimer, `Новый раунд через ${Math.round(m.ms / 1000)} сек`);
   ui.end.style.display = 'flex';
 }
 function hideEndScreen() {
@@ -1733,14 +1772,19 @@ applyCrosshair();
 onChange(applyCrosshair);
 
 let fpsAcc = 0, fpsFrames = 0, fps = 0, lastNadeShown = -1;
+// The HUD is written every frame, but the page is only touched when a value changes:
+// rewriting text, HTML or styles forces the browser to recalculate layout each frame.
+const setText = (el, v) => { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } };
+const setHTML = (el, v) => { if (el._h !== v) { el._h = v; el.innerHTML = v; } };
+const setStyle = (el, k, v) => { if (el.style[k] !== v) el.style[k] = v; };
 function updateHUD(now, dt) {
-  ui.hp.textContent = me.hp;
-  ui.hpfill.style.width = `${me.hp}%`;
-  ui.hpfill.style.background = me.hp > 60 ? '#4ade80' : me.hp > 30 ? '#facc15' : '#ef4444';
+  setText(ui.hp, me.hp);
+  setStyle(ui.hpfill, 'width', `${me.hp}%`);
+  setStyle(ui.hpfill, 'background', me.hp > 60 ? '#4ade80' : me.hp > 30 ? '#facc15' : '#ef4444');
   const def = WEAPONS[me.w];
-  ui.wname.textContent = me.reloading ? `Перезарядка ${Math.max(0, (me.reloadEnd - now) / 1000).toFixed(1)}с` : def.name;
-  ui.ammo.textContent = def.type === 'gun' ? `${me.ammo[me.w]} / ${me.reserve[me.w]}`
-    : def.type === 'nade' ? `× ${me.nades}` : '∞';
+  setText(ui.wname, me.reloading ? `Перезарядка ${Math.max(0, (me.reloadEnd - now) / 1000).toFixed(1)}с` : def.name);
+  setText(ui.ammo, def.type === 'gun' ? `${me.ammo[me.w]} / ${me.reserve[me.w]}`
+    : def.type === 'nade' ? `× ${me.nades}` : '∞');
   for (const w of WEAPON_ORDER) {
     slotEls[w].classList.toggle('on', w === me.w);
     slotEls[w].classList.toggle('off', w === 'grenade' && me.nades <= 0);
@@ -1751,8 +1795,8 @@ function updateHUD(now, dt) {
   }
 
   const scoped = me.w === 'sniper' && aiming && camera.fov < 30;
-  ui.scope.style.display = scoped ? 'block' : 'none';
-  ui.crosshair.style.display = scoped || (aiming && def.type === 'gun') ? 'none' : 'block';
+  setStyle(ui.scope, 'display', scoped ? 'block' : 'none');
+  setStyle(ui.crosshair, 'display', scoped || (aiming && def.type === 'gun') ? 'none' : 'block');
 
   fpsAcc += dt; fpsFrames++;
   if (fpsAcc >= 0.5) {
@@ -1764,39 +1808,39 @@ function updateHUD(now, dt) {
   }
 
   // Round timer (and team score) at the top of the screen
-  ui.teamScore.style.display = me.seq > 0 && timeLeft !== null ? 'flex' : 'none';
+  setStyle(ui.teamScore, 'display', me.seq > 0 && timeLeft !== null ? 'flex' : 'none');
   if (timeLeft !== null) {
     const t = timeLeft >= 0 ? fmtTime(timeLeft) : 'итоги';
     const timer = `<span class="time${timeLeft >= 0 && timeLeft <= 60 ? ' low' : ''}">${t}</span>`;
-    ui.teamScore.innerHTML = teamMode
+    setHTML(ui.teamScore, teamMode
       ? `<span class="t0${me.team === 0 ? ' mine' : ''}">ДОМ <b>${teamScore[0]}</b></span>${timer}`
         + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${teamScore[1]}</b> УЛИЦА</span>`
-      : timer;
-    if (endShown && timeLeft < 0) ui.endTimer.textContent = `Новый раунд через ${-timeLeft} сек`;
+      : timer);
+    if (endShown && timeLeft < 0) setText(ui.endTimer, `Новый раунд через ${-timeLeft} сек`);
   }
   // Door hint
   const dIdx = playing ? nearDoor() : -1;
-  ui.hint.style.display = dIdx >= 0 ? 'block' : 'none';
-  if (dIdx >= 0) ui.hint.textContent = `${IS_TOUCH ? '🚪' : 'E'} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`;
+  setStyle(ui.hint, 'display', dIdx >= 0 ? 'block' : 'none');
+  if (dIdx >= 0) setText(ui.hint, `${IS_TOUCH ? '🚪' : 'E'} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`);
   document.body.classList.toggle('near-door', dIdx >= 0);
 
   // Scoreboard (Tab / 📊 / menu button): FPS and ping on top, bots marked
-  ui.sb.style.display = scoreboardOpen ? 'block' : 'none';
+  setStyle(ui.sb, 'display', scoreboardOpen ? 'block' : 'none');
   document.getElementById('t-score')?.classList.toggle('on', scoreboardOpen);
   if (scoreboardOpen) {
     const people = lastSnap.filter((p) => !p.b).length;
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
-    ui.sbStats.innerHTML = `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
+    setHTML(ui.sbStats, `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${lastSnap.length - people}</b></span>`
       + (teamMode ? `<span style="color:${TEAM_CSS[0]}">Дом <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">Улица <b>${teamScore[1]}</b></span>` : '')
-      + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : '');
+      + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : ''));
     const rows = [...lastSnap].sort((a, b) => (teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || b.k - a.k || a.d - b.d);
-    ui.sbBody.innerHTML = rows.map((p) => {
+    setHTML(ui.sbBody, rows.map((p) => {
       const ping = p.b ? 'BOT' : p.id === me.id ? Math.round(rtt) : p.r;
       const style = teamMode ? ` style="border-left:4px solid ${TEAM_CSS[p.tm ?? 0]}"` : '';
       return `<tr class="${p.id === me.id ? 'me' : ''}${p.b ? ' bot' : ''}"><td${style}>${esc(p.n)}${p.s === 'f' ? ' ♀' : ''}</td>`
         + `<td class="n">${p.k}</td><td class="n">${p.d}</td><td class="n">${ping}</td></tr>`;
-    }).join('');
+    }).join(''));
   }
 
   if (hitTimer > 0) {
@@ -1926,9 +1970,62 @@ function frame() {
   netTick(now);
   updateHUD(now, dt);
   scene.userData.sky.material.uniforms.time.value = now / 1000;
+  adaptQuality(dt);
   renderer.shadowMap.needsUpdate = (shadowTick++ & 1) === 0;
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
 if (new URLSearchParams(location.search).has('debug')) window.__arena = { remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+
+// ---- Warm-up: compile every shader up front ----
+// The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
+// the picture froze for a moment each time. Build one of each out of sight, compile them all
+// while the menu is open (in parallel where the browser supports it), then throw them away.
+{
+  const warm = new THREE.Group();
+  warm.position.set(0, -500, 0);
+  const at = new THREE.Vector3();
+  const sprite = (additive) => new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }));
+  warm.add(sprite(false), sprite(true), nameSprite('warm', true));
+  warm.add(new THREE.Mesh(debrisGeo, new THREE.MeshStandardMaterial({ color: 0x3a342c, roughness: 1, transparent: true })));
+  warm.add(new THREE.Mesh(new THREE.CircleGeometry(1, 8), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })));
+  warm.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([at, new THREE.Vector3(0, 1, 0)]), new THREE.LineBasicMaterial({ transparent: true })));
+  warm.add(new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ transparent: true })));
+  warm.add(rocketTpl.clone(), nadeTpl.clone(), flash.clone());
+  const rig = new THREE.Group();
+  const soldier = buildSoldier(rig, new THREE.Color(0x3b82f6), 'm', 1);
+  const aim = new THREE.Group(); rig.add(aim);
+  for (const w of WEAPON_ORDER) aim.add(remoteGun(w));
+  poseArms(makeArms(aim, soldier.accent, soldier.thin, 'm'), 'rifle', soldier.thin);
+  warm.add(rig);
+  for (const w of WEAPON_ORDER) viewmodels[w].visible = true;
+  const hidden = [arcLine, arcMarker, arcDots].filter((o) => !o.visible);
+  hidden.forEach((o) => { o.visible = true; });
+  scene.add(warm);
+  const done = () => {
+    scene.remove(warm);
+    hidden.forEach((o) => { o.visible = false; });
+    for (const w of WEAPON_ORDER) viewmodels[w].visible = false;
+  };
+  // Shaders differ by output: straight to the screen, or into the post-processing buffer
+  // (high quality). Compile both, since dynamic resolution may switch post-processing off.
+  const compileFor = (target) => {
+    renderer.setRenderTarget(target);
+    const p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera));
+    renderer.setRenderTarget(null);
+    return p;
+  };
+  try {
+    const jobs = [compileFor(null)];
+    if (composer) jobs.push(compileFor(composer.renderTarget1));
+    Promise.all(jobs).catch(() => {}).finally(done);
+  } catch { renderer.setRenderTarget(null); done(); }
+}
+
+// ---- Local cache: three.js, sounds and the game files are kept on this device ----
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+
 frame();

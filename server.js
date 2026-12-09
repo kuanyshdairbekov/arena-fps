@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MAP, PLAYER, HITBOX, WEAPONS, NET, leafBox } from './public/map.js';
@@ -41,12 +42,31 @@ const server = http.createServer((req, res) => {
   const root = ROOTS[prefix];
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
   if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
+  sendFile(req, res, file, prefix !== '/' || urlPath.startsWith('/sounds/'));
+});
+
+// Static files are compressed once and kept in memory; three.js and sounds are cached by the
+// browser for a week, the game's own files are revalidated on every load so updates show at once.
+const fileCache = new Map(); // path -> { data, gz, type }
+function sendFile(req, res, file, longCache) {
+  const reply = (f) => {
+    const headers = { 'Content-Type': f.type, 'Cache-Control': longCache ? 'public, max-age=604800' : 'no-cache', Vary: 'Accept-Encoding' };
+    const gzipOk = f.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    if (gzipOk) headers['Content-Encoding'] = 'gzip';
+    res.writeHead(200, headers);
+    res.end(gzipOk ? f.gz : f.data);
+  };
+  const cached = fileCache.get(file);
+  if (cached) return reply(cached);
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
+    const type = MIME[path.extname(file)] || 'application/octet-stream';
+    const gz = /^(text|application\/(json|manifest))/.test(type) && data.length > 1024 ? zlib.gzipSync(data) : null;
+    const f = { data, gz, type };
+    if (longCache) fileCache.set(file, f); // game files are re-read so edits show up without a restart
+    reply(f);
   });
-});
+}
 
 
 // ---------- shared ----------
