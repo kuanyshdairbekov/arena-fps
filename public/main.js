@@ -54,15 +54,17 @@ bindSeg('skin-seg', 'skin', 'arena-skin');
 ui.name.value = localStorage.getItem('arena-name') || '';
 
 // ================= Renderer / scene =================
-// High quality (desktop by default): ambient occlusion, bloom, 4K shadows
-const HIGH = settings.graphics === 'high' || (settings.graphics !== 'low' && !IS_TOUCH);
+// "Auto" renders like the phone version on every device: full sharpness, soft shadows, no
+// heavy post-processing. "High" adds ambient occlusion, bloom and grading (needs a strong GPU).
+const HIGH = settings.graphics === 'high';
+const LOW = settings.graphics === 'low';
 const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH && !HIGH, powerPreference: 'high-performance' });
-// Phones keep up to 1.5x; on computers full-HD-ish resolution is plenty (big screens and
-// integrated GPUs choke on 1.5-2x pixels, especially with post-processing)
-renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 1));
+// Up to 1.5x pixels like on phones (laptops with 125-150% Windows scaling stay sharp);
+// with post-processing ("Ultra") or on "Low", 1x. Dynamic resolution below backs off if slow.
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH || (!HIGH && !LOW) ? 1.5 : 1));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = HIGH ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // redrawn every other frame (see frame())
 let shadowTick = 0;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,7 +85,7 @@ const sun = new THREE.DirectionalLight(0xffe6c4, 3.0);
 sun.position.set(34, 52, 18);
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
-const SHADOW = IS_TOUCH || !HIGH ? 1024 : 2048;
+const SHADOW = IS_TOUCH || LOW ? 1024 : 2048;
 sun.shadow.mapSize.set(SHADOW, SHADOW);
 Object.assign(sun.shadow.camera, { left: -66, right: 66, top: 62, bottom: -62, near: 1, far: 180 });
 sun.shadow.bias = -0.0004;
@@ -195,6 +197,7 @@ addEventListener('resize', () => {
 // and if even that isn't enough on "auto" quality, switch the heavy post-processing off.
 const BASE_PR = renderer.getPixelRatio();
 const dyn = { scale: 1, cap: 1, acc: 0, n: 0, wait: 2 };
+const DYN_MIN = Math.min(1, (HIGH ? 0.7 : 0.85) / BASE_PR); // as a fraction of the starting pixel ratio
 function setRenderScale(s) {
   dyn.scale = s;
   renderer.setPixelRatio(BASE_PR * s);
@@ -208,13 +211,13 @@ function adaptQuality(dt) {
   const rate = dyn.n / dyn.acc;
   dyn.acc = dyn.n = 0;
   if (dyn.wait > 0) { dyn.wait--; return; } // let loading and spawning settle first
-  if (rate < 48) {
-    dyn.cap = Math.min(dyn.cap, dyn.scale - 0.05); // don't climb back to a size that was too slow
-    if (dyn.scale > 0.6) setRenderScale(Math.max(0.6, Math.round((dyn.scale - 0.15) * 100) / 100));
-    else if (composer && settings.graphics !== 'high') { composer = null; setRenderScale(0.8); dyn.cap = 1; }
+  // only steps in when it's really slow, and never below 85% so the picture stays sharp
+  if (rate < 40 && dyn.scale > DYN_MIN) {
+    dyn.cap = Math.min(dyn.cap, dyn.scale - 0.03); // don't climb back to a size that was too slow
+    setRenderScale(Math.max(DYN_MIN, Math.round((dyn.scale - 0.075) * 1000) / 1000));
     dyn.wait = 1;
-  } else if (rate > 58 && dyn.scale + 0.1 <= dyn.cap) {
-    setRenderScale(Math.round((dyn.scale + 0.1) * 100) / 100);
+  } else if (rate > 55 && dyn.scale < 1 && dyn.scale + 0.075 <= dyn.cap) {
+    setRenderScale(Math.min(1, Math.round((dyn.scale + 0.075) * 1000) / 1000));
     dyn.wait = 3;
   }
 }
@@ -576,7 +579,7 @@ function animatePetals(dt, now) {
 {
   const lawns = MAP.deco.filter((d) => d.color === 0x4a7a3a);
   const area = lawns.reduce((s, d) => s + (d.maxX - d.minX) * (d.maxZ - d.minZ), 0);
-  const count = IS_TOUCH ? 3000 : HIGH ? 12000 : 7000;
+  const count = IS_TOUCH ? 3000 : HIGH ? 12000 : LOW ? 5000 : 8000;
   // a small tuft of three crossed blades; normals point up so they shade like the lawn
   const blade = (rot) => { const g = new THREE.PlaneGeometry(0.035, 0.22, 1, 2); g.translate(0, 0.11, 0); g.rotateY(rot); return g; };
   const geo = mergeGeometries([blade(0), blade(1.05), blade(2.1)]);
