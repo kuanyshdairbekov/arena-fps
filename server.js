@@ -5,7 +5,7 @@ import os from 'node:os';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { MAP, PLAYER, HITBOX, WEAPONS, NET, leafBox } from './public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox } from './public/map.js';
 import { CROUCH, stepPlayer, stepNade, hitWorld } from './public/physics.js';
 import { buildNav } from './nav.js';
 
@@ -72,20 +72,31 @@ function sendFile(req, res, file, longCache) {
 // ---------- shared ----------
 const wss = new WebSocketServer({ server, perMessageDeflate: false });
 let nextId = 1;
-// The nav graph ignores doors: bots open closed doors when they walk into them
-const nav = buildNav(MAP.boxes, MAP.bounds);
-const ROAM = nav.reachableFrom(nav.nearest(MAP.spawns[0]));
-console.log(`Nav graph: ${nav.nodes.length} points, ${ROAM.length} reachable`);
+// Bot navigation graph, one per map (shared by that map's matches).
+// It ignores doors: bots open closed doors when they walk into them.
+const navs = {};
+function navFor(id) {
+  if (!navs[id]) {
+    const M = MAPS[id];
+    const nav = buildNav(M.boxes, M.bounds);
+    const ROAM = nav.reachableFrom(nav.nearest(M.spawns[0]));
+    console.log(`Nav graph [${id}]: ${nav.nodes.length} points, ${ROAM.length} reachable`);
+    navs[id] = { nav, ROAM };
+  }
+  return navs[id];
+}
 const PICKUP_RESPAWN_MS = 20000;
-const TEAM_NAMES = ['Дом', 'Улица'];
 // Rounds: 20 minutes of play, then a results screen and a short break before the next one
 const ROUND_MS = (Number(process.env.ROUND_MIN) || 20) * 60 * 1000;
 const BREAK_MS = (Number(process.env.BREAK_SEC) || 15) * 1000;
 
 // ---------- one match ----------
-// Two matches run side by side: 'ffa' (everyone against everyone) and 'tdm'
-// (house team against street team). Each has its own players, doors and pickups.
-function createGame(mode) {
+// Every map runs two matches side by side: 'ffa' (everyone against everyone) and 'tdm'
+// (team against team). Each has its own players, doors and pickups.
+function createGame(mode, mapId) {
+const MAP = MAPS[mapId];
+const { nav, ROAM } = navFor(mapId);
+const TEAM_NAMES = MAP.teamNames;
 const teams = mode === 'tdm';
 const players = new Map(); // id -> player (humans and bots)
 const nades = new Map();   // id -> grenade
@@ -768,7 +779,7 @@ function connect(ws) {
         spawn(me);
         if (breakUntil && lastResult) send(ws, { ...lastResult, ms: breakUntil - now });
       }
-      console.log(`+ ${name} (#${me.id}) [${mode}] — players: ${players.size}`);
+      console.log(`+ ${name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
       return;
     }
     if (!me) return;
@@ -821,7 +832,7 @@ function connect(ws) {
       roundEnd = breakUntil = 0;
       lastResult = null;
     }
-    console.log(`- ${me.name} (#${me.id}) [${mode}] — players: ${players.size}`);
+    console.log(`- ${me.name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
   });
 }
 
@@ -871,11 +882,16 @@ return { connect };
 }
 
 const r2 = (v) => Math.round(v * 100) / 100;
-const games = { ffa: createGame('ffa'), tdm: createGame('tdm') };
+const games = {};
+for (const id of Object.keys(MAPS)) for (const mode of ['ffa', 'tdm']) games[`${id}/${mode}`] = createGame(mode, id);
 wss.on('connection', (ws, req) => {
-  let mode = 'ffa';
-  try { if (new URL(req.url, 'http://x').searchParams.get('mode') === 'tdm') mode = 'tdm'; } catch { /* default */ }
-  games[mode].connect(ws);
+  let mode = 'ffa', map = 'villa';
+  try {
+    const q = new URL(req.url, 'http://x').searchParams;
+    if (q.get('mode') === 'tdm') mode = 'tdm';
+    if (MAPS[q.get('map')]) map = q.get('map');
+  } catch { /* defaults */ }
+  games[`${map}/${mode}`].connect(ws);
 });
 
 server.listen(PORT, () => {

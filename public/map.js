@@ -1,9 +1,11 @@
 // Shared game definitions: map geometry, player constants and weapons.
 // Used by both the server (hit detection, grenades) and the client (rendering, collision).
 //
-// The map "Villa" is an original layout: a walled estate with a two-storey mansion,
+// The map "Villa" (below) is an original layout: a walled estate with a two-storey mansion,
 // a grand hall with a double staircase, a library gallery, a courtyard with a fountain,
 // a garage, a gazebo, and a back garden with a sunken pool and a pool house.
+
+import { DESERT } from './map-desert.js';
 
 export const C = {
   house: 0xd9cba3, inner: 0xc9b48a, wood: 0x7a5a3a, roof: 0x9c4a32,
@@ -285,8 +287,13 @@ deco.push({ minX: -3, maxX: 3, minZ: -6, maxZ: 30.6, color: 0x8b8378, kind: 'pav
 deco.push({ minX: -38, maxX: -16, minZ: -47, maxZ: -30, color: 0x4a7a3a });
 deco.push({ minX: 18, maxX: 38, minZ: -36, maxZ: -30, color: 0x4a7a3a });
 
-export const MAP = {
-  name: 'Villa',
+const VILLA = {
+  id: 'villa',
+  name: 'Вилла',
+  theme: 'villa',
+  groundKind: 'grass',
+  teamNames: ['Дом', 'Улица'],
+  teamGoals: ['Защищайте виллу от команды с улицы', 'Прорвитесь за забор и захватите виллу'],
   bounds: { minX: -42, maxX: 42, minZ: -50, maxZ: 46 },
   doors,
   boxes, // everything solid, including the ground pieces (flag `ground`)
@@ -316,6 +323,14 @@ export const MAP = {
     { type: 'med', p: [35, 0, -5] }, { type: 'med', p: [-35, 0, -26] }, { type: 'med', p: [-8, F2, -24] },
   ],
 };
+
+// All maps. The server runs every map at once; the page builds the one picked in the menu
+// (?map=… in the address, or the last choice saved on this device).
+export const MAPS = { villa: VILLA, desert: DESERT };
+const wanted = typeof location !== 'undefined'
+  ? new URLSearchParams(location.search).get('map') || globalThis.localStorage?.getItem('arena-map')
+  : null;
+export const MAP = MAPS[wanted] || VILLA;
 
 export const DOOR = { thick: 0.08, height: 2.75 };
 // Collision box of a door leaf, closed or open

@@ -48,6 +48,25 @@ function bindSeg(id, key, store, parse = (v) => v) {
   });
   sync();
 }
+// Map: the page is built for one map, so picking another reloads it with that map
+{
+  const seg = $('map-seg');
+  for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === MAP.id);
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.dataset.v === MAP.id || me.id) return;
+    localStorage.setItem('arena-map', b.dataset.v);
+    localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
+    const u = new URL(location.href);
+    u.searchParams.set('map', b.dataset.v);
+    location.href = u.toString();
+  });
+  ui.sub.textContent = `Карта: ${MAP.name}`;
+  if (MAP.id !== 'villa') {
+    const tb = $('team-seg').querySelectorAll('button');
+    tb[0].textContent = `⬆ ${MAP.teamNames[0]}`; tb[1].textContent = `⬇ ${MAP.teamNames[1]}`;
+  }
+}
 bindSeg('mode-seg', 'mode', 'arena-mode');
 bindSeg('team-seg', 'team', 'arena-team', Number);
 bindSeg('skin-seg', 'skin', 'arena-skin');
@@ -71,7 +90,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
 
-const HORIZON = 0xd3e2ee;
+// Each map has its own light: a cool green estate, or a hot, dusty desert town
+const DESERT_LOOK = MAP.theme === 'desert';
+const HORIZON = DESERT_LOOK ? 0xeadfc8 : 0xd3e2ee;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 55, 230);
@@ -80,8 +101,9 @@ const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeigh
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 0.55));
-const sun = new THREE.DirectionalLight(0xffe6c4, 3.0);
+// in the desert, warm light bounces up from the sand
+scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xe4ecff, 0x9a7a50, 0.7) : new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 0.55));
+const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xfff0d4 : 0xffe6c4, DESERT_LOOK ? 3.3 : 3.0);
 sun.position.set(34, 52, 18);
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
@@ -100,7 +122,7 @@ scene.add(sun, sun.target);
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color(0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
+        top: { value: new THREE.Color(DESERT_LOOK ? 0x4a8ad6 : 0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
         ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir }, time: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -335,6 +357,58 @@ const TEX = {
     }
   },
   metal: (g, s) => { g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s); for (let i = 0; i < s; i += 4) { g.fillStyle = `rgba(0,0,0,${rnd() * 0.05})`; g.fillRect(0, i, s, 2); } },
+  sand: (g, s) => {
+    g.fillStyle = '#f4ecdc'; g.fillRect(0, 0, s, s);
+    // wind ripples
+    g.strokeStyle = 'rgba(120,90,50,0.08)'; g.lineWidth = 2;
+    for (let i = 0; i < 26; i++) {
+      const y = rnd() * s; g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= s; x += 16) g.lineTo(x, y + Math.sin(x / 30 + i) * 4);
+      g.stroke();
+    }
+    speckle(g, s, 9000, 0.12, 1.5); speckle(g, s, 3000, 0.25, 1.5, false); speckle(g, s, 120, 0.25, 4);
+  },
+  sandstone: (g, s) => {
+    g.fillStyle = '#e8dccb'; g.fillRect(0, 0, s, s);
+    const rows = 3, h = s / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = -rnd() * 60;
+      while (x < s) {
+        const w = 60 + rnd() * 70, v = 220 + rnd() * 35;
+        g.fillStyle = `rgb(${v},${v * 0.96},${v * 0.9})`; g.fillRect(x + 2, r * h + 2, w - 4, h - 4);
+        x += w;
+      }
+    }
+    speckle(g, s, 3000, 0.12, 2); speckle(g, s, 200, 0.12, 6);
+  },
+  sandbag: (g, s) => {
+    g.fillStyle = '#8f8070'; g.fillRect(0, 0, s, s);
+    const rows = 4, h = s / rows, w = s / 2;
+    for (let r = 0; r < rows; r++) for (let i = -1; i < 3; i++) {
+      const x = i * w + (r % 2) * w / 2, y = r * h, v = 215 + rnd() * 35;
+      const grd = g.createRadialGradient(x + w / 2, y + h * 0.4, 2, x + w / 2, y + h / 2, w / 2);
+      grd.addColorStop(0, `rgb(${v},${v * 0.96},${v * 0.9})`); grd.addColorStop(1, `rgb(${v * 0.7},${v * 0.66},${v * 0.6})`);
+      g.fillStyle = grd; g.beginPath(); g.ellipse(x + w / 2, y + h / 2, w / 2 - 2, h / 2 - 1.5, 0, 0, Math.PI * 2); g.fill();
+    }
+    speckle(g, s, 1500, 0.12);
+  },
+  cloth: (g, s) => {
+    g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += s / 8) { g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(x, 0, s / 16, s); }
+    speckle(g, s, 1500, 0.08);
+  },
+  facadeDesert: (g, s) => {
+    // one storey-high bay of a desert house: rough plaster, arched window, wooden shutters
+    TEX.sandstone(g, s);
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(0, 0, s, s);
+    speckle(g, s, 2000, 0.08, 3);
+    const x0 = s * 0.36, x1 = s * 0.64, y0 = s * 0.3, y1 = s * 0.72, r = (x1 - x0) / 2;
+    g.fillStyle = 'rgba(0,0,0,0.16)'; g.beginPath(); g.moveTo(x0 - 6, y1 + 4); g.lineTo(x0 - 6, y0); g.arc((x0 + x1) / 2, y0, r + 6, Math.PI, 0); g.lineTo(x1 + 6, y1 + 4); g.fill();
+    g.fillStyle = '#2b2622'; g.beginPath(); g.moveTo(x0, y1); g.lineTo(x0, y0); g.arc((x0 + x1) / 2, y0, r, Math.PI, 0); g.lineTo(x1, y1); g.fill();
+    g.fillStyle = '#7a5434'; g.fillRect(x0 - s * 0.1, y0 - s * 0.02, s * 0.09, y1 - y0 + s * 0.02); g.fillRect(x1 + s * 0.01, y0 - s * 0.02, s * 0.09, y1 - y0 + s * 0.02);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 6; k++) { const yy = y0 + k * (y1 - y0) / 6; g.fillRect(x0 - s * 0.1, yy, s * 0.09, 1.5); g.fillRect(x1 + s * 0.01, yy, s * 0.09, 1.5); }
+    g.fillStyle = '#d9cbb3'; g.fillRect(x0 - s * 0.03, y1, x1 - x0 + s * 0.06, s * 0.035);
+  },
   facade: (g, s) => {
     // one storey-high bay (3 x 3 m) with a window and sill
     TEX.plaster(g, s);
@@ -355,8 +429,8 @@ const KIND = new Map([
   [C.hedge, 'leaf'], [C.tile, 'tiles'], [C.garage, 'metal'], [C.counter, 'metal'],
 ]);
 // metres covered by one texture repeat
-const TEX_SCALE = { plaster: 2, brick: 2, planks: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
-const BUMP = { brick: 2, stone: 2, rooftile: 2.5, planks: 1, crate: 1, tiles: 1, leaf: 1.5, plaster: 0.6, facade: 0.6, grass: 1, asphalt: 0.8, paving: 1.5, metal: 0.3 };
+const TEX_SCALE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
+const BUMP = { sand: 1.4, sandstone: 2, sandbag: 2.5, cloth: 0.4, facadeDesert: 0.8, brick: 2, stone: 2, rooftile: 2.5, planks: 1, crate: 1, tiles: 1, leaf: 1.5, plaster: 0.6, facade: 0.6, grass: 1, asphalt: 0.8, paving: 1.5, metal: 0.3 };
 const matCache = new Map();
 function surfaceMat(kind, color, extra = {}) {
   const key = `${kind}|${color}|${JSON.stringify(extra)}`;
@@ -415,8 +489,8 @@ const waterMeshes = [];
     const geo = new THREE.BoxGeometry(w, h, d);
     let mat;
     if (b.ground) {
-      worldUV(geo, w, h, d, TEX_SCALE.grass);
-      mat = surfaceMat('grass', 0x5d7440, { roughness: 1 });
+      worldUV(geo, w, h, d, TEX_SCALE[MAP.groundKind]);
+      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? 0x5d7440 : b.color, { roughness: 1 });
     } else if (b.car) {
       const car = carModel(w, d, b.color);
       car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
@@ -430,7 +504,7 @@ const waterMeshes = [];
       scene.add(lamp);
       mat = hidden;
     } else {
-      const kind = b.facade ? 'facade' : KIND.get(b.color) || 'plaster';
+      const kind = b.facade ? (DESERT_LOOK ? 'facadeDesert' : 'facade') : b.kind || KIND.get(b.color) || 'plaster';
       worldUV(geo, w, h, d, TEX_SCALE[kind]);
       mat = surfaceMat(kind, b.color);
     }
@@ -579,7 +653,7 @@ function animatePetals(dt, now) {
 {
   const lawns = MAP.deco.filter((d) => d.color === 0x4a7a3a);
   const area = lawns.reduce((s, d) => s + (d.maxX - d.minX) * (d.maxZ - d.minZ), 0);
-  const count = IS_TOUCH ? 3000 : HIGH ? 12000 : LOW ? 5000 : 8000;
+  const count = !lawns.length ? 0 : IS_TOUCH ? 3000 : HIGH ? 12000 : LOW ? 5000 : 8000; // no lawns in the desert
   // a small tuft of three crossed blades; normals point up so they shade like the lawn
   const blade = (rot) => { const g = new THREE.PlaneGeometry(0.035, 0.22, 1, 2); g.translate(0, 0.11, 0); g.rotateY(rot); return g; };
   const geo = mergeGeometries([blade(0), blade(1.05), blade(2.1)]);
@@ -774,7 +848,7 @@ let clockOffset = null; // localTime - serverTime (smoothed, biased to the small
 const colorFor = (id) => new THREE.Color().setHSL(((id * 0.61803) % 1), 0.65, 0.5);
 const TEAM_COLOR = [0x3b82f6, 0xef4444];
 const TEAM_CSS = ['#60a5fa', '#f87171'];
-const TEAM_NAME = ['Дом', 'Улица'];
+const TEAM_NAME = MAP.teamNames;
 function nameSprite(text, isBot, team) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
@@ -1172,6 +1246,7 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const url = new URL(new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`);
   url.searchParams.set('mode', choice.mode);
+  url.searchParams.set('map', MAP.id);
   applyHandSkin(choice.skin);
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
@@ -1200,9 +1275,8 @@ function onMessage(m) {
       ui.setup.style.display = 'none';
       ui.sub.textContent = teamMode ? `Команда на команду · вы играете за «${TEAM_NAME[me.team]}»` : 'Все против всех';
       if (teamMode) {
-        ui.center.innerHTML = me.team === 0
-          ? `<span style="color:${TEAM_CSS[0]}">Команда «Дом»</span><br><span style="font-size:17px;opacity:.85">Защищайте виллу от команды с улицы</span>`
-          : `<span style="color:${TEAM_CSS[1]}">Команда «Улица»</span><br><span style="font-size:17px;opacity:.85">Прорвитесь за забор и захватите виллу</span>`;
+        ui.center.innerHTML = `<span style="color:${TEAM_CSS[me.team]}">Команда «${TEAM_NAME[me.team]}»</span>`
+          + `<br><span style="font-size:17px;opacity:.85">${MAP.teamGoals[me.team]}</span>`;
         setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 4000);
       }
       break;
@@ -1488,7 +1562,7 @@ function showEndScreen(m) {
     if (m.winner === -1) ui.endTitle.innerHTML = 'Ничья';
     else ui.endTitle.innerHTML = `Победила команда <span style="color:${TEAM_CSS[m.winner]}">«${TEAM_NAME[m.winner]}»</span>`;
     const mine = me.team === m.winner ? 'Ваша команда победила!' : m.winner === -1 ? '' : 'Ваша команда проиграла';
-    ui.endSub.innerHTML = `<span style="color:${TEAM_CSS[0]}">Дом ${a}</span> : <span style="color:${TEAM_CSS[1]}">${b} Улица</span>`
+    ui.endSub.innerHTML = `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} ${a}</span> : <span style="color:${TEAM_CSS[1]}">${b} ${TEAM_NAME[1]}</span>`
       + (mine ? `<br><span style="font-size:15px;opacity:.85">${mine}</span>` : '');
   } else {
     const w = m.rows.find((r) => r.id === m.winner);
@@ -1816,8 +1890,8 @@ function updateHUD(now, dt) {
     const t = timeLeft >= 0 ? fmtTime(timeLeft) : 'итоги';
     const timer = `<span class="time${timeLeft >= 0 && timeLeft <= 60 ? ' low' : ''}">${t}</span>`;
     setHTML(ui.teamScore, teamMode
-      ? `<span class="t0${me.team === 0 ? ' mine' : ''}">ДОМ <b>${teamScore[0]}</b></span>${timer}`
-        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${teamScore[1]}</b> УЛИЦА</span>`
+      ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${teamScore[0]}</b></span>${timer}`
+        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>`
       : timer);
     if (endShown && timeLeft < 0) setText(ui.endTimer, `Новый раунд через ${-timeLeft} сек`);
   }
@@ -1835,7 +1909,7 @@ function updateHUD(now, dt) {
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
     setHTML(ui.sbStats, `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${lastSnap.length - people}</b></span>`
-      + (teamMode ? `<span style="color:${TEAM_CSS[0]}">Дом <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">Улица <b>${teamScore[1]}</b></span>` : '')
+      + (teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${teamScore[1]}</b></span>` : '')
       + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : ''));
     const rows = [...lastSnap].sort((a, b) => (teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || b.k - a.k || a.d - b.d);
     setHTML(ui.sbBody, rows.map((p) => {
