@@ -12,7 +12,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, buildSoldier, makeArms, poseArms, applyHandSkin, rocketMesh, nadeMesh } from './models.js';
+import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
+import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -845,9 +846,10 @@ function physics(dt, controls) {
 const remotes = new Map();
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
-const colorFor = (id) => new THREE.Color().setHSL(((id * 0.61803) % 1), 0.65, 0.5);
-const TEAM_COLOR = [0x3b82f6, 0xef4444];
-const TEAM_CSS = ['#60a5fa', '#f87171'];
+// Team 0 is the gang (red), team 1 the police (blue). Without teams both looks are mixed.
+const TEAM_COLOR = [0xd83a3a, 0x2f6fe0];
+const TEAM_CSS = ['#f87171', '#60a5fa'];
+const sideOf = (id, team) => team ?? (id || 0) % 2;
 const TEAM_NAME = MAP.teamNames;
 function nameSprite(text, isBot, team) {
   const c = document.createElement('canvas');
@@ -870,20 +872,20 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
   const group = new THREE.Group();
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
-  const col = team !== undefined ? new THREE.Color(TEAM_COLOR[team]) : colorFor(id);
-  const { legs, torso, accent, thin } = buildSoldier(rig, col, skin, id);
+  const side = sideOf(id, team), col = new THREE.Color(TEAM_COLOR[side]);
+  const { legs, torso, accent, look: person } = buildPerson(rig, col, skin, id, side);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
   const guns = {};
   for (const w of WEAPON_ORDER) { guns[w] = remoteGun(w); guns[w].visible = false; aim.add(guns[w]); }
-  const arms = makeArms(aim, accent, thin, skin);
-  poseArms(arms, 'rifle', thin);
+  const arms = makeArms(aim, accent, person);
+  poseArms(arms, 'rifle');
   const tag = nameSprite(isBot ? `${name} · BOT` : name, isBot, team);
   group.add(tag);
   group.visible = false;
   scene.add(group);
   const r = {
-    group, rig, torso, aim, legs, arms, thin, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
+    group, rig, torso, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
     stepAcc: 0, walk: 0, crouchK: 0, deadT: 0, last: new THREE.Vector3(),
   };
   remotes.set(id, r);
@@ -896,14 +898,20 @@ function animateRemote(r, dt, speed) {
   const amp = Math.min(1, speed / 5) * (1 - ck * 0.6);
   r.walk += dt * (2 + speed * 1.6);
   const drop = ck * 0.54;
-  r.torso.position.y = 0.9 - drop;
-  r.aim.position.y = 1.42 - drop;
+  // body rises over the planted foot, sways and leans a little; breathes when standing
+  const still = 1 - amp, breath = Math.sin(r.walk * 0.9) * 0.004 * still;
+  const bob = Math.abs(Math.cos(r.walk)) * 0.03 * amp - 0.012 * still + breath;
+  r.torso.position.y = 0.9 - drop + bob;
+  r.torso.rotation.set(-0.05 * amp - ck * 0.08, Math.sin(r.walk) * 0.07 * amp, Math.cos(r.walk) * 0.02 * amp);
+  r.aim.position.y = 1.42 - drop + bob;
   r.tag.position.y = 2.25 - drop;
   r.legs.forEach((l, i) => {
     const ph = Math.sin(r.walk + i * Math.PI) * amp;
-    l.hip.position.y = 0.9 - drop;
-    l.hip.rotation.x = ph * 0.6 - ck * 1.25;
-    l.knee.rotation.x = Math.max(0, -ph) * 0.9 + ck * 2.0;
+    // standing: feet apart and turned out, one slightly ahead. Positive x swings a leg forward.
+    const stance = still * (1 - ck);
+    l.hip.position.y = 0.9 - drop + bob;
+    l.hip.rotation.set(ph * 0.6 + ck * 1.5 + (i ? -0.1 : 0.14) * stance, -l.side * 0.18 * still, l.side * 0.07 * still);
+    l.knee.rotation.x = -Math.max(0, Math.cos(r.walk + i * Math.PI)) * 0.85 * amp - ck * 2.3 - (i ? 0.06 : 0.12) * stance;
   });
   if (!r.alive) {
     r.deadT += dt;
@@ -917,7 +925,10 @@ function animateRemote(r, dt, speed) {
 }
 function removeRemote(id) {
   const r = remotes.get(id);
-  if (r) { scene.remove(r.group); remotes.delete(id); }
+  if (!r) return;
+  scene.remove(r.group); remotes.delete(id);
+  r.arms.out.geometry.dispose(); // the body and guns are shared between players
+  r.tag.material.map.dispose(); r.tag.material.dispose();
 }
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 let teamMode = false, teamScore = [0, 0];
@@ -1247,7 +1258,6 @@ function connect() {
   const url = new URL(new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`);
   url.searchParams.set('mode', choice.mode);
   url.searchParams.set('map', MAP.id);
-  applyHandSkin(choice.skin);
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, team: choice.team }));
@@ -1269,6 +1279,7 @@ function onMessage(m) {
       me.id = m.id;
       teamMode = m.mode === 'tdm';
       me.team = teamMode ? m.team : null;
+      applyHands(me.id, choice.skin, sideOf(me.id, me.team ?? undefined));
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       (m.dr || []).forEach((o, i) => setDoor(i, !!o, false));
       for (const b of pendingBots.splice(0)) sendMsg(b);
@@ -2023,7 +2034,7 @@ function frame() {
     r.aim.rotation.x = s.pi;
     if (r.shownW !== r.w) {
       for (const w of WEAPON_ORDER) r.guns[w].visible = w === r.w;
-      if (r.w) poseArms(r.arms, r.w, r.thin);
+      if (r.w) poseArms(r.arms, r.w);
       r.shownW = r.w;
     }
     const moved = Math.hypot(s.p[0] - r.last.x, s.p[2] - r.last.z);
@@ -2071,10 +2082,10 @@ if (new URLSearchParams(location.search).has('debug')) window.__arena = { remote
   warm.add(new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ transparent: true })));
   warm.add(rocketTpl.clone(), nadeTpl.clone(), flash.clone());
   const rig = new THREE.Group();
-  const soldier = buildSoldier(rig, new THREE.Color(0x3b82f6), 'm', 1);
+  const person = buildPerson(rig, new THREE.Color(0x2f6fe0), 'm', 1, 1);
   const aim = new THREE.Group(); rig.add(aim);
   for (const w of WEAPON_ORDER) aim.add(remoteGun(w));
-  poseArms(makeArms(aim, soldier.accent, soldier.thin, 'm'), 'rifle', soldier.thin);
+  poseArms(makeArms(aim, person.accent, person.look), 'rifle');
   warm.add(rig);
   for (const w of WEAPON_ORDER) viewmodels[w].visible = true;
   const hidden = [arcLine, arcMarker, arcDots].filter((o) => !o.visible);
@@ -2098,6 +2109,20 @@ if (new URLSearchParams(location.search).has('debug')) window.__arena = { remote
     if (composer) jobs.push(compileFor(composer.renderTarget1));
     Promise.all(jobs).catch(() => {}).finally(done);
   } catch { renderer.setRenderTarget(null); done(); }
+}
+
+// Build the characters one at a time while the menu is open, so nobody's arrival stutters
+{
+  const jobs = [];
+  // first those used without teams (side follows the number), then the rest for the team mode
+  for (const other of [0, 1]) for (const skin of ['m', 'f']) for (let id = 0; id < LOOKS; id++) jobs.push([new THREE.Color(TEAM_COLOR[(id + other) % 2]), skin, id, (id + other) % 2]);
+  const next = () => {
+    const j = jobs.shift();
+    if (!j || playing) return;
+    buildPerson(new THREE.Group(), ...j);
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 800);
 }
 
 // ---- Local cache: three.js, sounds and the game files are kept on this device ----

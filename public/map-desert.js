@@ -156,7 +156,7 @@ export const DESERT = {
   theme: 'desert',
   groundKind: 'sand',
   teamNames: ['Север', 'Юг'],
-  teamGoals: ['Держите северный двор и площадь', 'Пробейтесь с юга через город'],
+  teamGoals: ['Вы в банде: держите северный двор и площадь', 'Вы из полиции: пробейтесь с юга через город'],
   bounds: { minX: -50, maxX: 50, minZ: -56, maxZ: 56 },
   doors: [],
   boxes,

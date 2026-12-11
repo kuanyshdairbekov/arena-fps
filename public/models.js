@@ -50,35 +50,40 @@ function noiseDraw(base, n, a, sz = 1.5) {
     }
   };
 }
-// Multi-colour woodland/arid camouflage, drawn as overlapping organic blobs
-function camoDraw(g, s) {
-  g.fillStyle = '#8b8063'; g.fillRect(0, 0, s, s);
-  const layers = [['#a99c78', 26, 22], ['#646a46', 22, 26], ['#6f5b40', 18, 20], ['#3f3e2e', 30, 7]];
-  for (const [col, n, r] of layers) {
-    g.fillStyle = col;
-    for (let i = 0; i < n; i++) {
-      const x = rnd() * s, y = rnd() * s;
-      g.beginPath();
-      const k = 7, rr = r * (0.6 + rnd());
-      for (let j = 0; j <= k; j++) {
-        const a = (j / k) * Math.PI * 2, q = rr * (0.55 + rnd() * 0.6);
-        const px = x + Math.cos(a) * q * 1.4, py = y + Math.sin(a) * q;
-        j ? g.lineTo(px, py) : g.moveTo(px, py);
-      }
-      g.closePath(); g.fill();
-      // wrap around the edges so the texture tiles
-      if (x < r * 2 || y < r * 2) { g.save(); g.translate(x < r * 2 ? s : 0, y < r * 2 ? s : 0); g.fill(); g.restore(); }
-    }
+// Cloth: fine weave with soft wrinkles, near white (tinted by the garment's colour)
+function clothDraw(g, s) {
+  g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 26; i++) {
+    const x = rnd() * s, y = rnd() * s, l = s * (0.08 + rnd() * 0.2), dark = rnd() < 0.6;
+    g.strokeStyle = dark ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.25)'; g.lineCap = 'round';
+    for (let w = 9; w > 1; w -= 3) { g.lineWidth = w * s / 512; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.5, y + (w + 8) * s / 512, x + l, y + l * 0.25); g.stroke(); }
   }
-  // fabric weave
-  for (let i = 0; i < s; i += 2) { g.fillStyle = `rgba(0,0,0,${0.04 + rnd() * 0.04})`; g.fillRect(0, i, s, 1); g.fillRect(i, 0, 1, s); }
+  for (let i = 0; i < s; i += 3) { g.fillStyle = `rgba(0,0,0,${0.03 + rnd() * 0.04})`; g.fillRect(0, i, s, 1); g.fillRect(i, 0, 1, s); }
+}
+// Denim: diagonal twill, faded down the front (u = 0.5) and at the sides
+function jeansDraw(g, s) {
+  g.fillStyle = '#c4c4c4'; g.fillRect(0, 0, s, s);
+  const gr = g.createLinearGradient(0, 0, s, 0);
+  for (const [p, a] of [[0, 0.25], [0.2, 0], [0.5, 0.5], [0.8, 0], [1, 0.25]]) gr.addColorStop(p, `rgba(255,255,255,${a})`);
+  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  g.lineWidth = 1;
+  for (let i = -s; i < s; i += 3) { g.strokeStyle = `rgba(0,0,0,${0.06 + rnd() * 0.1})`; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke(); }
+  for (const u of [0.25, 0.75]) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(u * s, 0, 2, s); g.fillStyle = 'rgba(255,220,150,0.3)'; g.fillRect(u * s + 4, 0, 1, s); }
+}
+function plaidDraw(g, s) {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+  const n = 8, w = s / n;
+  for (let i = 0; i < n; i++) for (const r of [0, 1]) {
+    const bar = (o, t, c) => { g.fillStyle = c; r ? g.fillRect(i * w + o * w, 0, t * w, s) : g.fillRect(0, i * w + o * w, s, t * w); };
+    bar(0.05, 0.42, 'rgba(10,10,20,0.5)'); bar(0.68, 0.07, 'rgba(255,245,200,0.75)'); bar(0.86, 0.05, 'rgba(10,10,20,0.45)');
+  }
 }
 const T = {
   wood: tex(256, woodDraw, [5, 5]),
   woodCyl: (() => { const t = tex(256, woodDraw, [1, 1]); t.rotation = Math.PI / 2; return t; })(),
   metalN: tex(128, noiseDraw('#808080', 2500, 0.25, 1.2), [2, 2], false),
   polyN: tex(128, noiseDraw('#808080', 5000, 0.5, 1.5), [3, 3], false),
-  camo: tex(256, camoDraw, [2.5, 2.5]),
+  cloth: tex(256, clothDraw, [2, 2]),
   fabricN: tex(128, (g, s) => { g.fillStyle = '#808080'; g.fillRect(0, 0, s, s); for (let i = 0; i < s; i += 3) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, i, s, 1); g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(i, 0, 1, s); } }, [6, 6], false),
 };
 
@@ -104,26 +109,11 @@ export const MAT = {
   // first-person hands (recoloured per skin)
   glove: std({ color: 0x6b5a42, roughness: 0.85, bumpMap: T.fabricN, bumpScale: 0.3 }),
   gloveDark: std({ color: 0x2b2a26, roughness: 0.8 }),
-  sleeve: std({ color: 0xffffff, map: T.camo, bumpMap: T.fabricN, bumpScale: 0.25, roughness: 0.95 }),
-  // soldier gear
-  pants: std({ color: 0xffffff, map: T.camo, bumpMap: T.fabricN, bumpScale: 0.25, roughness: 0.95 }),
-  shirt: std({ color: 0xe8e8e8, map: T.camo, bumpMap: T.fabricN, bumpScale: 0.25, roughness: 0.95 }),
-  shirtDark: std({ color: 0x3d4235, roughness: 0.9, bumpMap: T.fabricN, bumpScale: 0.25 }),
-  gear: std({ color: 0x7a6a4c, roughness: 0.9, bumpMap: T.fabricN, bumpScale: 0.45 }),          // coyote nylon
-  gearDark: std({ color: 0x5c5038, roughness: 0.9, bumpMap: T.fabricN, bumpScale: 0.45 }),
-  gearOd: std({ color: 0x4a5038, roughness: 0.9, bumpMap: T.fabricN, bumpScale: 0.45 }),
-  helmet: std({ color: 0x6e6550, roughness: 0.75, bumpMap: T.polyN, bumpScale: 0.5 }),
-  boot: std({ color: 0x5e4c36, roughness: 0.8, bumpMap: T.polyN, bumpScale: 0.3 }),
-  sole: std({ color: 0x1b1b1b, roughness: 0.9 }),
-  balaclava: std({ color: 0x2c2d2b, roughness: 1, bumpMap: T.fabricN, bumpScale: 0.3 }),
-  skin: std({ color: 0xd9a888, roughness: 0.6 }),
-  lips: std({ color: 0xa8565a, roughness: 0.5 }),
-  eye: std({ color: 0x1a1410, roughness: 0.2 }),
-  headset: std({ color: 0x1f2120, roughness: 0.6, metalness: 0.2 }),
+  sleeve: std({ color: 0x1c2945, map: T.cloth, bumpMap: T.fabricN, bumpScale: 0.25, roughness: 0.95 }),
 };
 
 // ---------------- geometry helpers ----------------
-function mesh(geo, mat, x = 0, y = 0, z = 0) {
+export function mesh(geo, mat, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = true;
@@ -133,19 +123,19 @@ function mesh(geo, mat, x = 0, y = 0, z = 0) {
 export const box = (w, h, d, mat, x = 0, y = 0, z = 0, rx = 0) => {
   const m = mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z); m.rotation.x = rx; return m;
 };
-const rbox = (w, h, d, mat, x = 0, y = 0, z = 0, r = Math.min(w, h, d) * 0.22, seg = 2) =>
+export const rbox = (w, h, d, mat, x = 0, y = 0, z = 0, r = Math.min(w, h, d) * 0.22, seg = 2) =>
   mesh(new RoundedBoxGeometry(w, h, d, seg, Math.min(r, Math.min(w, h, d) / 2 - 0.0001)), mat, x, y, z);
 // cylinder along an axis ('z' default, along the barrel)
-function cyl(r1, r2, len, mat, x = 0, y = 0, z = 0, axis = 'z', seg = 16) {
+export function cyl(r1, r2, len, mat, x = 0, y = 0, z = 0, axis = 'z', seg = 16) {
   const m = mesh(new THREE.CylinderGeometry(r2, r1, len, seg), mat, x, y, z);
   if (axis === 'z') m.rotation.x = -Math.PI / 2; // r1 at +z end, r2 at -z end
   else if (axis === 'x') m.rotation.z = -Math.PI / 2;
   return m;
 }
-const sph = (r, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
+export const sph = (r, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
   const m = mesh(new THREE.SphereGeometry(r, 16, 12), mat, x, y, z); m.scale.set(sx, sy, sz); return m;
 };
-const caps = (r, len, mat, x = 0, y = 0, z = 0) => mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat, x, y, z);
+export const caps = (r, len, mat, x = 0, y = 0, z = 0) => mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat, x, y, z);
 // Flat part with an outline drawn in the side view: pts are [z, y] pairs (gun forward is -z)
 function prof(pts, width, mat, x = 0, bevel = 0.003) {
   const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y)));
@@ -181,13 +171,6 @@ function arm(x, y, z, side = 1, yaw = 0.35, pitch = 0.25) {
   a.userData.isArm = true;
   return a;
 }
-// Hands follow the chosen skin
-export function applyHandSkin(skin) {
-  const f = skin === 'f';
-  MAT.glove.color.setHex(f ? 0x262626 : 0x6b5a42);
-  MAT.sleeve.color.setHex(f ? 0x8c9478 : 0xffffff);
-}
-
 // ---------------- weapons ----------------
 // Each builder adds parts to g (gun-local: forward is -z, origin at the receiver)
 // and returns { muzzle:[x,y,z], hands: arms in first person, mount: offset for third person }.
@@ -435,27 +418,47 @@ export const VM_POSE = {
   grenade: { hip: [0.22, -0.22, -0.4], ads: [0.22, -0.22, -0.4] },
 };
 
-// Merge a group's meshes into one mesh per material (few draw calls per remote player)
 // Merge all static meshes under `node` into one mesh per material (far fewer draw calls).
 // Subtrees in `keep` stay as they are (animated parts); invisible colliders are just removed.
 // The removed meshes keep their matrixWorld, so they still work for raycasting.
-// Soldiers use one shared material: a texture atlas (left half camouflage, right half plain
-// white) tinted by vertex colours, so each body part is a single draw call.
-const atlasTex = tex(512, (g) => {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  camoDraw(c.getContext('2d'), 256);
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) g.drawImage(c, i * 128, j * 128, 128, 128);
-  g.fillStyle = '#ffffff'; g.fillRect(256, 0, 256, 512);
+// People and their guns share one material: a texture atlas (cloth, denim, plaid, plain white,
+// lettering) tinted by vertex colours, so each body part is a single draw call.
+const ATLAS = 1024;
+const REGION = { // x, y, w, h on the canvas
+  jeans: [0, 0, 512, 512], cloth: [512, 0, 512, 512], plaid: [0, 512, 512, 512],
+  plain: [512, 512, 256, 256], police: [768, 512, 256, 72],
+};
+const atlasTex = tex(ATLAS, (g) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, ATLAS, ATLAS);
+  const put = (draw, [x, y, w]) => {
+    const c = document.createElement('canvas'); c.width = c.height = w;
+    draw(c.getContext('2d'), w); g.drawImage(c, x, y);
+  };
+  put(jeansDraw, REGION.jeans); put(clothDraw, REGION.cloth); put(plaidDraw, REGION.plaid);
+  const [x, y, w, h] = REGION.police;
+  g.fillStyle = '#14161b'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#f2f4f7'; g.font = 'bold 58px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('POLICE', x + w / 2, y + h / 2 + 3, w - 16);
 });
-atlasTex.wrapS = atlasTex.wrapT = THREE.ClampToEdgeWrapping;
-const SOLDIER = std({ map: atlasTex, vertexColors: true, roughness: 0.82, metalness: 0.05 });
-function atlasify(geo, mat) {
-  const n = geo.attributes.position.count, uv = geo.attributes.uv;
-  const camo = mat.map === T.camo;
-  for (let i = 0; i < n; i++) uv.setXY(i, camo ? Math.min(1, Math.max(0, uv.getX(i))) * 0.49 : 0.75, camo ? uv.getY(i) : 0.5);
+export const SOLDIER = std({ map: atlasTex, vertexColors: true, roughness: 0.78, metalness: 0.03 });
+// Moves UVs into the material's atlas region; vertex colour = material colour x painted shading
+export function atlasify(geo, mat) {
+  const n = geo.attributes.position.count, uv = geo.attributes.uv, paint = geo.attributes.color;
+  const [x, y, w, h] = REGION[mat.userData.region] || REGION.plain;
+  const t = (v) => 0.015 + 0.97 * Math.min(1, Math.max(0, v));
+  for (let i = 0; i < n; i++) uv.setXY(i, (x + t(uv.getX(i)) * w) / ATLAS, 1 - (y + (1 - t(uv.getY(i))) * h) / ATLAS);
   const col = new Float32Array(n * 3), c = mat.color;
-  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  for (let i = 0; i < n; i++) {
+    col[i * 3] = c.r * (paint ? paint.getX(i) : 1);
+    col[i * 3 + 1] = c.g * (paint ? paint.getY(i) : 1);
+    col[i * 3 + 2] = c.b * (paint ? paint.getZ(i) : 1);
+  }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+export function indexed(src) {
+  const geo = src.clone();
+  if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]);
+  return geo;
 }
 export function bakeNode(node, keep = [], { skipTransparent = false, atlas = false } = {}) {
   node.updateMatrixWorld(true);
@@ -468,8 +471,9 @@ export function bakeNode(node, keep = [], { skipTransparent = false, atlas = fal
       if (c.isMesh && !c.isInstancedMesh && !c.isSkinnedMesh) {
         if (c.material.visible === false) { c.parent.remove(c); removed.push(c); continue; }
         if (!(skipTransparent && c.material.transparent) && c.geometry.attributes.normal) {
-          let geo = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
-          for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+          // people keep shared vertices (several times less memory); the map mixes both kinds
+          const geo = atlas ? indexed(c.geometry) : c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
+          for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k) && !(atlas && k === 'color')) geo.deleteAttribute(k);
           if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
           geo.clearGroups();
           geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, c.matrixWorld));
@@ -500,181 +504,23 @@ function bake(group) {
   out.remove(group);
   return out;
 }
-const remoteInfo = {};
-// Third-person gun (no arms), placed in the remote player's aim frame
+const remoteInfo = {}, remoteGuns = {};
+// Third-person gun (no arms), placed in the remote player's aim frame.
+// Built once; every player gets a clone that shares the geometry.
 export function remoteGun(w) {
+  if (remoteGuns[w]) return remoteGuns[w].clone();
   const g = new THREE.Group();
   const info = GUN[w](g);
   const baked = bake(g);
   baked.position.set(...info.mount);
   remoteInfo[w] = info;
-  return baked;
+  remoteGuns[w] = baked;
+  return baked.clone();
 }
 // Hand targets in the aim frame for a weapon (right, left)
 export function remoteGrips(w) {
   const info = remoteInfo[w] || (remoteGun(w), remoteInfo[w]);
   return info.grip.map((p) => p.map((v, i) => v + info.mount[i]));
-}
-
-// ---------------- soldiers ----------------
-const HAIR = [0x2b1d14, 0x4a3020, 0x6b4a2b, 0x9c7446, 0x1a1514, 0x7a3b1d];
-const accentCache = new Map();
-function accentMat(col) {
-  const k = col.getHex();
-  if (!accentCache.has(k)) accentCache.set(k, std({ color: col, emissive: col, emissiveIntensity: 0.35, roughness: 0.6 }));
-  return accentCache.get(k);
-}
-// Builds legs and torso into rig. Returns { legs, torso, arms } for animation.
-export function buildSoldier(rig, col, skin, id = 0) {
-  const f = skin === 'f';
-  const accent = accentMat(col);
-  const k = f ? 1.04 : 1.2; // build: stocky soldiers
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(s * 0.11 * k, 0.9, 0);
-    hip.add(caps(0.085 * k, 0.28, MAT.pants, 0, -0.22, 0));
-    hip.add(rbox(0.04, 0.11, 0.12 * k, MAT.pants, s * 0.085 * k, -0.25, 0.01, 0.015));   // cargo pocket
-    if (s > 0) hip.add(rbox(0.05, 0.16, 0.07, MAT.gearDark, 0.09 * k, -0.14, 0.03, 0.012)); // thigh holster
-    const knee = new THREE.Group(); knee.position.y = -0.45;
-    knee.add(rbox(0.12 * k, 0.12, 0.06, MAT.poly, 0, -0.02, -0.065, 0.02));             // knee pad
-    knee.add(caps(0.068 * k, 0.24, MAT.pants, 0, -0.18, 0));
-    knee.add(rbox(0.12 * k, 0.13, 0.26 * k, MAT.boot, 0, -0.385, -0.04, 0.035));         // boot
-    knee.add(rbox(0.125 * k, 0.03, 0.27 * k, MAT.sole, 0, -0.445, -0.04, 0.01));
-    hip.add(knee);
-    rig.add(hip);
-    legs.push({ hip, knee });
-  }
-  const torso = new THREE.Group(); torso.position.y = 0.9;
-  rig.add(torso);
-  torso.add(rbox(0.34 * k, 0.16, 0.21, MAT.pants, 0, 0.02, 0, 0.05));                    // hips
-  torso.add(rbox(0.37 * k, 0.06, 0.235, MAT.gear, 0, 0.09, 0, 0.02));                    // battle belt
-  torso.add(rbox(0.1, 0.09, 0.05, MAT.gearDark, 0.13 * k, 0.07, 0.11, 0.012));           // dump pouch
-  torso.add(rbox(0.36 * k, 0.48, 0.22 * k, f ? MAT.shirtDark : MAT.shirt, 0, 0.37, 0, 0.07)); // upper body
-  // plate carrier: front/back plates, cummerbund, straps, pouches
-  torso.add(rbox(0.31 * k, 0.32, 0.05, MAT.gear, 0, 0.42, -0.125 * k, 0.02));
-  torso.add(rbox(0.31 * k, 0.34, 0.05, MAT.gear, 0, 0.42, 0.125 * k, 0.02));
-  torso.add(rbox(0.38 * k, 0.12, 0.27 * k, MAT.gear, 0, 0.3, 0, 0.03));
-  for (const s of [-1, 1]) torso.add(rbox(0.07, 0.03, 0.27 * k, MAT.gear, s * 0.1 * k, 0.6, 0, 0.01));
-  const pouches = f ? [-0.06, 0.06] : [-0.085, 0, 0.085];
-  for (const x of pouches) {
-    torso.add(rbox(0.07, 0.11, 0.045, MAT.gearDark, x * k, 0.34, -0.165 * k, 0.012));
-    torso.add(box(0.032, 0.02, 0.025, MAT.park, x * k, 0.405, -0.165 * k));
-  }
-  torso.add(rbox(0.12, 0.05, 0.03, MAT.gearDark, 0, 0.5, -0.16 * k, 0.01));              // admin pouch
-  torso.add(box(0.06, 0.04, 0.008, accent, 0.09 * k, 0.53, -0.155 * k));                 // team patch
-  torso.add(rbox(0.07, 0.16, 0.05, MAT.gearOd, 0.12 * k, 0.45, 0.16 * k, 0.012));         // radio
-  torso.add(cyl(0.004, 0.004, 0.25, MAT.headset, 0.13 * k, 0.62, 0.16 * k, 'y'));        // antenna
-  torso.add(rbox(0.22 * k, 0.28, 0.07, MAT.gearDark, -0.03, 0.4, 0.17 * k, 0.025));        // hydration pack
-  torso.add(cyl(0.05 * k, 0.055 * k, 0.1, f ? MAT.skin : MAT.balaclava, 0, 0.64, 0, 'y')); // neck
-
-  const head = new THREE.Group(); head.position.y = 0.77;
-  torso.add(head);
-  if (!f) {
-    head.add(sph(0.104, MAT.balaclava, 0, 0, 0, 0.95, 1.1, 1.05));
-    head.add(rbox(0.03, 0.04, 0.03, MAT.balaclava, 0, -0.02, -0.105, 0.01));
-    head.add(rbox(0.175, 0.045, 0.045, MAT.lens, 0, 0.022, -0.09, 0.015));               // ballistic glasses
-    head.add(box(0.2, 0.012, 0.012, MAT.headset, 0, 0.022, -0.02));
-    const helm = mesh(new THREE.SphereGeometry(0.125, 20, 12, 0, Math.PI * 2, 0, 1.45), MAT.helmet, 0, 0.035, 0.005);
-    helm.scale.set(1, 0.95, 1.08);
-    head.add(helm);
-    head.add(rbox(0.05, 0.04, 0.025, MAT.park, 0, 0.11, -0.118, 0.006));                 // NVG shroud
-    for (const s of [-1, 1]) head.add(rbox(0.012, 0.03, 0.12, MAT.poly, s * 0.125, 0.04, 0, 0.004)); // rails
-    const patch = box(0.06, 0.04, 0.01, accent, 0, 0.11, 0.118); patch.rotation.x = 0.7; head.add(patch);
-    head.add(cyl(0.008, 0.008, 0.06, MAT.helmet, 0, 0.0, 0.12));                         // strap
-  } else {
-    const hair = std({ color: HAIR[id % HAIR.length], roughness: 0.55 });
-    head.add(sph(0.095, MAT.skin, 0, 0, 0, 0.9, 1.08, 1.0));                              // face
-    head.add(rbox(0.022, 0.034, 0.03, MAT.skin, 0, -0.012, -0.093, 0.008));               // nose
-    head.add(box(0.034, 0.008, 0.01, MAT.lips, 0, -0.05, -0.088));
-    for (const s of [-1, 1]) {
-      head.add(sph(0.009, MAT.eye, s * 0.034, 0.012, -0.084));
-      const brow = box(0.032, 0.006, 0.01, hair, s * 0.035, 0.036, -0.087); brow.rotation.z = -s * 0.1; head.add(brow);
-    }
-    head.add(rbox(0.16, 0.034, 0.03, MAT.lens, 0, 0.014, -0.09, 0.012));                 // shooting glasses
-    const hcap = mesh(new THREE.SphereGeometry(0.101, 18, 12, 0, Math.PI * 2, 0, 1.75), hair, 0, 0.008, 0.012);
-    hcap.scale.set(0.95, 1.06, 1.04);
-    head.add(hcap);
-    // baseball cap with team patch
-    const bcap = mesh(new THREE.SphereGeometry(0.106, 18, 10, 0, Math.PI * 2, 0, 1.2), MAT.gearOd, 0, 0.02, 0.005);
-    bcap.scale.set(0.95, 0.95, 1.02);
-    head.add(bcap);
-    const brim = rbox(0.14, 0.008, 0.08, MAT.gearOd, 0, 0.045, -0.12, 0.003); brim.rotation.x = 0.15; head.add(brim);
-    head.add(box(0.04, 0.03, 0.006, accent, 0, 0.085, -0.09));
-    // ponytail out of the back of the cap
-    const tail = [[0, 0.03, 0.1], [0, -0.04, 0.13], [0, -0.12, 0.14], [0, -0.2, 0.13]];
-    tail.forEach((p, i) => head.add(sph(0.034 - i * 0.006, hair, p[0], p[1], p[2], 1, 1.6, 1)));
-    head.add(cyl(0.02, 0.02, 0.015, MAT.headset, 0, 0.0, 0.112, 'y'));
-  }
-  for (const s of [-1, 1]) head.add(cyl(0.042, 0.042, 0.04, MAT.headset, s * 0.105, -0.01, 0.0, 'x')); // ear cups
-  // merge each body part's pieces (legs swing at hip and knee, so those stay separate)
-  for (const { hip, knee } of legs) { bakeNode(hip, [knee], { atlas: true }); bakeNode(knee, [], { atlas: true }); }
-  bakeNode(torso, [], { atlas: true });
-  return { legs, torso, accent, thin: k };
-}
-
-// Remote arms: shoulder -> elbow -> gloved hand, re-posed for each weapon
-const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 10);
-const unitSph = new THREE.SphereGeometry(1, 10, 8);
-export function makeArms(aim, accent, thin, skin) {
-  const sleeve = skin === 'f' ? MAT.shirtDark : MAT.shirt;
-  const glove = skin === 'f' ? MAT.gloveDark : MAT.gear;
-  const mk = (side) => {
-    const a = {
-      side,
-      up: mesh(unitCyl, sleeve), fo: mesh(unitCyl, sleeve), band: mesh(unitCyl, accent),
-      el: mesh(unitSph, sleeve), sh: mesh(unitSph, sleeve), hand: rbox(0.075 * thin, 0.085 * thin, 0.1, glove, 0, 0, 0, 0.02),
-      r: 0.052 * thin,
-    };
-    src.add(a.up, a.fo, a.band, a.el, a.sh, a.hand);
-    return a;
-  };
-  // posed pieces live in a hidden group; poseArms merges them into one atlas mesh
-  const src = new THREE.Group(); src.visible = false;
-  const out = new THREE.Mesh(new THREE.BufferGeometry(), SOLDIER);
-  out.castShadow = true;
-  aim.add(src, out);
-  const arms = [mk(1), mk(-1)];
-  arms.src = src; arms.out = out;
-  return arms;
-}
-const Y = new THREE.Vector3(0, 1, 0), tA = new THREE.Vector3(), tB = new THREE.Vector3(), tE = new THREE.Vector3();
-function seg(m, a, b, r) {
-  m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.scale.set(r, Math.max(0.01, a.distanceTo(b)), r);
-  m.quaternion.setFromUnitVectors(Y, tE.copy(b).sub(a).normalize());
-}
-export function poseArms(arms, w, thin = 1) {
-  const grips = remoteGrips(w);
-  for (const a of arms) {
-    const target = grips[a.side > 0 ? 0 : 1] || grips[0];
-    const S = tA.set(a.side * 0.2 * thin, 0.06, 0.03);
-    const H = tB.fromArray(target);
-    if (a.side < 0 && grips.length < 2) H.set(-0.2 * thin, -0.4, 0.05); // free hand hangs down
-    const len = S.distanceTo(H), L = 0.29;
-    const d = Math.sqrt(Math.max(0, L * L - (len / 2) * (len / 2)));
-    const E = S.clone().lerp(H, 0.5).add(new THREE.Vector3(a.side * 0.5, -0.85, 0.15).normalize().multiplyScalar(d));
-    a.sh.position.copy(S); a.sh.scale.setScalar(a.r * 1.15);
-    a.el.position.copy(E); a.el.scale.setScalar(a.r * 0.95);
-    seg(a.up, S, E, a.r);
-    seg(a.fo, E, H, a.r * 0.85);
-    seg(a.band, S.clone().lerp(E, 0.25), S.clone().lerp(E, 0.45), a.r * 1.08);
-    a.hand.position.copy(H);
-    a.hand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), tE.copy(H).sub(E).normalize());
-  }
-  if (arms.out) {
-    const geos = [];
-    for (const m of arms.src.children) {
-      m.updateMatrix();
-      const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-      geo.clearGroups();
-      geo.applyMatrix4(m.matrix);
-      atlasify(geo, m.material);
-      geos.push(geo);
-    }
-    arms.out.geometry.dispose();
-    arms.out.geometry = mergeGeometries(geos, false);
-  }
 }
 
 // ---------------- street props ----------------

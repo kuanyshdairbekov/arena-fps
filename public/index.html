@@ -84,8 +84,8 @@
   .seg button.on { background: #e11d48; border-color: #e11d48; font-weight: 700; }
   #teamscore { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; gap: 2px; font-size: 16px; font-weight: 700; pointer-events: none; text-shadow: 0 1px 3px #000; }
   #teamscore span { padding: 5px 14px; background: rgba(0,0,0,.45); }
-  #teamscore .t0 { color: #93c5fd; border-radius: 8px 0 0 8px; border-bottom: 3px solid #3b82f6; }
-  #teamscore .t1 { color: #fca5a5; border-radius: 0 8px 8px 0; border-bottom: 3px solid #ef4444; }
+  #teamscore .t0 { color: #fca5a5; border-radius: 8px 0 0 8px; border-bottom: 3px solid #d83a3a; }
+  #teamscore .t1 { color: #93c5fd; border-radius: 0 8px 8px 0; border-bottom: 3px solid #2f6fe0; }
   #teamscore .mine { background: rgba(255,255,255,.14); }
   #teamscore b { font-size: 20px; margin: 0 4px; }
   body.touch #teamscore { top: 60px; }
@@ -226,7 +226,7 @@
         <div class="row"><span class="lbl">Режим</span>
           <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button></div></div>
         <div class="row" id="team-row"><span class="lbl">Сторона</span>
-          <div class="seg" id="team-seg"><button data-v="0">🏠 Дом (защита)</button><button data-v="1">🚗 Улица (атака)</button><button data-v="-1">Авто</button></div></div>
+          <div class="seg" id="team-seg"><button data-v="0">🏠 Дом (банда)</button><button data-v="1">🚓 Улица (полиция)</button><button data-v="-1">Авто</button></div></div>
         <div class="row"><span class="lbl">Скин</span>
           <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
       </div>

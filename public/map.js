@@ -293,7 +293,7 @@ const VILLA = {
   theme: 'villa',
   groundKind: 'grass',
   teamNames: ['Дом', 'Улица'],
-  teamGoals: ['Защищайте виллу от команды с улицы', 'Прорвитесь за забор и захватите виллу'],
+  teamGoals: ['Вы в банде: удержите виллу', 'Вы из полиции: прорвитесь за забор и захватите виллу'],
   bounds: { minX: -42, maxX: 42, minZ: -50, maxZ: 46 },
   doors,
   boxes, // everything solid, including the ground pieces (flag `ground`)
