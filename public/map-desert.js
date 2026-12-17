@@ -1,154 +1,247 @@
-// "Desert" — an original layout: a sand-coloured old town between two spawn yards.
-// Three routes lead from north to south:
-//   west  — a long lane that turns into a dark covered tunnel in the middle,
-//   middle — a long street through the market square with a stall you can climb,
-//   east  — an open street with a raised walkway along the town wall.
-// Narrow alleys cut through two of the blocks and join the yards with the square.
+// "Desert" — an original oasis town cut in two by a dry canal.
+// Three levels: the canal bed, the streets, and the roofs (walkable, joined by a plank bridge).
+// The town is point-symmetric: everything built in the north is repeated in the south, turned
+// by 180 degrees, so both teams have exactly the same routes, cover and distances.
+//   canal        — runs west to east; a dark cistern under the central platform; four stairs out
+//   caravanserai — a walled courtyard with a pool and a roof gallery
+//   bazaar       — a narrow covered market street beside it
+//   terraces     — a low house with stairs to the roof, a lookout and a passage underneath
 
 const C = {
-  sand: 0xd9bf8c, wall: 0xcfae7c, block1: 0xd8b98a, block2: 0xe0c49a, block3: 0xc9a476,
-  cap: 0xa88a60, beam: 0x6b4a2e, crate: 0xb07a3a, sandbag: 0xb9a37a, stall: 0xd2b48a,
-  cloth1: 0xa8322c, cloth2: 0x2f5f8a, cloth3: 0xc99a2e, well: 0xa09a90, path: 0xcbb594,
+  sand: 0xd9bf8c, wall: 0xd6b98c, bed: 0xb09a78, rim: 0xc2ab88, path: 0xcbb594,
+  white: 0xe9dcc6, ochre: 0xd9a866, rose: 0xcf9a80, clay: 0xc08a5e,
+  cap: 0xb39468, beam: 0x6b4a2e, plank: 0x8a6240, crate: 0xb07a3a, sandbag: 0xb9a37a,
+  teal: 0x2f8f8c, red: 0xa8322c, blue: 0x2f5f8a, gold: 0xc99a2e, green: 0x4f7a4a, well: 0xa09a90,
 };
 
-const boxes = [];
-const deco = [];
+const boxes = [], deco = [], props = [];
 function box(x0, x1, y0, y1, z0, z1, color, extra = {}) {
-  const b = {
+  boxes.push({
     minX: Math.min(x0, x1), maxX: Math.max(x0, x1),
     minY: Math.min(y0, y1), maxY: Math.max(y0, y1),
     minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1),
     color, ...extra,
-  };
-  boxes.push(b);
-  return b;
+  });
 }
-const cbox = (x, z, w, d, h, y0, color, extra) => box(x - w / 2, x + w / 2, y0, y0 + h, z - d / 2, z + d / 2, color, extra);
-const crate = (x, z, s = 1.4, y = 0) => cbox(x, z, s, s, s, y, C.crate);
-const sandbags = (x0, x1, z0, z1, h = 1.1) => box(x0, x1, 0, h, z0, z1, C.sandbag, { kind: 'sandbag' });
-// A town block: solid house with windows, a darker parapet on top
-function block(x0, x1, z0, z1, h, color) {
-  box(x0, x1, 0, h, z0, z1, color, { facade: true });
-  box(x0 - 0.15, x1 + 0.15, h, h + 0.35, z0 - 0.15, z1 + 0.15, C.cap, { kind: 'sandstone' });
+// The same thing in the north and, turned around, in the south. color may be [north, south].
+const pick = (c, i) => (Array.isArray(c) ? c[i] : c);
+function pair(x0, x1, y0, y1, z0, z1, color, extra) {
+  box(x0, x1, y0, y1, z0, z1, pick(color, 0), extra);
+  box(-x0, -x1, y0, y1, -z0, -z1, pick(color, 1), extra);
+}
+const SS = { kind: 'sandstone' }, WOOD = { kind: 'planks' }, CLOTH = { kind: 'cloth' };
+const cpair = (x, z, w, d, h, y0, color, extra) => pair(x - w / 2, x + w / 2, y0, y0 + h, z - d / 2, z + d / 2, color, extra);
+const crate = (x, z, s = 1.4, y = 0) => cpair(x, z, s, s, s, y, C.crate, { kind: 'crate' });
+const bags = (x0, x1, z0, z1, h = 1.1, y = 0) => pair(x0, x1, y, y + h, z0, z1, C.sandbag, { kind: 'sandbag' });
+function prop(type, x, y, z, o = {}) {
+  const { south, ...n } = o;
+  props.push({ type, x, y, z, rot: 0, ...n }, { type, x: -x, y, z: -z, rot: Math.PI, ...n, ...south });
+}
+// Window rows are 3.2 m high, so facades are 6.4 or 9.6 m to end on a whole row.
+// A solid house; the roof edge is a slightly wider parapet
+function house(x0, x1, z0, z1, h, color) {
+  pair(x0, x1, 0, h, z0, z1, color, { facade: true });
+  pair(x0 - 0.15, x1 + 0.15, h, h + 0.35, z0 - 0.15, z1 + 0.15, C.cap, SS);
+}
+// Steps rising from p0 to p1 along an axis, solid down to y0; [a, b] is the width across
+function stairs(axis, p0, p1, a, b, y0, y1, n, color = C.rim) {
+  const run = (p1 - p0) / n, rise = (y1 - y0) / n;
+  for (let i = 0; i < n; i++) {
+    const s = p0 + i * run, e = s + run, top = y0 + (i + 1) * rise;
+    if (axis === 'x') pair(s, e, y0, top, a, b, color, SS); else pair(a, b, y0, top, s, e, color, SS);
+  }
+}
+// A palm: one slim collider for the trunk, the tree itself is drawn by props-desert.js
+function palm(x, z, h = 6, y = 0) {
+  cpair(x, z, 0.4, 0.4, h, y, C.beam, { hidden: true });
+  prop('palm', x, y, z, { h });
 }
 
-// ---------- Ground and outer town wall ----------
-box(-51, 51, -2, 0, -57, 57, C.sand, { ground: true });
-box(-51, -50, 0, 10, -57, 57, C.wall, { kind: 'sandstone' });
-box(50, 51, 0, 10, -57, 57, C.wall, { kind: 'sandstone' });
-box(-51, 51, 0, 10, -57, -56, C.wall, { kind: 'sandstone' });
-box(-51, 51, 0, 10, 56, 57, C.wall, { kind: 'sandstone' });
-// Tall houses along both sides close the playfield to x -44..44
-block(-50, -44, -56, 56, 9, C.block3);
-block(44, 50, -56, -24, 9, C.block1);
-block(44, 50, 24, 56, 9, C.block1);
-box(46, 50, 0, 9, -24, 24, C.block2, { facade: true }); // behind the east walkway
+// ---------- Ground, canal and the outer town ----------
+const BED = -2.8; // canal floor
+pair(-51, 51, -4.5, 0, -57, -4, C.sand, { ground: true });
+box(-51, 51, -4.5, BED, -4, 4, C.sand, { ground: true });
+pair(-46, 46, BED, -0.4, -4, -3.85, C.rim, { kind: 'stone' });
+for (const [a, b] of [[-46, -29], [-24, -8], [8, 24], [29, 46]]) pair(a, b, -0.4, 0.15, -4.2, -3.85, C.rim, SS);
+pair(-51, -50, 0, 10, -57, 57, C.wall, SS);
+pair(-51, -46, -4, 0, -5, 5, C.wall, { kind: 'stone' });           // canal ends
+pair(-50, -46, 0, 9.6, -56, 0, [C.rose, C.clay], { facade: true });  // houses along the sides
+pair(-50, -46, 0, 6.4, 0, 56, [C.white, C.ochre], { facade: true });
+pair(-51, 51, 0, 10, -57, -56, C.wall, SS);
+pair(-46, -16, 0, 6.4, -56, -54.5, [C.ochre, C.white], { facade: true });
+pair(-16, 14, 0, 9.6, -56, -54.5, [C.white, C.rose], { facade: true });
+pair(14, 46, 0, 6.4, -56, -54.5, [C.clay, C.ochre], { facade: true });
 
-// ---------- Town blocks between the routes ----------
-block(-30, -19, -42, -14, 7, C.block1);  // north-west, west half
-block(-16, -6, -42, -14, 8, C.block2);   // north-west, east half (alley between)
-block(6, 30, -42, -14, 8.5, C.block3);   // north-east
-block(-30, -6, 14, 42, 7.5, C.block2);   // south-west
-block(6, 16, 14, 42, 8, C.block1);       // south-east, west half
-block(19, 30, 14, 42, 7, C.block3);      // south-east, east half (alley between)
-// Wooden beams over the alleys
-for (const z of [-36, -26, -18]) box(-19, -16, 5.2, 5.5, z - 0.15, z + 0.15, C.beam, { kind: 'planks' });
-for (const z of [18, 27, 37]) box(16, 19, 5.2, 5.5, z - 0.15, z + 0.15, C.beam, { kind: 'planks' });
+// ---------- Crossings ----------
+pair(24, 29, -0.4, 0, -4, 4, C.rim, SS); // two side bridges
+pair(24, 24.3, 0, 0.9, -4, 4, C.wall, SS);
+pair(28.7, 29, 0, 0.9, -4, 4, C.wall, SS);
+box(-8, 8, -0.4, 0, -4, 4, C.rim, SS);   // central platform with the cistern underneath
+pair(-8, -7.7, 0, 0.9, -4, 4, C.wall, SS);
+pair(-8, -7.2, BED, -0.4, -4, -1.6, C.wall, { kind: 'stone' });
+pair(-8, -7.2, BED, -0.4, 1.6, 4, C.wall, { kind: 'stone' });
+for (const x of [-3, 3]) box(x - 0.45, x + 0.45, BED, -0.4, -0.45, 0.45, C.wall, { kind: 'stone' });
+// domed pavilion on the platform, with a fountain in the middle
+for (const x of [-3.7, 3.7]) pair(x - 0.35, x + 0.35, 0, 3.4, -3.5, -2.8, C.white, SS);
+box(-4.6, 4.6, 3.4, 3.8, -4, 4, C.white, SS);
+box(-4.75, 4.75, 3.8, 4.05, -4.15, 4.15, C.teal, { kind: 'tiles' });
+box(-2.3, 2.3, 4.05, 5.6, -2.3, 2.3, C.teal, { hidden: true });
+props.push({ type: 'dome', x: 0, y: 4.05, z: 0, r: 3.1, rot: 0 });
+box(-1.2, 1.2, 0, 0.8, -1.2, 1.2, C.teal, { kind: 'tiles' });
+box(-0.25, 0.25, 0.8, 1.6, -0.25, 0.25, C.white, SS);
+// stairs out of the canal
+stairs('x', 12, 16.5, -3.85, -2.2, BED, 0, 9);
+stairs('x', -36, -40.5, -3.85, -2.2, BED, 0, 9);
+// cover on the canal bed
+bags(-20, -16.5, 0.6, 1.2, 1.1, BED);
+crate(-33, 2.6, 1.4, BED); crate(-31.5, 2.8, 1.2, BED);
+crate(20.5, 1.8, 1.5, BED);
+bags(38, 38.6, -1, 2.4, 1.1, BED);
 
-// ---------- West route: covered tunnel ----------
-const TUN = { x0: -44, x1: -30, z0: -12, z1: 12, h: 3.4 };
-box(TUN.x0, TUN.x1, TUN.h, TUN.h + 0.6, TUN.z0, TUN.z1, C.block1, { kind: 'sandstone' }); // roof
-// end walls with a 4 m gateway each
-for (const z of [TUN.z0, TUN.z1]) {
-  box(TUN.x0, -39, 0, TUN.h, z - 0.4, z + 0.4, C.wall, { kind: 'sandstone' });
-  box(-35, TUN.x1, 0, TUN.h, z - 0.4, z + 0.4, C.wall, { kind: 'sandstone' });
+// ---------- Caravanserai: courtyard and roof gallery ----------
+const K = { x0: -38, x1: -14, z0: -40, z1: -12, h: 3.2, top: 3.6 };
+const kw = [C.white, C.ochre];
+// wall along x (fixed z) or along z (fixed x) with one gateway [g0, g1]
+function gateWall(axis, at, from, to, g0, g1) {
+  const put = (a, b, y0, y1, col, extra) => (axis === 'x'
+    ? pair(a, b, y0, y1, at - 0.3, at + 0.3, col, extra) : pair(at - 0.3, at + 0.3, y0, y1, a, b, col, extra));
+  put(from, g0, 0, K.h, kw, SS); put(g1, to, 0, K.h, kw, SS);
+  put(g0, g1, 2.7, K.h, C.teal, { kind: 'tiles' });
 }
-// side wall to the square with one archway
-box(-30.4, -29.6, 0, TUN.h, TUN.z0, -2, C.wall, { kind: 'sandstone' });
-box(-30.4, -29.6, 0, TUN.h, 2, TUN.z1, C.wall, { kind: 'sandstone' });
-box(-30.4, -29.6, 2.8, TUN.h, -2, 2, C.wall, { kind: 'sandstone' });
-// the square side of the west route above the tunnel wall, up to the blocks
-box(-30.4, -29.6, 0, 3, -14, TUN.z0, C.wall, { kind: 'sandstone' });
-box(-30.4, -29.6, 0, 3, TUN.z1, 14, C.wall, { kind: 'sandstone' });
-crate(-41.5, -5); crate(-41.5, -3.6); crate(-41.5, -4.3, 1.2, 1.4);
-crate(-32.5, 6.5, 1.2);
-// west lane cover outside the tunnel
-sandbags(-40, -35, -27.6, -27, 1.1);
-crate(-33, -34); crate(-33, -35.4);
-sandbags(-39, -34, 27, 27.6, 1.1);
-crate(-42, 33, 1.6); crate(-42, 34.6, 1.6);
+gateWall('x', K.z1 - 0.3, K.x0, K.x1, -28, -24);
+gateWall('x', K.z0 + 0.3, K.x0, K.x1, -21, -18);
+gateWall('z', K.x0 + 0.3, K.z0 + 0.6, K.z1 - 0.6, -30, -26);
+gateWall('z', K.x1 - 0.3, K.z0 + 0.6, K.z1 - 0.6, -24, -20);
+const Y = { x0: -34, x1: -18, z0: -36, z1: -16 }; // open courtyard
+pair(K.x0, K.x1, K.h, K.top, K.z0, Y.z0, C.rim, SS);
+pair(K.x0, K.x1, K.h, K.top, Y.z1, K.z1, C.rim, SS);
+pair(K.x0, Y.x0, K.h, K.top, Y.z0, Y.z1, C.rim, SS);
+pair(Y.x1, K.x1, K.h, K.top, Y.z0, Y.z1, C.rim, SS);
+for (const x of [-33.7, -28.5, -23.5, -18.3]) for (const z of [Y.z0 + 0.3, Y.z1 - 0.3]) cpair(x, z, 0.5, 0.5, K.h, 0, kw, SS);
+for (const [x, z] of [[-33.7, -30], [-18.3, -29], [-18.3, -19]]) cpair(x, z, 0.5, 0.5, K.h, 0, kw, SS);
+// parapets: one gap to jump down to the quay, one to the plank bridge
+const par = (x0, x1, z0, z1) => pair(x0, x1, K.top, K.top + 0.95, z0, z1, kw, SS);
+par(K.x0, -33, K.z1 - 0.4, K.z1); par(-31, K.x1, K.z1 - 0.4, K.z1);
+par(K.x0, K.x1, K.z0, K.z0 + 0.4);
+par(K.x0, K.x0 + 0.4, K.z0 + 0.4, K.z1 - 0.4);
+par(K.x1 - 0.4, K.x1, K.z0 + 0.4, -32.2); par(K.x1 - 0.4, K.x1, -29.8, K.z1 - 0.4);
+par(-30, -22, Y.z1, Y.z1 + 0.3); par(-30, -22, Y.z0 - 0.3, Y.z0);
+stairs('z', -19, -24.5, Y.x0, -32.4, 0, K.top, 11);
+// corner turrets
+for (const [x, z] of [[-37, -13], [-15, -39]]) { cpair(x, z, 2, 2, 2.6, K.top, kw, SS); prop('dome', x, K.top + 2.6, z, { r: 1.15 }); }
+// pool with palms
+cpair(-26, -26, 6, 5, 0.45, 0, C.teal, { kind: 'tiles' });
+cpair(-26, -26, 1.6, 1.6, 0.35, 0.45, C.cap, { kind: 'sand' });
+palm(-26, -26, 6.4, 0.8);
+crate(-20.5, -33); crate(-20.5, -31.6); crate(-20.5, -32.3, 1.1, 1.4);
+bags(-31, -28, -20, -19.4);
+crate(-36, -37.5, 1.4); crate(-16.2, -14.4, 1.2);
 
-// ---------- Middle: market square and the long street ----------
-// market stall with a flat roof you can climb by the steps on its east side
-cbox(0, 0, 10, 7, 3.2, 0, C.stall, { kind: 'sandstone' });
-const STEPS = 9, RISE = 3.2 / STEPS, RUN = 0.6;
-for (let i = 0; i < STEPS; i++) box(5 + (STEPS - i - 1) * RUN, 5 + (STEPS - i) * RUN, 0, (i + 1) * RISE, -1.5, 1.5, C.stall, { kind: 'sandstone' });
-box(-5, 5, 3.2, 3.9, -3.5, -3.3, C.stall, { kind: 'sandstone' }); // roof parapets
-box(-5, 5, 3.2, 3.9, 3.3, 3.5, C.stall, { kind: 'sandstone' });
-box(-5, -4.8, 3.2, 3.9, -3.3, 3.3, C.stall, { kind: 'sandstone' });
-// awnings over the shop fronts (head height and higher, thin)
-box(-5, 5, 2.6, 2.7, 3.5, 5.3, C.cloth1, { kind: 'cloth' });
-box(-5, 5, 2.6, 2.7, -5.3, -3.5, C.cloth2, { kind: 'cloth' });
-// well and stalls around the square
-cbox(-18, -6, 2.6, 2.6, 1.0, 0, C.well, { kind: 'stone' });
-cbox(-18, -6, 0.25, 0.25, 2.6, 1.0, C.beam, { kind: 'planks' });
-cbox(-18, -6, 3, 0.25, 0.25, 3.6, C.beam, { kind: 'planks' });
-cbox(18, 7, 3, 2, 1.1, 0, C.stall, { kind: 'planks' });
-box(16.5, 19.5, 2.5, 2.6, 6, 9, C.cloth3, { kind: 'cloth' });
-for (const [x, z] of [[16.6, 6.1], [19.4, 6.1], [16.6, 8.9], [19.4, 8.9]]) cbox(x, z, 0.15, 0.15, 2.5, 0, C.beam, { kind: 'planks' });
-crate(15, -9); crate(16.4, -9); crate(15.7, -9, 1.2, 1.4);
-crate(-12, 9, 1.6);
-sandbags(22, 27, -3, -2.4);
-sandbags(-26, -22, 4, 4.6);
-// long street north: low wall and crates
-sandbags(-5, -1, -30, -29.4);
-crate(4, -22); crate(4, -36, 1.6);
-// long street south: a gate with a narrow middle passage
-box(-6, -2, 0, 4, 30, 30.6, C.wall, { kind: 'sandstone' });
-box(2, 6, 0, 4, 30, 30.6, C.wall, { kind: 'sandstone' });
-box(-6, 6, 4, 4.6, 29.8, 30.8, C.cap, { kind: 'sandstone' });
-crate(-4, 22); crate(-4, 23.4); crate(3.8, 36, 1.6);
+// ---------- Bazaar street ----------
+for (const [z0, z1, c] of [[-41, -37.5, C.red], [-36.5, -33, C.gold], [-28.5, -25, C.blue], [-19.5, -16, C.red], [-15, -12.5, C.gold]]) {
+  pair(-14, -6, 3.0, 3.06, z0, z1, c, CLOTH);
+  for (const z of [z0, z1]) pair(-14, -6, 3.06, 3.16, z - 0.06, z + 0.06, C.beam, WOOD);
+}
+pair(-14, -6, 3.4, 3.6, -32, -30, C.plank, WOOD); // plank bridge between the roofs
+const stall = (x, z, c) => { cpair(x, z, 1.2, 3.2, 1.0, 0, C.plank, WOOD); prop('goods', x, 1.0, z, { color: c }); };
+stall(-13.3, -37, C.red); stall(-6.7, -38, C.green); stall(-6.7, -28, C.gold); stall(-13.3, -17, C.blue); stall(-6.7, -18.5, C.red);
+crate(-10, -24.5, 1.3);
 
-// ---------- East route: open street and the raised walkway ----------
-const WALK = { x0: 40, x1: 46, z0: -24, z1: 24, h: 2.6 };
-box(WALK.x0, WALK.x1, 0, WALK.h, WALK.z0, WALK.z1, C.wall, { kind: 'sandstone' });
-box(WALK.x0 - 0.2, WALK.x0, WALK.h, WALK.h + 0.9, WALK.z0 + 1, WALK.z1 - 1, C.wall, { kind: 'sandstone' }); // railing
-const WS = 8, WR = WALK.h / WS, WRUN = 0.6;
-for (let i = 0; i < WS; i++) {
-  box(WALK.x0, 44, 0, (i + 1) * WR, WALK.z0 - (WS - i) * WRUN, WALK.z0 - (WS - i - 1) * WRUN, C.wall, { kind: 'sandstone' }); // north stairs
-  box(WALK.x0, 44, 0, (i + 1) * WR, WALK.z1 + (WS - i - 1) * WRUN, WALK.z1 + (WS - i) * WRUN, C.wall, { kind: 'sandstone' }); // south stairs
-}
-// low wall between the square and the east street, with two gaps
-box(29.6, 30.4, 0, 1.2, -14, -6, C.wall, { kind: 'sandstone' });
-box(29.6, 30.4, 0, 1.2, -2, 6, C.wall, { kind: 'sandstone' });
-box(29.6, 30.4, 0, 1.2, 10, 14, C.wall, { kind: 'sandstone' });
-// arches across the east street
-for (const z of [-34, 34]) {
-  box(30, 44, 4.6, 5.4, z - 0.5, z + 0.5, C.block1, { kind: 'sandstone' });
-}
-crate(34, -20); crate(35.4, -20); crate(34.7, -20, 1.2, 1.4);
-crate(36, 18, 1.6);
-sandbags(32, 37, 0, 0.6);
-cbox(37, -40, 4.2, 1.9, 1.0, 0, 0x8a6a3a, { car: true }); cbox(37.3, -40, 2.4, 1.7, 0.65, 1.0, 0x8a6a3a, { cabin: true });
+// ---------- Houses between the bazaar and the palm street ----------
+house(-6, 8, -42, -36, 6.4, [C.rose, C.white]);
+pair(-6, 8, 0, 3.6, -36, -26, [C.ochre, C.clay], { facade: true }); // low roof, reached by the planks
+pair(-6, -5.6, 3.6, 4.5, -36, -32.2, C.cap, SS); pair(-6, -5.6, 3.6, 4.5, -29.8, -26, C.cap, SS);
+pair(-5.6, 8, 3.6, 4.5, -26.4, -26, C.cap, SS);
+pair(7.6, 8, 3.6, 4.5, -36, -32, C.cap, SS); pair(7.6, 8, 3.6, 4.5, -30, -26.4, C.cap, SS);
+crate(2, -31.5, 1.3, 3.6);
+for (let x = -4; x <= 6; x += 5) pair(x - 0.1, x + 0.1, 3.5, 3.7, -26, -23, C.beam, WOOD); // beams over the alley
+house(-6, 8, -23, -12, 6.4, [C.white, C.rose]);
+cpair(1, -17.5, 3.4, 3.4, 8, 6.75, C.white, { hidden: true });
+prop('minaret', 1, 6.75, -17.5, { south: { type: 'windtower' } });
+// awnings over the shop fronts on the quay
+pair(-5, 7, 2.6, 2.66, -12, -10.2, [C.blue, C.red], CLOTH);
+
+// ---------- Palm street ----------
+for (const [x0, x1] of [[8, 9], [17, 18]]) pair(x0, x1, 0, 4.2, -36, -35, C.wall, SS); // gate
+pair(8, 18, 4.2, 5, -36, -35, C.teal, { kind: 'tiles' });
+palm(13, -27, 6.6); palm(15.5, -16, 5.8);
+bags(9.4, 12.4, -21.6, -21);
+cpair(15.6, -31, 1.8, 3.2, 1.0, 0, C.plank, WOOD); prop('goods', 15.6, 1.0, -31, { color: C.gold });
+crate(8.9, -14, 1.4);
+
+// ---------- Terraces ----------
+house(18, 36, -42, -31, 6.4, [C.clay, C.ochre]);
+const T = [C.rose, C.white];
+pair(20, 36, 0, 3, -28, -22.5, T, { facade: true });
+pair(20, 36, 0, 3, -18.5, -12, T, { facade: true });
+pair(20, 36, 2.5, 3, -22.5, -18.5, C.cap, SS); // the passage below the roof
+stairs('z', -13, -18, 18.4, 20, 0, 3, 10);
+const tp = (x0, x1, z0, z1, y = 3) => pair(x0, x1, y, y + 0.9, z0, z1, C.cap, SS);
+tp(20, 23.5, -12.4, -12); tp(25.5, 36, -12.4, -12); tp(35.6, 36, -20, -12.4);
+tp(20, 20.4, -28, -20); tp(20, 20.4, -16, -12.4); tp(20.4, 29, -28, -27.6);
+pair(29, 36, 3, 4.5, -28, -20, T, SS); // lookout
+stairs('x', 26.5, 29, -25, -23, 3, 4.5, 5);
+tp(29, 36, -20.4, -20, 4.5); tp(35.6, 36, -28, -20.4, 4.5); tp(29, 35.6, -28, -27.6, 4.5);
+crate(24, -16, 1.2, 3);
+for (const [x, z] of [[30.5, -14], [34, -14], [30.5, -17.5], [34, -17.5]]) cpair(x, z, 0.14, 0.14, 2.3, 3, C.beam, WOOD);
+pair(30, 34.5, 5.3, 5.36, -18, -13.5, [C.gold, C.blue], CLOTH); // sun shade on the roof
+
+// ---------- Side streets ----------
+pair(-46, -42, 0, 3.6, -12.5, -11.9, C.wall, SS); // staggered walls break the long view
+pair(36, 42, 0, 3.6, -12.5, -11.9, C.wall, SS);
+pair(42, 46, 2.9, 3.6, -12.5, -11.9, C.wall, SS);
+pair(-42, -38, 2.9, 3.6, -12.5, -11.9, C.wall, SS);
+palm(-44.6, -33, 6.2); palm(44.4, -24, 6.8); palm(37.4, -38, 5.6);
+crate(-45, -24, 1.5); crate(-45, -22.5, 1.3); bags(-41.5, -38.4, -35.6, -35);
+bags(38, 41.5, -29, -28.4); crate(45, -17, 1.4); crate(37, -15.4, 1.4);
+
+// ---------- Quay along the canal ----------
+cpair(-10.5, -8, 4, 2, 1.0, 0, C.plank, WOOD); prop('goods', -10.5, 1.0, -8, { color: C.green, along: 'x' });
+for (const [x, z] of [[-12.4, -9], [-8.6, -9], [-12.4, -7], [-8.6, -7]]) cpair(x, z, 0.14, 0.14, 2.5, 0, C.beam, WOOD);
+pair(-12.9, -8.1, 2.5, 2.56, -9.5, -6.5, [C.red, C.blue], CLOTH);
+bags(-35, -31.8, -7.4, -6.8); bags(30.5, 33.5, -8, -7.4);
+crate(19.5, -9); crate(20.9, -9); crate(20.2, -9, 1.1, 1.4);
+palm(-20, -6, 6.4); palm(34.6, -5.6, 6);
+crate(40, -8, 1.4);
 
 // ---------- Spawn yards ----------
-// North yard
-cbox(-22, -49, 4.2, 1.9, 1.0, 0, 0x6f7a5a, { car: true }); cbox(-21.7, -49, 2.4, 1.7, 0.65, 1.0, 0x6f7a5a, { cabin: true });
-crate(-8, -47); crate(-8, -48.4); crate(-8, -47.7, 1.2, 1.4);
-crate(12, -46, 1.6); crate(13.6, -46, 1.6);
-sandbags(22, 28, -45.4, -44.8);
-sandbags(-36, -32, -46, -45.4);
-// South yard
-cbox(20, 49, 4.2, 1.9, 1.0, 0, 0x7a3a2a, { car: true }); cbox(20.3, 49, 2.4, 1.7, 0.65, 1.0, 0x7a3a2a, { cabin: true });
-crate(8, 47); crate(8, 48.4); crate(8, 47.7, 1.2, 1.4);
-crate(-13, 46, 1.6); crate(-14.6, 46, 1.6);
-sandbags(-28, -22, 44.8, 45.4);
-sandbags(32, 36, 45.4, 46);
+for (const [x, z, c] of [[-24, -47, [0x6f7a5a, 0x7a3a2a]], [30, -46.5, [0x8a6a3a, 0x5a6a7a]]]) {
+  cpair(x, z, 4.2, 1.9, 1.0, 0, c, { car: true });
+  cpair(x + 0.3, z, 2.4, 1.7, 0.65, 1.0, c, { cabin: true });
+}
+cpair(1, -48, 2.6, 2.6, 0.9, 0, C.well, { kind: 'stone' });
+for (const x of [-0.1, 2.1]) cpair(x, -48, 0.2, 0.2, 1.9, 0.9, C.beam, WOOD);
+pair(-0.6, 2.6, 2.8, 2.95, -49, -47, C.plank, WOOD);
+crate(-10, -45); crate(-10, -46.4); crate(13, -45.5, 1.6); crate(14.6, -45.5, 1.6);
+bags(-40, -36.5, -44.6, -44); bags(19, 22.5, -45, -44.4);
+palm(-34, -51.5, 6.4); palm(8.5, -52, 7); palm(40, -49, 6);
+
+// ---------- Small things ----------
+for (const [x, z] of [[-13.4, -34.6], [-6.6, -24.4], [8.6, -24], [-37, -22], [-17, -36.8], [36.5, -23.6], [20.6, -30.4]]) prop('pots', x, 0, z);
+for (const [x, z, r] of [[-16, -28, 0], [-30.5, -38, 1.57], [-36, -20, 0], [0, -11, 1.57], [-10, -41.5, 1.57]]) prop('rug', x, 0.012, z, { turn: r });
+for (const [x0, z0, x1, z1, y] of [[-14, -22.5, -6, -22.5, 3.3], [8, -18, 18.2, -18, 4.6], [8, -29, 18, -33, 4.8], [-34, -30, -18, -22, 3.5]]) {
+  prop('lanterns', x0, y, z0, { to: [x1, z1], south: { to: [-x1, -z1] } });
+}
+prop('laundry', 8, 5.2, -38.5, { to: [18, -38.5], south: { to: [-18, 38.5] } });
 
 // ---------- Ground markings ----------
-deco.push({ minX: -6, maxX: 6, minZ: -42, maxZ: 42, color: C.path, kind: 'sandstone', y: 0.006 });
-deco.push({ minX: -30, maxX: 30, minZ: -14, maxZ: 14, color: C.path, kind: 'sandstone', y: 0.005 });
-deco.push({ minX: TUN.x0, maxX: TUN.x1, minZ: TUN.z0, maxZ: TUN.z1, color: 0xb8a582, kind: 'sandstone', y: 0.007 });
+function floor(x0, x1, z0, z1, color, kind, y, extra) {
+  deco.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, color, kind, y, ...extra });
+  deco.push({ minX: -x1, maxX: -x0, minZ: -z1, maxZ: -z0, color, kind, y, ...extra });
+}
+floor(-5.6, 7.6, -36, -26.4, C.path, 'sandstone', 3.606); // flat roofs
+floor(20.4, 35.6, -27.6, -12.4, C.path, 'sandstone', 3.006);
+floor(-46, 46, -12, -4.2, C.path, 'sandstone', 0.006);
+floor(-14, -6, -42, -12, C.path, 'paving', 0.007);
+floor(8, 18, -42, -12, C.path, 'sandstone', 0.006);
+floor(K.x0, K.x1, K.z0, K.z1, 0xcdb898, 'tiles', 0.008);
+deco.push({ minX: -46, maxX: 46, minZ: -3.85, maxZ: 3.85, color: C.bed, kind: 'stone', y: BED + 0.006 });
+floor(-28.7, -23.3, -28.2, -23.8, 0, null, 0.46, { water: true });
+deco.push({ minX: -6.5, maxX: 6.5, minZ: -3.2, maxZ: 3.2, color: 0, y: BED + 0.03, water: true }); // the cistern still holds a little
+
+const both = (list) => list.concat(list.map(([x, y, z]) => [-x, y, -z]));
+const twice = (list) => list.flatMap(({ type, p }) => [{ type, p }, { type, p: [-p[0], p[1], -p[2]] }]);
+const north = [[-38, 0, -50], [-29, 0, -51], [-18, 0, -50], [-8, 0, -51], [5, 0, -51], [17, 0, -50], [25, 0, -51], [35, 0, -50]];
 
 export const DESERT = {
   id: 'desert',
@@ -156,26 +249,23 @@ export const DESERT = {
   theme: 'desert',
   groundKind: 'sand',
   teamNames: ['Север', 'Юг'],
-  teamGoals: ['Вы в банде: держите северный двор и площадь', 'Вы из полиции: пробейтесь с юга через город'],
+  teamGoals: ['Вы в банде: держите северный берег канала', 'Вы из полиции: пробейтесь с южного берега'],
   bounds: { minX: -50, maxX: 50, minZ: -56, maxZ: 56 },
   doors: [],
   boxes,
   deco,
-  spawns: [
-    [-20, 0, -52], [0, 0, -50], [20, 0, -52], [-37, 0, -38], [37, 0, -30],
-    [-37, 0, 0], [-37, 0, 38], [0, 0, -24], [0, 0, 24], [-18, 0, 0], [20, 0, 0],
-    [0, 3.2, 0], [43, 2.6, -10], [43, 2.6, 12], [-17.5, 0, -30], [17.5, 0, 28],
-    [-20, 0, 52], [0, 0, 50], [20, 0, 52], [37, 0, 38],
-  ],
-  teamSpawns: [
-    [[-30, 0, -52], [-20, 0, -52], [-12, 0, -51], [-4, 0, -52], [4, 0, -52], [12, 0, -51], [20, 0, -52], [30, 0, -52]],
-    [[-30, 0, 52], [-20, 0, 52], [-12, 0, 51], [-4, 0, 52], [4, 0, 52], [12, 0, 51], [20, 0, 52], [30, 0, 52]],
-  ],
+  props,
+  spawns: both([
+    [-29, 0, -51], [5, 0, -51], [35, 0, -50], [-42, 0, -30], [-10, 0, -22], [-30, 0, -33],
+    [-16, 3.6, -26], [13, 0, -24], [23, 3, -24], [41, 0, -34], [-42, BED, 0], [-30, 0, -9],
+  ]),
+  teamSpawns: [north, north.map(([x, y, z]) => [-x, y, -z])],
   pickups: [
-    { type: 'ammo', p: [0, 0, -46] }, { type: 'ammo', p: [0, 0, 46] }, { type: 'ammo', p: [-37, 0, 0] },
-    { type: 'ammo', p: [43, 2.6, 0] }, { type: 'ammo', p: [0, 3.2, 0] }, { type: 'ammo', p: [-17.5, 0, -22] },
-    { type: 'ammo', p: [17.5, 0, 22] },
-    { type: 'med', p: [-24, 0, -8] }, { type: 'med', p: [24, 0, 8] }, { type: 'med', p: [-38, 0, -32] },
-    { type: 'med', p: [38, 0, 30] }, { type: 'med', p: [0, 0, -36] }, { type: 'med', p: [0, 0, 36] },
+    { type: 'ammo', p: [0, BED, 2] }, { type: 'med', p: [0, 0, -2.2] }, { type: 'med', p: [0, 0, 2.2] },
+    ...twice([
+      { type: 'ammo', p: [-4, 0, -46] }, { type: 'ammo', p: [-22, 0, -22] }, { type: 'ammo', p: [32, 4.5, -24] },
+      { type: 'ammo', p: [4, 3.6, -29] }, { type: 'med', p: [-30, 3.6, -38] }, { type: 'med', p: [28, 0, -20] },
+      { type: 'med', p: [-42, 0, -38] }, { type: 'med', p: [43, BED, 0] },
+    ]),
   ],
 };

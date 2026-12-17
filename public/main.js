@@ -11,6 +11,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildDesertProps } from './props-desert.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -65,7 +66,7 @@ function bindSeg(id, key, store, parse = (v) => v) {
   ui.sub.textContent = `Карта: ${MAP.name}`;
   if (MAP.id !== 'villa') {
     const tb = $('team-seg').querySelectorAll('button');
-    tb[0].textContent = `⬆ ${MAP.teamNames[0]}`; tb[1].textContent = `⬇ ${MAP.teamNames[1]}`;
+    tb[0].textContent = `⬆ ${MAP.teamNames[0]} (банда)`; tb[1].textContent = `⬇ ${MAP.teamNames[1]} (полиция)`;
   }
 }
 bindSeg('mode-seg', 'mode', 'arena-mode');
@@ -93,7 +94,7 @@ document.body.prepend(renderer.domElement);
 
 // Each map has its own light: a cool green estate, or a hot, dusty desert town
 const DESERT_LOOK = MAP.theme === 'desert';
-const HORIZON = DESERT_LOOK ? 0xeadfc8 : 0xd3e2ee;
+const HORIZON = DESERT_LOOK ? 0xf0d3a6 : 0xd3e2ee;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 55, 230);
@@ -103,9 +104,10 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 // in the desert, warm light bounces up from the sand
-scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xe4ecff, 0x9a7a50, 0.7) : new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 0.55));
-const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xfff0d4 : 0xffe6c4, DESERT_LOOK ? 3.3 : 3.0);
-sun.position.set(34, 52, 18);
+scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xffe9d0, 0xa87c4c, 0.95) : new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 0.55));
+const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffd9a0 : 0xffe6c4, DESERT_LOOK ? 3.4 : 3.0);
+if (DESERT_LOOK) sun.position.set(50, 42, 24); // late afternoon: lower sun, longer shadows
+else sun.position.set(34, 52, 18);
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
 const SHADOW = IS_TOUCH || LOW ? 1024 : 2048;
@@ -123,7 +125,7 @@ scene.add(sun, sun.target);
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color(DESERT_LOOK ? 0x4a8ad6 : 0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
+        top: { value: new THREE.Color(DESERT_LOOK ? 0x4f86c6 : 0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
         ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir }, time: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -163,7 +165,7 @@ scene.add(sun, sun.target);
   envScene.add(sky.clone());
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.03, 0.1, 1000).texture;
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = DESERT_LOOK ? 0.6 : 0.75;
   pmrem.dispose();
 }
 
@@ -479,7 +481,7 @@ const waterMeshes = [];
     m.position.set((d.minX + d.maxX) / 2, d.y ?? 0.005, (d.minZ + d.maxZ) / 2);
     m.receiveShadow = true;
     scene.add(m);
-    if (d.water) waterMeshes.push(m);
+    if (d.water) { m.userData.y = m.position.y; waterMeshes.push(m); }
   }
 
   // Cars and street lamps are drawn as detailed models; their boxes stay as invisible colliders for shots
@@ -497,7 +499,7 @@ const waterMeshes = [];
       car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
       scene.add(car);
       mat = hidden;
-    } else if (b.cabin || b.lamp) {
+    } else if (b.cabin || b.lamp || b.hidden) {
       mat = hidden;
     } else if (b.color === C.lamp && w < 0.3) {
       const lamp = lampModel(h, 0.5);
@@ -649,6 +651,9 @@ function animatePetals(dt, now) {
     a.needsUpdate = true;
   }
 }
+
+// ---- Desert scenery: palms, domes, market goods, lanterns, drifting dust ----
+const animateDust = MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {
@@ -2052,7 +2057,8 @@ function frame() {
   animatePetals(dt, now);
   updateArc(me.nadeAiming && me.alive && playing);
   animatePickups(now);
-  for (const w of waterMeshes) w.position.y = -0.45 + Math.sin(now / 900) * 0.02;
+  for (const w of waterMeshes) w.position.y = (MAP.id === 'villa' ? -0.45 : w.userData.y) + Math.sin(now / 900) * 0.012;
+  if (animateDust) animateDust(Math.min(dt, 0.05), now, camera.position);
 
   updateFx(dt);
   netTick(now);
