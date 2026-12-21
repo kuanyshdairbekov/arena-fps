@@ -1,5 +1,5 @@
 // Local cache for the game.
-// - three.js (/vendor/) and sounds never change between deploys: served straight from the
+// - three.js (/vendor/), sounds and photo textures never change between deploys: served straight from the
 //   device after the first visit, no network at all.
 // - the game's own files (html, js) are always fetched fresh so updates arrive at once;
 //   the cached copy is only a fallback when the network is down or slow to fail.
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
-  if (url.pathname.startsWith('/vendor/') || url.pathname.startsWith('/sounds/')) {
+  if (url.pathname.startsWith('/vendor/') || url.pathname.startsWith('/sounds/') || url.pathname.startsWith('/textures/')) {
     e.respondWith((async () => {
       const cache = await caches.open(STATIC);
       const hit = await cache.match(req);

@@ -12,6 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDesertProps } from './props-desert.js';
+import { loadPhoto, contactShadows, PHOTO_SCALE } from './photo.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -167,6 +168,16 @@ scene.add(sun, sun.target);
   scene.environment = pmrem.fromScene(envScene, 0.03, 0.1, 1000).texture;
   scene.environmentIntensity = DESERT_LOOK ? 0.6 : 0.75;
   pmrem.dispose();
+}
+// The desert uses photo-scanned materials and a real sky panorama for light and reflections
+const PHOTO = DESERT_LOOK ? await loadPhoto(renderer, { low: IS_TOUCH || LOW }).catch((e) => { console.warn('photo materials', e); return null; }) : null;
+if (PHOTO) {
+  scene.environment = PHOTO.env;
+  scene.environmentIntensity = 0.9;
+  // turn the panorama so its sun sits where our sun is, and match the sun's height
+  const el = Math.min(0.75, Math.max(0.35, PHOTO.sunEl)), az = Math.atan2(sun.position.z, sun.position.x), d = sun.position.length();
+  sun.position.set(Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(az) * Math.cos(el) * d);
+  scene.environmentRotation.y = az - PHOTO.sunAz;
 }
 
 // Post-processing: ground-truth ambient occlusion, soft bloom on bright lights, MSAA
@@ -432,10 +443,13 @@ const KIND = new Map([
   [C.hedge, 'leaf'], [C.tile, 'tiles'], [C.garage, 'metal'], [C.counter, 'metal'],
 ]);
 // metres covered by one texture repeat
-const TEX_SCALE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
+const TEX_SCALE_BASE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
+const TEX_SCALE = PHOTO ? { ...TEX_SCALE_BASE, ...PHOTO_SCALE } : TEX_SCALE_BASE;
 const BUMP = { sand: 1.4, sandstone: 2, sandbag: 2.5, cloth: 0.4, facadeDesert: 0.8, brick: 2, stone: 2, rooftile: 2.5, planks: 1, crate: 1, tiles: 1, leaf: 1.5, plaster: 0.6, facade: 0.6, grass: 1, asphalt: 0.8, paving: 1.5, metal: 0.3 };
 const matCache = new Map();
 function surfaceMat(kind, color, extra = {}) {
+  const photo = PHOTO && PHOTO.material(kind, color, extra);
+  if (photo) return photo;
   const key = `${kind}|${color}|${JSON.stringify(extra)}`;
   if (!matCache.has(key)) {
     const t = texOf(kind);
@@ -653,6 +667,7 @@ function animatePetals(dt, now) {
 }
 
 // ---- Desert scenery: palms, domes, market goods, lanterns, drifting dust ----
+if (PHOTO) contactShadows(scene, MAP.boxes);
 const animateDust = MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
