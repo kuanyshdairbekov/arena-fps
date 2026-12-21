@@ -2,7 +2,7 @@
 // Each material has a colour map, a normal map (relief) and an ARM map: ambient occlusion
 // in red, roughness in green. The sky panorama lights the scene and gives reflections.
 import * as THREE from 'three';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js?v=2'; // new address: browsers cached an old 404 for the plain one
 
 const SETS = {
   sand: 'sand_01', sandstone: 'sandstone_blocks_08', stone: 'sandstone_blocks_08',
