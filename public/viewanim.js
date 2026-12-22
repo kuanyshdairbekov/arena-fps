@@ -60,15 +60,7 @@ export function createViewAnim(viewmodels, poses, weapons) {
     if (P.bolt) { P.bolt.rotation.z = 0; place(P.bolt, 0, 0, 0); }
     if (w === 'rifle') place(P.bolt, 0, 0, since < 90 ? Math.sin(since / 90 * Math.PI) * 0.055 : 0);
     if (w === 'pistol') place(P.bolt, 0, 0, since < 110 ? Math.sin(since / 110 * Math.PI) * 0.04 : (empty && t < 0.82 ? 0.036 : 0));
-    if (w === 'sniper' && since < 1250) { // lift the handle, pull back, push home, lock
-      const k = (since - 320) / 800;
-      if (k > 0 && k < 1) {
-        const lift = Math.min(ramp(k, 0, 0.2), 1 - ramp(k, 0.8, 1)), pull = Math.min(ramp(k, 0.2, 0.45), 1 - ramp(k, 0.55, 0.8));
-        P.bolt.rotation.z = lift * 1.0; place(P.bolt, 0, 0, pull * 0.085);
-        const r = Math.min(ramp(k, -0.1, 0.06), 1 - ramp(k, 0.94, 1.1)), b = P.armR.userData.base;
-        P.armR.position.set(b.x + (0.075 - b.x) * r, b.y + (0.0 + lift * 0.03 - b.y) * r, b.z + (0.1 + pull * 0.085 - b.z) * r);
-      }
-    }
+    if (w === 'sniper') place(P.bolt, 0, 0, since < 170 ? Math.sin(since / 170 * Math.PI) * 0.09 : 0); // self-loading
     if (w === 'shotgun') {
       const k = clamp((since / def.fireMs - 0.18) / 0.55, 0, 1), rack = Math.sin(k * Math.PI) * 0.085;
       place(P.pump, 0, 0, rack); hand(P, [0, 0, 0], 0, 0, 0, rack);
@@ -79,8 +71,8 @@ export function createViewAnim(viewmodels, poses, weapons) {
     } else if (w === 'rpg') {
       P.warhead.visible = me.ammo.rpg > 0 || t > 0.5;
       const push = t > 0.5 ? 1 - ramp(t, 0.55, 0.8) : 0;
-      place(P.warhead, 0, -0.12 * push, -0.3 * push);
-      if (t >= 0) hand(P, [0, -0.06, -0.62], Math.min(ramp(t, 0.05, 0.25), 1 - ramp(t, 0.82, 0.98)), 0, -0.3 * Math.sin(ramp(t, 0.1, 0.55) * Math.PI) - 0.12 * push, -0.3 * push);
+      place(P.warhead, 0, -0.12 * push, -0.2 * push);
+      if (t >= 0) hand(P, [0, -0.045, -0.54], Math.min(ramp(t, 0.05, 0.25), 1 - ramp(t, 0.82, 0.98)), 0, -0.3 * Math.sin(ramp(t, 0.1, 0.55) * Math.PI) - 0.12 * push, -0.2 * push);
     } else if (t >= 0 && P.mag) {
       // hand to the magazine, down and out of sight, back with a fresh one, a tap, then the bolt
       const m = P.mag.userData.grab, reach = Math.min(ramp(t, 0.02, 0.14), 1 - ramp(t, 0.86, 0.98));
@@ -89,10 +81,10 @@ export function createViewAnim(viewmodels, poses, weapons) {
       place(P.mag, 0, -0.34 * drop + tap, 0.1 * drop);
       P.mag.visible = drop < 0.985;
       hand(P, m, reach, 0, -0.34 * drop + tap, 0.1 * drop);
-      if (w !== 'sniper') {
+      {
         const b = P.armL.position, h = P.bolt.userData.grab, pull = Math.min(ramp(t, 0.77, 0.81), 1 - ramp(t, 0.82, 0.85));
         b.lerp(v.set(h[0], h[1], h[2] + pull * 0.06), toBolt);
-        if (w === 'rifle') place(P.bolt, 0, 0, pull * 0.06); else if (t > 0.77) place(P.bolt, 0, 0, Math.max(pull, empty && t < 0.81 ? 0.9 : 0) * 0.04);
+        if (w !== 'pistol') place(P.bolt, 0, 0, pull * 0.06); else if (t > 0.77) place(P.bolt, 0, 0, Math.max(pull, empty && t < 0.81 ? 0.9 : 0) * 0.04);
       }
     }
     return t;
