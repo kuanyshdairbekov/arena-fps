@@ -268,6 +268,23 @@ function stateAt(p, t) {
   }
   return { p: p.p, c: p.c };
 }
+// Where a human most likely is right now: what the server knows is half a ping old.
+function leadOf(p) {
+  const h = p.hist, last = h[h.length - 1];
+  let i = h.length - 1;
+  while (i > 0 && last.t - h[i].t < 90) i--;
+  const span = last ? last.t - h[i].t : 0;
+  if (span < 30) return p.p;
+  const k = Math.min(300, (p.rtt || 0) / 2 + 50) / span;
+  const q = p.p.map((v, j) => v + (last.p[j] - h[i].p[j]) * k);
+  return hitWorld(SOLIDS, q[0], q[1], q[2], p.c ? CROUCH.height : PLAYER.height) ? p.p : q;
+}
+// A bot may only hit a human who has not already gone behind a wall or under a floor on their own screen
+function fairTarget(bot, p) {
+  if (!bot.isBot || p.isBot) return true;
+  const eye = eyeOf(bot), [x, y, z] = leadOf(p);
+  return (p.c ? [0.5, 1.0] : [0.6, 1.1, 1.6]).some((h) => lineOfSight(eye, [x, y + h, z]));
+}
 function rewindTime(shooter, now) {
   if (shooter.isBot) return now; // bots aim at the current position
   const rewind = Math.min(NET.maxRewindMs, (shooter.rtt || 0) / 2 + NET.interpMs);
@@ -316,7 +333,7 @@ function handleShoot(shooter, msg, now) {
   const t = rewindTime(shooter, now);
   const targets = [];
   for (const p of players.values()) {
-    if (enemies(p, shooter) && p.alive) targets.push({ p, s: stateAt(p, t) });
+    if (enemies(p, shooter) && p.alive && fairTarget(shooter, p)) targets.push({ p, s: stateAt(p, t) });
   }
 
   const ends = [];
@@ -498,6 +515,9 @@ function explode(n) {
 
 // Splash damage around a point; walls shield. `direct` (a player hit by a rocket) takes full damage.
 function blast(at, owner, def, w, direct) {
+  // look from a little above the point, but never through a ceiling or a thin deck
+  const lift = Math.max(0, Math.min(0.3, worldHit(at, [0, 1, 0], 0.35) - 0.05));
+  const from = [at[0], at[1] + lift, at[2]];
   for (const v of players.values()) {
     if (!v.alive) continue;
     const chest = [v.p[0], v.p[1] + (v.c ? 0.6 : 1.0), v.p[2]];
@@ -506,7 +526,6 @@ function blast(at, owner, def, w, direct) {
     if (v === direct) dmg = def.dmg;
     else {
       if (dist > def.radius) continue;
-      const from = [at[0], at[1] + 0.3, at[2]];
       if (!lineOfSight(from, chest) && !lineOfSight(from, eyeOf(v))) continue;
       dmg = def.dmg * (1 - dist / def.radius);
     }

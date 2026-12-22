@@ -977,7 +977,10 @@ function sampleRemote(r, rt) {
   const last = b[b.length - 1], prev = b[b.length - 2];
   if (!prev) return last;
   const ex = Math.min(rt - last.ts, 100) / Math.max(1, last.ts - prev.ts);
-  return { p: last.p.map((v, i) => v + (v - prev.p[i]) * ex), y: last.y, pi: last.pi };
+  // Only sideways and only into free space: guessing the height would push people through floors
+  const x = last.p[0] + (last.p[0] - prev.p[0]) * ex, z = last.p[2] + (last.p[2] - prev.p[2]) * ex;
+  const ok = !hitWorld(solids, x, last.p[1] + 0.02, z, r.crouch ? CROUCH.height : PLAYER.height);
+  return { p: ok ? [x, last.p[1], z] : last.p, y: last.y, pi: last.pi };
 }
 
 // ================= Effects =================
@@ -2040,7 +2043,7 @@ function frame() {
   const rt = clockOffset === null ? 0 : now - clockOffset - NET.interpMs;
   for (const r of remotes.values()) {
     if (!r.alive) {
-      // Corpse: falls over where it died, then sinks away
+      // Corpse: falls over and lies where it died until the respawn
       r.group.visible = r.deadT < 3.5 && r.buf.length > 0;
       if (r.group.visible) animateRemote(r, dt);
       continue;

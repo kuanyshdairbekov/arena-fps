@@ -152,7 +152,7 @@ export function animateDeath(r, dt) {
   const kneel = buckle * (1 - settle * 0.75);
   const hipY = 0.88 - kneel * 0.23;
   r.rig.rotation.set(F.x * down * Math.PI / 2, F.yaw * down, F.z * down * 0.5);
-  r.rig.position.y = 0.13 * down - (t > 2 ? (t - 2) * 0.5 : 0);
+  r.rig.position.y = 0.13 * down;
   r.torso.position.set(0, hipY, 0);
   r.torso.rotation.set(-F.x * 0.35 * buckle * (1 - settle), F.yaw * buckle, F.z * 0.3 * settle);
   up.set(0, 0.52, 0).applyEuler(r.torso.rotation).add(r.torso.position);

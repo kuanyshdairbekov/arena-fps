@@ -32,13 +32,13 @@ export function createViewAnim(viewmodels, poses, weapons) {
     if (S.py !== null && on) { const d = me.pos.y - S.py; if (Math.abs(d) > 0.06 && Math.abs(d) < 0.6) S.stepOff -= d; }
     S.py = me.pos.y;
     S.stepOff = clamp(S.stepOff * Math.exp(-11 * dt), -0.5, 0.5);
-    if (me.landed) { S.dipv -= Math.min(1.7, me.landed * 0.13); me.landed = 0; }
+    if (me.landed) { S.dipv -= Math.min(0.8, me.landed * 0.06); me.landed = 0; }
     S.dipv += (-S.dip * 170 - S.dipv * 19) * dt; S.dip += S.dipv * dt;
     const a = S.move * (aiming ? 0.25 : 1), ph = S.phase * Math.PI * 2;
-    S.roll += ((-right * 0.0035) * (aiming ? 0.4 : 1) - S.roll) * (1 - Math.exp(-8 * dt));
-    head.x = Math.sin(ph) * 0.014 * a;
-    head.y = Math.cos(ph * 2) * 0.02 * a + S.stepOff + S.dip + Math.sin(S.t * 1.5) * 0.002;
-    head.roll = S.roll + Math.sin(ph) * 0.0025 * a;
+    S.roll += ((-right * 0.0012) * (aiming ? 0.4 : 1) - S.roll) * (1 - Math.exp(-8 * dt));
+    head.x = Math.sin(ph) * 0.003 * a;
+    head.y = Math.cos(ph * 2) * 0.005 * a + S.stepOff + S.dip + Math.sin(S.t * 1.5) * 0.002;
+    head.roll = S.roll + Math.sin(ph) * 0.0004 * a;
     if (me.sw) head.roll += swingTwist(me.sw.kind, me.sw.t) * 0.05;
     return head;
   }
@@ -119,12 +119,12 @@ export function createViewAnim(viewmodels, poses, weapons) {
     const a = S.aim, loose = 1 - a * 0.88, ph = S.phase * Math.PI * 2, m = S.move * loose;
     let x = pose.hip[0] + (pose.ads[0] - pose.hip[0]) * a, y = pose.hip[1] + (pose.ads[1] - pose.hip[1]) * a, z = pose.hip[2] + (pose.ads[2] - pose.hip[2]) * a;
     // figure of eight in time with the feet, slow breathing at rest
-    x += Math.sin(ph) * 0.013 * m + S.sx * loose * 0.45;
-    y += -Math.abs(Math.sin(ph)) * 0.013 * m + Math.sin(S.t * 1.5) * 0.0022 * loose + S.sy * loose * 0.35 - S.dip * 0.35 + S.air * 0.012 * loose;
+    x += Math.sin(ph) * 0.007 * m + S.sx * loose * 0.45;
+    y += -Math.abs(Math.sin(ph)) * 0.007 * m + Math.sin(S.t * 1.5) * 0.0022 * loose + S.sy * loose * 0.35 - S.dip * 0.35 + S.air * 0.012 * loose;
     z += S.kz;
-    let rx = S.kr + S.sy * loose * 0.9 - S.air * 0.03 * loose + Math.sin(ph * 2) * 0.006 * m, ry = S.sx * loose * 0.9 + Math.sin(ph) * 0.008 * m, rz = S.sx * loose * 0.8 + S.roll * 1.5 * loose;
+    let rx = S.kr + S.sy * loose * 0.9 - S.air * 0.03 * loose + Math.sin(ph * 2) * 0.003 * m, ry = S.sx * loose * 0.9 + Math.sin(ph) * 0.004 * m, rz = S.sx * loose * 0.8 + S.roll * 1.5 * loose;
     const sp = S.sprint;
-    if (isGun) { x -= 0.05 * sp; y -= 0.05 * sp; z += 0.03 * sp; rx -= 0.2 * sp; ry += 0.55 * sp; rz += 0.18 * sp; x += Math.sin(ph) * 0.02 * sp; y -= Math.abs(Math.cos(ph)) * 0.016 * sp; }
+    if (isGun) { x -= 0.05 * sp; y -= 0.05 * sp; z += 0.03 * sp; rx -= 0.2 * sp; ry += 0.55 * sp; rz += 0.18 * sp; x += Math.sin(ph) * 0.009 * sp; y -= Math.abs(Math.cos(ph)) * 0.007 * sp; }
     if (now < me.switchEnd) { const d = smooth((me.switchEnd - now) / 350); y -= 0.28 * d; rx -= 0.7 * d; }
     if (isGun) {
       const t = gunParts(w, P, me, now, def);
