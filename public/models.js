@@ -659,48 +659,6 @@ export function remoteGrips(w) {
 }
 
 // ---------------- street props ----------------
-const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0e1418, roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: 1.6 });
-const paintCache = new Map();
-function paint(color) {
-  if (!paintCache.has(color)) paintCache.set(color, new THREE.MeshPhysicalMaterial({ color, roughness: 0.35, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.08 }));
-  return paintCache.get(color);
-}
-const tireMat = std({ color: 0x151515, roughness: 0.9 });
-const rimMat = std({ color: 0xb8bcc2, roughness: 0.25, metalness: 1 });
-const headMat = std({ color: 0xfff4dc, emissive: 0xfff0d0, emissiveIntensity: 0.6, roughness: 0.1 });
-const tailMat = std({ color: 0x8a0d12, emissive: 0x5a0000, emissiveIntensity: 0.6, roughness: 0.2 });
-// Side outline [x, y] extruded across the car's width (cars point along x, front at -x)
-function side(pts, width, mat, bevel = 0.04) {
-  const depth = Math.max(0.01, width - bevel * 2);
-  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))),
-    { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 4 });
-  geo.translate(0, 0, -depth / 2);
-  return mesh(geo, mat);
-}
-// A hatchback/sedan filling the collision box (length L along x, width W)
-export function carModel(L, W, color) {
-  const g = new THREE.Group();
-  const p = paint(color), h = L / 2;
-  g.add(side([[h - 0.05, 0.3], [h, 0.72], [h - 0.2, 0.96], [1.45, 1.0], [-0.92, 1.0], [-h + 0.25, 0.9], [-h, 0.68], [-h + 0.05, 0.3]], W - 0.04, p));
-  g.add(side([[1.45, 0.98], [1.2, 1.53], [-0.5, 1.53], [-0.92, 0.98]], W - 0.2, glassMat, 0.03));
-  g.add(side([[1.24, 1.5], [-0.52, 1.5], [-0.48, 1.6], [1.2, 1.6]], W - 0.16, p, 0.03));
-  g.add(box(0.08, 0.55, W - 0.12, p, 0.42, 1.25, 0));                               // B pillars
-  // bumpers, lights, mirrors, plates
-  g.add(rbox(0.16, 0.2, W - 0.02, MAT.poly, -h - 0.02, 0.38, 0, 0.05), rbox(0.16, 0.2, W - 0.02, MAT.poly, h + 0.02, 0.38, 0, 0.05));
-  for (const s of [-1, 1]) {
-    g.add(rbox(0.06, 0.1, 0.3, headMat, -h + 0.01, 0.72, s * (W / 2 - 0.28), 0.02));
-    g.add(rbox(0.06, 0.1, 0.28, tailMat, h - 0.04, 0.8, s * (W / 2 - 0.25), 0.02));
-    g.add(rbox(0.14, 0.08, 0.1, p, -0.85, 1.05, s * (W / 2 + 0.03), 0.02));
-    // wheels with rims and arches
-    for (const x of [-h + 0.8, h - 0.8]) {
-      const t = cyl(0.33, 0.33, 0.22, tireMat, x, 0.33, s * (W / 2 - 0.13), 'z', 20);
-      const r = cyl(0.2, 0.2, 0.226, rimMat, x, 0.33, s * (W / 2 - 0.13), 'z', 14);
-      g.add(t, r);
-    }
-  }
-  g.add(box(0.02, 0.11, 0.36, MAT.tan, -h - 0.11, 0.42, 0), box(0.02, 0.11, 0.36, MAT.tan, h + 0.11, 0.42, 0));
-  return g;
-}
 // Street lamp: tapered pole, arm and a lamp head lit from below
 const lampGlow = std({ color: 0xfff2d0, emissive: 0xffe2a8, emissiveIntensity: 2.2 });
 export function lampModel(height, reach) {

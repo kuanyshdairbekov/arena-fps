@@ -94,10 +94,11 @@ for (const [x0, x1, h, c] of [[-41, -27, 12.8, C.facade1], [-27, -12, 9.6, C.fac
   box(x0, x1, h, h + 0.4, 44.6, 48, C.roof);
 }
 // Parked cars along both kerbs (cover for the attackers)
-const CAR = [0x8a2a2a, 0x2a4a8a, 0xd9d4c7, 0x2f6b3a, 0x444a52];
+const CAR = [0x0d0f12, 0x6b1a1c, 0xd6d2c6, 0x1d3350, 0x3f4a38];
+// boxy off-roader: bonnet-high body with a tall cabin behind it
+function car(x, z, w, color, extra) { Object.assign(cbox(x, z, 4.4, w, 1.08, 0, color), { car: true, ...extra }); cbox(x + 0.75, z, 2.7, w - 0.2, 0.82, 1.08, color).cabin = true; }
 [[-27, 32.9], [-9, 32.9], [17, 32.9], [34, 32.9], [-32, 42.6], [-16, 42.6], [8, 42.6], [26, 42.6]].forEach(([x, z], i) => {
-  cbox(x, z, 4.2, 1.9, 1.0, 0, CAR[i % CAR.length]).car = true;
-  cbox(x + 0.3, z, 2.4, 1.7, 0.65, 1.0, CAR[i % CAR.length]).cabin = true;
+  car(x, z, 1.9, CAR[i % CAR.length], { rack: i % 3 === 1, roof: i % 5 === 3 ? 0xd6d2c6 : undefined });
 });
 // Street lamps and bins
 for (const x of [-20, 0, 20]) {
@@ -218,8 +219,7 @@ box(37.8, 38.2, 0, 4, 2.2, 15.8, C.garage);
 box(24, 38.2, 4, 4.3, 1.8, 16.2, C.roof);
 cbox(24.3, 5, 0.6, 0.6, 4, 0, C.garage);
 cbox(24.3, 13, 0.6, 0.6, 4, 0, C.garage);
-cbox(31, 8, 4.6, 2, 1, 0, 0x24324a).car = true;
-cbox(31.3, 8, 2.4, 1.8, 0.65, 1, 0x24324a).cabin = true;
+car(31, 8, 1.9, 0x0d0f12);
 cbox(36, 14, 1.4, 1.4, 1.4, 0, C.crate);
 
 // ---------- Sides and back yard ----------
@@ -267,10 +267,12 @@ cbox(0, -45, 5, 1.2, 1.1, 0, C.low);
 
 // Trees: trunk + canopy
 // (drawn as rounded trees with apples by the client; these boxes are the collision)
-for (const [x, z] of [[20, -15], [30, -22], [-30, -21], [32, 23], [-34, 24], [-22, 18], [-26, -36], [36, -32], [-6, -46]]) {
+for (const [x, z] of [[20, -15], [30, -22], [-30, -21], [-26, -36], [36, -32]]) {
   cbox(x, z, 0.5, 0.5, 3.2, 0, C.trunk).tree = 'trunk';
   cbox(x, z, 3.2, 3.2, 2.2, 3.2, C.leaf).tree = 'apple';
 }
+// Palms in the front garden and by the pool (only the trunk stops you)
+for (const [x, z, h] of [[32, 23, 6.8], [-34, 24, 7.2], [-22, 18, 6.2], [-6, -46, 7]]) cbox(x, z, 0.42, 0.42, h, 0, C.trunk).tree = 'palm';
 // One cherry blossom tree in the courtyard
 cbox(19, 10, 0.45, 0.45, 3, 0, C.trunk).tree = 'trunk';
 cbox(19, 10, 3.4, 3.4, 2, 3, C.sakura).tree = 'sakura';

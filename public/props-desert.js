@@ -2,39 +2,18 @@
 // Everything here is only drawn; what you can bump into is in map-desert.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { palmTree } from './nature.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-// One palm leaf: a drooping folded strip with a toothed outline
-function frond(len, lift, droop) {
-  const pos = [], uv = [], idx = [], N = 9;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N, x = len * t * (1 - 0.18 * t), y = lift * t - droop * t * t;
-    const w = 0.4 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.9)) * (i % 2 ? 1 : 0.6) + 0.015;
-    pos.push(x, y - w * 0.45, -w, x, y, 0, x, y - w * 0.45, w);
-    uv.push(0, t, 0.5, t, 1, t);
-    if (i) { const a = (i - 1) * 3, b = i * 3; idx.push(a, a + 1, b, b, a + 1, b + 1, a + 1, a + 2, b + 1, b + 1, a + 2, b + 2); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  // bend the normals upward so a crown reads as one soft volume
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) { const v = V(n.getX(i), Math.abs(n.getY(i)) + 0.8, n.getZ(i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-  return g;
-}
-
 export function buildDesertProps(scene, props, { surfaceMat, rnd, shots, low }) {
   const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
-  const bark = surfaceMat('sandstone', 0x94755a), plaster = surfaceMat('sandstone', 0xe9dcc6);
+  const plaster = surfaceMat('sandstone', 0xe9dcc6);
   const tiles = surfaceMat('tiles', 0x2f8f8c), wood = surfaceMat('planks', 0x6b4a2e);
-  const leaf = [0x5c7a34, 0x4c6b2c].map((c) => std(c, { side: THREE.DoubleSide }));
   const brass = std(0xc9a040, { metalness: 0.8, roughness: 0.35 });
   const glow = std(0xffc870, { emissive: 0xffa838, emissiveIntensity: 1.6 });
   const clay = [0xb5623a, 0x9c5230, 0xc98a5a].map((c) => std(c));
-  const dark = std(0x2b2622), date = std(0x8a4a1c), rope = std(0x3a2d20);
+  const dark = std(0x2b2622), rope = std(0x3a2d20);
   const cloths = [0xe8e0d0, 0xa8322c, 0x2f5f8a, 0xc99a2e, 0xe8e0d0].map((c) => std(c, { side: THREE.DoubleSide }));
   const at = (geo, mat, x, y, z, parent = scene, shadow = true) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
@@ -79,27 +58,8 @@ export function buildDesertProps(scene, props, { surfaceMat, rnd, shots, low }) 
 
   const make = {
     palm(p) {
-      const g = group(p), lean = rnd() * Math.PI * 2, H = p.h;
-      g.rotation.y = 0;
-      const bend = (t) => V(Math.cos(lean) * 0.35 * t * t, H * t, Math.sin(lean) * 0.35 * t * t);
-      // ringed trunk: short flared segments
-      const segs = [];
-      const n = Math.round(H * 4);
-      for (let i = 0; i < n; i++) {
-        const c = bend((i + 0.5) / n), r = 0.23 - 0.09 * (i / n), s = cyl(r * 1.05, r * 0.95, H / n + 0.02, 10);
-        s.rotateY(i); s.translate(c.x, c.y, c.z); segs.push(s);
-      }
-      shots.push(at(mergeGeometries(segs), bark, 0, 0, 0, g));
-      const top = bend(1);
-      for (const [k, count, lift, droop] of [[0, 11, 1.7, 2.4], [1, 12, 0.7, 2.9]]) {
-        const fr = [];
-        for (let i = 0; i < count; i++) {
-          const f = frond(2.5 + rnd() * 0.5, lift + rnd() * 0.4, droop + rnd() * 0.5);
-          f.rotateY((i + k * 0.5 + rnd() * 0.3) / count * Math.PI * 2); fr.push(f);
-        }
-        at(mergeGeometries(fr), leaf[k], top.x, top.y, top.z, g);
-      }
-      for (let i = 0; i < 3; i++) { const a = i * 2.1 + lean; at(new THREE.SphereGeometry(0.16, 7, 6), date, top.x + Math.cos(a) * 0.26, top.y - 0.25, top.z + Math.sin(a) * 0.26, g).scale.y = 1.5; }
+      const t = palmTree(p.h, rnd, low);
+      t.group.position.set(p.x, p.y, p.z); scene.add(t.group); shots.push(t.trunk);
     },
     dome(p) {
       const g = group(p);

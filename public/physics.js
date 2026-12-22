@@ -52,10 +52,11 @@ export function stepPlayer(s, inp, dt, solids) {
 
   // a person needs a couple of steps to get up to speed and stops a little quicker
   const faster = Math.hypot(inp.wx, inp.wz) * inp.speed > Math.hypot(v.x, v.z) + 0.1;
-  const accel = s.onGround ? (faster ? 9 : 12) : 3;
-  v.x += (inp.wx * inp.speed - v.x) * Math.min(1, accel * dt);
-  v.z += (inp.wz * inp.speed - v.z) * Math.min(1, accel * dt);
+  const accel = s.onGround ? (faster ? 7.5 : 10) : 3;
+  v.x += (inp.wx * inp.speed - v.x) * (1 - Math.exp(-accel * dt));
+  v.z += (inp.wz * inp.speed - v.z) * (1 - Math.exp(-accel * dt));
   if (s.onGround && inp.jump && !s.crouch) { v.y = 8; s.onGround = false; }
+  const walked = s.onGround;
   v.y = Math.max(v.y - 24 * dt, -40);
 
   const moveH = (axis, amount) => {
@@ -94,6 +95,12 @@ export function stepPlayer(s, inp, dt, solids) {
     moveH('z', dz / steps);
   }
   if (s.onGround && !hitWorld(solids, p.x, p.y - 0.05, p.z, h)) s.onGround = false;
+  // walking down stairs or off a kerb: the foot reaches for the next step instead of a tiny fall
+  if (walked && !s.onGround && v.y <= 0) {
+    let top = -Infinity;
+    for (const b of solids) if (p.x + R > b.minX && p.x - R < b.maxX && p.z + R > b.minZ && p.z - R < b.maxZ && b.maxY <= p.y + 0.001 && b.maxY > top) top = b.maxY;
+    if (p.y - top <= STEP) { p.y = top; v.y = 0; s.onGround = true; }
+  }
 }
 
 function nadeCollides(solids, x, y, z) {

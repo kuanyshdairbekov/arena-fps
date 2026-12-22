@@ -14,7 +14,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDesertProps } from './props-desert.js';
 import { buildVillaProps } from './props-villa.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
+import { carModel } from './car.js';
+import { buildTrees } from './nature.js';
+import { bakeNode, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
@@ -516,8 +518,10 @@ const waterMeshes = [];
       worldUV(geo, w, h, d, TEX_SCALE[MAP.groundKind]);
       mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? (PHOTO ? 0x86a05a : 0x5d7440) : b.color, { roughness: 1 });
     } else if (b.car) {
-      const car = carModel(w, d, b.color);
+      const car = carModel(w, d, b.color, { rack: !!b.rack, roof: b.roof });
       car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
+      const cab = MAP.boxes.find((q) => q.cabin && q.minX > b.minX - 1 && q.maxX < b.maxX + 1 && q.minZ > b.minZ - 1 && q.maxZ < b.maxZ + 1);
+      if (cab && cab.minX + cab.maxX < b.minX + b.maxX) car.rotation.y = Math.PI; // parked facing the other way
       scene.add(car);
       mat = hidden;
     } else if (b.cabin || b.lamp || b.hidden || (b.look && b.look !== 'shelf')) {
@@ -542,137 +546,8 @@ const waterMeshes = [];
   }
 }
 
-// ---- Trees: rounded canopies (apple trees carry red apples; one pink sakura) ----
-const petals = [];
-{
-  const bark = surfaceMat('planks', 0x6a4a30);
-  // inner canopy volume (dark) + many leaf cards around it for a natural silhouette
-  const leafMats = [0x2a4f22, 0x315a27, 0x26461f].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));
-  const pinkMats = [0xd98aa8, 0xe29ab5, 0xcf7f9e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
-  const cardTex = (pink) => canvasTex(256, (g, s) => {
-    for (let i = 0; i < 520; i++) {
-      const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * s * 0.44;
-      const x = s / 2 + Math.cos(a) * d, y = s / 2 + Math.sin(a) * d, r = 4 + rnd() * 6;
-      g.fillStyle = pink ? `hsl(${330 + rnd() * 25},${55 + rnd() * 30}%,${72 + rnd() * 18}%)` : `hsl(${80 + rnd() * 45},${35 + rnd() * 35}%,${16 + rnd() * 24}%)`;
-      g.beginPath(); g.ellipse(x, y, r, r * 0.48, rnd() * Math.PI, 0, Math.PI * 2); g.fill();
-      if (!pink && rnd() < 0.3) { g.strokeStyle = 'rgba(20,35,10,0.6)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.stroke(); }
-    }
-  }, false);
-  const cards = { leaf: { pos: [], nrm: [], uv: [], idx: [] }, pink: { pos: [], nrm: [], uv: [], idx: [] } };
-  const tU = new THREE.Vector3(), tV = new THREE.Vector3(), tN = new THREE.Vector3(), tC = new THREE.Vector3();
-  function addCard(c, center, size, into) {
-    tN.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
-    tU.set(0, 1, 0).cross(tN); if (tU.lengthSq() < 0.01) tU.set(1, 0, 0); tU.normalize().multiplyScalar(size / 2);
-    tV.copy(tN).cross(tU).normalize().multiplyScalar(size / 2);
-    const base = into.pos.length / 3;
-    for (const [a, b, u, v] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
-      tC.copy(c).addScaledVector(tU, a).addScaledVector(tV, b);
-      into.pos.push(tC.x, tC.y, tC.z);
-      const n = tC.clone().sub(center); n.y += 0.4; n.normalize(); // outward normals: soft, rounded shading
-      into.nrm.push(n.x, n.y, n.z);
-      into.uv.push(u, v);
-    }
-    into.idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2);
-  }
-  const appleMat = new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.35, metalness: 0.05 });
-  const appleGeo = new THREE.SphereGeometry(0.11, 10, 8);
-  const apples = []; // positions, drawn as one instanced mesh
-  const blobGeo = new THREE.IcosahedronGeometry(1, 1);
-  for (const b of MAP.boxes) {
-    if (!b.tree) continue;
-    const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-    if (b.tree === 'trunk') {
-      const h = b.maxY - b.minY;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.27, h + 0.6, 9), bark);
-      m.position.set(cx, b.minY + (h + 0.6) / 2, cz);
-      m.castShadow = m.receiveShadow = true;
-      scene.add(m); worldMeshes.push(m);
-      continue;
-    }
-    const sakura = b.tree === 'sakura';
-    const mats = sakura ? pinkMats : leafMats;
-    const g = new THREE.Group();
-    const cy = (b.minY + b.maxY) / 2, sx = (b.maxX - b.minX) / 2, sy = (b.maxY - b.minY) / 2;
-    const blobs = [];
-    const n = sakura ? 9 : 7;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + rnd();
-      const r = i === 0 ? 0 : sx * 0.55;
-      const p = new THREE.Vector3(cx + Math.cos(a) * r, cy + (i === 0 ? sy * 0.35 : (rnd() - 0.4) * sy), cz + Math.sin(a) * r);
-      const s = (i === 0 ? 1.3 : 0.95 + rnd() * 0.35) * (sakura ? 1.05 : 1);
-      const m = new THREE.Mesh(blobGeo, mats[i % mats.length]);
-      m.position.copy(p); m.scale.set(s * 0.62, s * 0.55, s * 0.62); m.rotation.set(rnd() * 3, rnd() * 3, 0);
-      m.castShadow = m.receiveShadow = true;
-      g.add(m); worldMeshes.push(m);
-      blobs.push({ p, s });
-      const center = new THREE.Vector3(cx, cy - sy * 0.3, cz);
-      for (let j = 0; j < 26; j++) {
-        const c = p.clone().add(new THREE.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.85, rnd() - 0.5).multiplyScalar(s * 1.6));
-        addCard(c, center, s * (0.9 + rnd() * 0.5), sakura ? cards.pink : cards.leaf);
-      }
-    }
-    if (!sakura) {
-      for (let i = 0; i < 14; i++) {
-        const bl = blobs[1 + (i % (blobs.length - 1))];
-        const dir = new THREE.Vector3(rnd() - 0.5, rnd() - 0.65, rnd() - 0.5).normalize();
-        apples.push(bl.p.clone().addScaledVector(dir, bl.s * 0.86));
-      }
-      // a couple of fallen apples
-      for (let i = 0; i < 3; i++) {
-        const ang = rnd() * Math.PI * 2, r = 0.8 + rnd() * 1.4;
-        apples.push(new THREE.Vector3(cx + Math.cos(ang) * r, 0.1, cz + Math.sin(ang) * r));
-      }
-    } else {
-      // falling petals around the cherry tree
-      const count = 160;
-      const geo = new THREE.BufferGeometry();
-      const pos = new Float32Array(count * 3);
-      for (let i = 0; i < count; i++) {
-        pos[i * 3] = cx + (rnd() - 0.5) * 7; pos[i * 3 + 1] = rnd() * 5; pos[i * 3 + 2] = cz + (rnd() - 0.5) * 7;
-      }
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffc4da, size: 0.09, transparent: true, opacity: 0.95 }));
-      pts.frustumCulled = false;
-      g.add(pts);
-      petals.push({ pts, cx, cz, top: b.minY + 1.5 });
-      // pink carpet under the tree
-      const carpet = new THREE.Mesh(new THREE.CircleGeometry(3, 24), new THREE.MeshStandardMaterial({ color: 0xf4bfd3, roughness: 1, transparent: true, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -3 }));
-      carpet.rotation.x = -Math.PI / 2; carpet.position.set(cx, 0.012, cz); carpet.receiveShadow = true;
-      g.add(carpet);
-    }
-    scene.add(g);
-  }
-  for (const [k, d] of Object.entries(cards)) {
-    if (!d.pos.length) continue;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(d.nrm, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uv, 2));
-    geo.setIndex(d.idx);
-    const mat = new THREE.MeshStandardMaterial({ map: cardTex(k === 'pink'), alphaTest: 0.45, roughness: 0.85 });
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = m.receiveShadow = true;
-    scene.add(m);
-  }
-  const am = new THREE.InstancedMesh(appleGeo, appleMat, apples.length);
-  const m4 = new THREE.Matrix4();
-  apples.forEach((p, i) => am.setMatrixAt(i, m4.makeTranslation(p.x, p.y, p.z)));
-  am.castShadow = true;
-  scene.add(am);
-}
-function animatePetals(dt, now) {
-  for (const pe of petals) {
-    const a = pe.pts.geometry.attributes.position;
-    for (let i = 0; i < a.count; i++) {
-      let y = a.getY(i) - dt * (0.35 + (i % 5) * 0.06);
-      let x = a.getX(i) + Math.sin(now / 700 + i) * dt * 0.5;
-      let z = a.getZ(i) + Math.cos(now / 900 + i * 1.7) * dt * 0.4 + dt * 0.15;
-      if (y < 0.02) { y = pe.top + Math.random() * 2; x = pe.cx + (Math.random() - 0.5) * 6; z = pe.cz + (Math.random() - 0.5) * 6; }
-      a.setXYZ(i, x, y, z);
-    }
-    a.needsUpdate = true;
-  }
-}
+// ---- Trees (nature.js) ----
+const trees = buildTrees(scene, MAP.boxes, { rnd, shots: worldMeshes, low: IS_TOUCH || LOW });
 
 // ---- Desert scenery: palms, domes, market goods, lanterns, drifting dust ----
 if (PHOTO) PHOTO.mod.contactShadows(scene, MAP.boxes);
@@ -785,7 +660,7 @@ function nearDoor() {
 // ---- Merge the static world into one mesh per material ----
 // Thousands of separate boxes, car parts and leaves were thousands of draw calls per pass
 // (main, shadow and AO). The originals stay in worldMeshes for shot raycasts.
-bakeNode(scene, [scene.userData.sky, camera, ...waterMeshes, ...doorPivots.flat()], { skipTransparent: true });
+bakeNode(scene, [scene.userData.sky, camera, ...waterMeshes, ...trees.keep, ...doorPivots.flat()], { skipTransparent: true });
 
 // Point lights are pooled: adding or removing a light recompiles every shader (a freeze)
 const lightPool = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa040, 0, 28); scene.add(l); return l; });
@@ -826,7 +701,7 @@ const me = {
   reloading: false, reloadEnd: 0, switchEnd: 0,
   lastFire: 0, recoil: 0, sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
   jumpQueued: false,
-  crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
+  pace: 1, crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
   nadeAiming: false, quickFrom: null,
 };
 function refillAmmo() {
@@ -859,8 +734,10 @@ function physics(dt, controls) {
   me.jumpQueued = false;
   if (jump && me.crouchToggle) me.crouchToggle = false; // jumping stands up
   const mag = Math.min(1, Math.hypot(fwd, side));
-  const speed = PLAYER.speed * def.speedMul * (sprint ? 1.45 : 1) * (aiming ? 0.55 : 1)
-    * (me.crouch ? CROUCH.speedMul : 1) * mag * gait;
+  // sprinting, aiming and crouching blend into the pace instead of switching it
+  const pace = def.speedMul * (sprint ? 1.45 : 1) * (aiming ? 0.55 : 1) * (me.crouch ? CROUCH.speedMul : 1) * gait;
+  me.pace += (pace - me.pace) * (1 - Math.exp(-9 * dt));
+  const speed = PLAYER.speed * me.pace * mag;
   me.sprinting = sprint;
   const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
   let wx = -sin * fwd + cos * side, wz = -cos * fwd - sin * side;
@@ -874,6 +751,7 @@ function physics(dt, controls) {
 
 // ================= Remote players =================
 const remotes = new Map();
+let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
 // Team 0 is the gang (red), team 1 the police (blue). Without teams both looks are mixed.
@@ -958,6 +836,15 @@ let timeLeft = null;         // seconds left in the round; negative during the r
 let endShown = false;
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+// Position on a smooth curve through the snapshots (straight segments turn with a visible kink)
+function curve(b, i, ax, k) {
+  const a = b[i - 1], c = b[i], p = b[i - 2] || a, n = b[i + 1] || c, h = Math.max(1, c.ts - a.ts);
+  const pa = a.p[ax], pc = c.p[ax], line = pa + (pc - pa) * k;
+  if (Math.abs(pc - pa) > 1 || Math.abs(pa - p.p[ax]) > 1 || Math.abs(n.p[ax] - pc) > 1) return line;
+  const ma = (pc - p.p[ax]) / Math.max(1, c.ts - p.ts) * h, mc = (n.p[ax] - pa) / Math.max(1, n.ts - a.ts) * h, k2 = k * k, k3 = k2 * k;
+  const v = (2 * k3 - 3 * k2 + 1) * pa + (k3 - 2 * k2 + k) * ma + (3 * k2 - 2 * k3) * pc + (k3 - k2) * mc;
+  return Math.min(line + 0.06, Math.max(line - 0.06, v)); // never far enough off the path to enter a wall
+}
 // Interpolate the remote's buffered snapshots at render time rt
 function sampleRemote(r, rt) {
   const b = r.buf;
@@ -968,7 +855,7 @@ function sampleRemote(r, rt) {
     if (a.ts <= rt && rt <= c.ts) {
       const k = (rt - a.ts) / Math.max(1, c.ts - a.ts);
       return {
-        p: [a.p[0] + (c.p[0] - a.p[0]) * k, a.p[1] + (c.p[1] - a.p[1]) * k, a.p[2] + (c.p[2] - a.p[2]) * k],
+        p: [curve(b, i, 0, k), a.p[1] + (c.p[1] - a.p[1]) * k, curve(b, i, 2, k)],
         y: lerpAngle(a.y, c.y, k), pi: a.pi + (c.pi - a.pi) * k,
       };
     }
@@ -1990,11 +1877,12 @@ let lastFrame = performance.now();
 let headRoll = 0;
 const view = createViewAnim(viewmodels, VM_POSE, WEAPONS);
 
-function frame() {
+function frame(tick) {
   requestAnimationFrame(frame);
   const now = performance.now();
-  const dt = Math.min((now - lastFrame) / 1000, 0.05);
-  lastFrame = now;
+  // step by the display's own clock: the moment this callback happens to run jitters by milliseconds
+  const at = tick ?? now, dt = Math.min(Math.max(0, at - lastFrame) / 1000, 0.05);
+  lastFrame = at;
 
   // Touch look
   if (touch.lookDX || touch.lookDY) {
@@ -2012,7 +1900,7 @@ function frame() {
     camera.position.set(Math.sin(a) * 45, 22, Math.cos(a) * 40);
     me.yaw = a; me.pitch = -0.42;
   } else if (me.alive) {
-    me.eyeH += ((me.crouch ? CROUCH.eye : PLAYER.eye) - me.eyeH) * Math.min(1, dt * 14);
+    me.eyeH += ((me.crouch ? CROUCH.eye : PLAYER.eye) - me.eyeH) * (1 - Math.exp(-10 * dt));
     const h = view.headBob(dt, me, aiming);
     camera.position.set(me.pos.x + Math.cos(me.yaw) * h.x, me.pos.y + me.eyeH + h.y, me.pos.z - Math.sin(me.yaw) * h.x);
     headRoll = h.roll;
@@ -2041,7 +1929,8 @@ function frame() {
   if (me.alive) view.gun(dt, now, me, aiming, me.sprinting && me.onGround);
 
   // Remote players: rendered NET.interpMs in the past between two real snapshots
-  const rt = clockOffset === null ? 0 : now - clockOffset - NET.interpMs;
+  if (clockOffset !== null) drawOffset = drawOffset === null || Math.abs(clockOffset - drawOffset) > 250 ? clockOffset : drawOffset + (clockOffset - drawOffset) * (1 - Math.exp(-3 * dt));
+  const rt = drawOffset === null ? 0 : now - drawOffset - NET.interpMs;
   for (const r of remotes.values()) {
     if (!r.alive) {
       // Corpse: falls over and lies where it died until the respawn
@@ -2052,7 +1941,10 @@ function frame() {
     const s = sampleRemote(r, rt);
     r.group.visible = !!s;
     if (!s) continue;
-    r.group.position.fromArray(s.p);
+    // stairs: the body rises evenly instead of hopping from step to step
+    const lift = s.p[1] - (r.drawY ?? s.p[1]);
+    r.drawY = Math.abs(lift) > 0.6 ? s.p[1] : r.drawY === undefined ? s.p[1] : r.drawY + lift * (1 - Math.exp(-(r.inAir ? 45 : 16) * dt));
+    r.group.position.set(s.p[0], r.drawY, s.p[2]);
     r.group.rotation.y = s.y;
     r.aim.rotation.x = s.pi;
     if (r.shownW !== r.w) {
@@ -2063,6 +1955,7 @@ function frame() {
     const mx = s.p[0] - r.last.x, mz = s.p[2] - r.last.z, near = Math.hypot(mx, mz) < 1 && dt > 0;
     r.last.set(s.p[0], s.p[1], s.p[2]);
     const air = !hitWorld(solids, s.p[0], s.p[1] - 0.25, s.p[2], 0.3);
+    r.inAir = air;
     const strike = animateRemote(r, dt, near ? mx / dt : 0, near ? mz / dt : 0, air);
     // Footsteps of other players give positional cues (crouching is silent)
     if (strike && near && !r.crouch) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
@@ -2070,7 +1963,7 @@ function frame() {
   stepNades(dt);
   stepRockets(dt);
   animateDoors(dt);
-  animatePetals(dt, now);
+  trees.animate(dt, now);
   updateArc(me.nadeAiming && me.alive && playing);
   animatePickups(now);
   for (const w of waterMeshes) w.position.y = (MAP.id === 'villa' ? -0.45 : w.userData.y) + Math.sin(now / 900) * 0.012;

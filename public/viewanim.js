@@ -31,7 +31,7 @@ export function createViewAnim(viewmodels, poses, weapons) {
     // stairs: the eyes glide up instead of jumping from step to step
     if (S.py !== null && on) { const d = me.pos.y - S.py; if (Math.abs(d) > 0.06 && Math.abs(d) < 0.6) S.stepOff -= d; }
     S.py = me.pos.y;
-    S.stepOff = clamp(S.stepOff * Math.exp(-11 * dt), -0.5, 0.5);
+    S.stepOff = clamp(S.stepOff * Math.exp(-9 * dt), -0.5, 0.5);
     if (me.landed) { S.dipv -= Math.min(0.8, me.landed * 0.06); me.landed = 0; }
     S.dipv += (-S.dip * 170 - S.dipv * 19) * dt; S.dip += S.dipv * dt;
     const a = S.move * (aiming ? 0.25 : 1), ph = S.phase * Math.PI * 2;

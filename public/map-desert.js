@@ -205,9 +205,9 @@ palm(-20, -6, 6.4); palm(34.6, -5.6, 6);
 crate(40, -8, 1.4);
 
 // ---------- Spawn yards ----------
-for (const [x, z, c] of [[-24, -47, [0x6f7a5a, 0x7a3a2a]], [30, -46.5, [0x8a6a3a, 0x5a6a7a]]]) {
-  cpair(x, z, 4.2, 1.9, 1.0, 0, c, { car: true });
-  cpair(x + 0.3, z, 2.4, 1.7, 0.65, 1.0, c, { cabin: true });
+for (const [x, z, c] of [[-24, -47, [0x0d0f12, 0xb9a37c]], [30, -46.5, [0xb9a37c, 0x3f4a38]]]) {
+  cpair(x, z, 4.4, 1.9, 1.08, 0, c, { car: true, rack: true });
+  cpair(x + 0.75, z, 2.7, 1.7, 0.82, 1.08, c, { cabin: true });
 }
 cpair(1, -48, 2.6, 2.6, 0.9, 0, C.well, { kind: 'stone' });
 for (const x of [-0.1, 2.1]) cpair(x, -48, 0.2, 0.2, 1.9, 0.9, C.beam, WOOD);
