@@ -12,8 +12,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDesertProps } from './props-desert.js';
+import { buildVillaProps } from './props-villa.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { bakeNode, carModel, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
+import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
+import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
+import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
 
 // ================= DOM =================
@@ -104,7 +108,7 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 // in the desert, warm light bounces up from the sand
-scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xffe9d0, 0xa87c4c, 0.95) : new THREE.HemisphereLight(0xdfeaff, 0x5a4a36, 0.55));
+scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xffe9d0, 0xa87c4c, 0.95) : new THREE.HemisphereLight(0xe6eeff, 0xa89a84, 1.0));
 const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffd9a0 : 0xffe6c4, DESERT_LOOK ? 3.4 : 3.0);
 if (DESERT_LOOK) sun.position.set(50, 42, 24); // late afternoon: lower sun, longer shadows
 else sun.position.set(34, 52, 18);
@@ -121,7 +125,7 @@ scene.add(sun, sun.target);
 {
   const sunDir = sun.position.clone().sub(sun.target.position).normalize();
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(260, 32, 16),
+    new THREE.SphereGeometry(260, 64, 40),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
@@ -130,7 +134,7 @@ scene.add(sun, sun.target);
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunDir; uniform float time; varying vec3 vDir;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
@@ -140,7 +144,7 @@ scene.add(sun, sun.target);
           float s = max(0.0, dot(vDir, sunDir));
           // drifting cumulus clouds, lit from the sun side
           if (h > 0.0) {
-            vec2 uv = vDir.xz / (h + 0.15) * 1.4 + vec2(time * 0.004, time * 0.001);
+            vec2 uv = vec2(40.0) + normalize(vDir).xz / (h + 0.15) * 1.4 + vec2(time * 0.004, time * 0.001);
             float d = fbm(uv);
             float cl = smoothstep(0.52, 0.78, d) * smoothstep(0.0, 0.22, h);
             vec3 cc = mix(vec3(0.72, 0.75, 0.8), vec3(1.0, 0.98, 0.95), smoothstep(0.5, 0.9, fbm(uv * 1.7 + 3.0)) * 0.6 + s * 0.4);
@@ -168,11 +172,11 @@ scene.add(sun, sun.target);
   scene.environmentIntensity = DESERT_LOOK ? 0.6 : 0.75;
   pmrem.dispose();
 }
-// The desert uses photo-scanned materials and a real sky panorama for light and reflections
+// Both maps use photo-scanned materials and a real sky panorama for light and reflections
 // (loaded on its own: if anything here fails, the map falls back to the drawn textures instead of the game not starting)
-const PHOTO = DESERT_LOOK ? await import('./photo.js')
-  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW })), mod }))
-  .catch((e) => { console.warn('photo materials', e); return null; }) : null;
+const PHOTO = await import('./photo.js')
+  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK })), mod }))
+  .catch((e) => { console.warn('photo materials', e); return null; });
 if (PHOTO) {
   scene.environment = PHOTO.env;
   scene.environmentIntensity = 0.9;
@@ -435,17 +439,18 @@ const TEX = {
     g.fillStyle = '#f7f3ea'; g.fillRect(s * 0.25, s * 0.76, s * 0.5, s * 0.05);
   },
 };
+TEX.parquet = TEX.planks;
 const texCache = {};
 const texOf = (kind) => (texCache[kind] ||= canvasTex(256, TEX[kind]));
 const KIND = new Map([
   [C.house, 'plaster'], [C.inner, 'plaster'], [C.column, 'plaster'], [C.balcony, 'plaster'], [C.gazebo, 'plaster'],
-  [C.wood, 'planks'], [C.step, 'planks'], [C.shelf, 'planks'], [C.door, 'planks'], [C.crate, 'crate'],
+  [C.wood, 'parquet'], [C.step, 'parquet'], [C.shelf, 'parquet'], [C.door, 'parquet'], [C.crate, 'crate'],
   [C.roof, 'rooftile'], [C.perim, 'brick'], [C.fence, 'brick'],
   [C.stone, 'stone'], [C.low, 'stone'], [C.pillar, 'stone'],
-  [C.hedge, 'leaf'], [C.tile, 'tiles'], [C.garage, 'metal'], [C.counter, 'metal'],
+  [C.hedge, 'leaf'], [C.tile, 'tiles'], [C.garage, 'metal'], [C.counter, 'parquet'],
 ]);
 // metres covered by one texture repeat
-const TEX_SCALE_BASE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
+const TEX_SCALE_BASE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, parquet: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
 const TEX_SCALE = PHOTO ? { ...TEX_SCALE_BASE, ...PHOTO.mod.PHOTO_SCALE } : TEX_SCALE_BASE;
 const BUMP = { sand: 1.4, sandstone: 2, sandbag: 2.5, cloth: 0.4, facadeDesert: 0.8, brick: 2, stone: 2, rooftile: 2.5, planks: 1, crate: 1, tiles: 1, leaf: 1.5, plaster: 0.6, facade: 0.6, grass: 1, asphalt: 0.8, paving: 1.5, metal: 0.3 };
 const matCache = new Map();
@@ -487,7 +492,7 @@ const waterMeshes = [];
       if (kind) {
         const uv = geo.attributes.uv, s = TEX_SCALE[kind];
         for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / s, (uv.getY(i) * h) / s);
-        mat = surfaceMat(kind, kind === 'grass' ? 0x587a3a : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+        mat = surfaceMat(kind, kind === 'grass' ? (PHOTO ? 0x6fa04a : 0x587a3a) : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
       } else {
         mat = new THREE.MeshStandardMaterial({ color: d.color, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
       }
@@ -509,13 +514,13 @@ const waterMeshes = [];
     let mat;
     if (b.ground) {
       worldUV(geo, w, h, d, TEX_SCALE[MAP.groundKind]);
-      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? 0x5d7440 : b.color, { roughness: 1 });
+      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? (PHOTO ? 0x86a05a : 0x5d7440) : b.color, { roughness: 1 });
     } else if (b.car) {
       const car = carModel(w, d, b.color);
       car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
       scene.add(car);
       mat = hidden;
-    } else if (b.cabin || b.lamp || b.hidden) {
+    } else if (b.cabin || b.lamp || b.hidden || (b.look && b.look !== 'shelf')) {
       mat = hidden;
     } else if (b.color === C.lamp && w < 0.3) {
       const lamp = lampModel(h, 0.5);
@@ -525,6 +530,7 @@ const waterMeshes = [];
     } else {
       const kind = b.facade ? (DESERT_LOOK ? 'facadeDesert' : 'facade') : b.kind || KIND.get(b.color) || 'plaster';
       worldUV(geo, w, h, d, TEX_SCALE[kind]);
+      if (kind === 'facade') { const uv = geo.attributes.uv, k = Math.round(w / 3.2) / (w / 3.2); for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * k); } // whole windows only
       mat = surfaceMat(kind, b.color);
     }
     const mesh = new THREE.Mesh(geo, mat);
@@ -595,12 +601,12 @@ const petals = [];
       const p = new THREE.Vector3(cx + Math.cos(a) * r, cy + (i === 0 ? sy * 0.35 : (rnd() - 0.4) * sy), cz + Math.sin(a) * r);
       const s = (i === 0 ? 1.3 : 0.95 + rnd() * 0.35) * (sakura ? 1.05 : 1);
       const m = new THREE.Mesh(blobGeo, mats[i % mats.length]);
-      m.position.copy(p); m.scale.set(s * 0.8, s * 0.7, s * 0.8); m.rotation.set(rnd() * 3, rnd() * 3, 0);
+      m.position.copy(p); m.scale.set(s * 0.62, s * 0.55, s * 0.62); m.rotation.set(rnd() * 3, rnd() * 3, 0);
       m.castShadow = m.receiveShadow = true;
       g.add(m); worldMeshes.push(m);
       blobs.push({ p, s });
       const center = new THREE.Vector3(cx, cy - sy * 0.3, cz);
-      for (let j = 0; j < 16; j++) {
+      for (let j = 0; j < 26; j++) {
         const c = p.clone().add(new THREE.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.85, rnd() - 0.5).multiplyScalar(s * 1.6));
         addCard(c, center, s * (0.9 + rnd() * 0.5), sakura ? cards.pink : cards.leaf);
       }
@@ -670,7 +676,9 @@ function animatePetals(dt, now) {
 
 // ---- Desert scenery: palms, domes, market goods, lanterns, drifting dust ----
 if (PHOTO) PHOTO.mod.contactShadows(scene, MAP.boxes);
-const animateDust = MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
+const villa = DESERT_LOOK ? null : buildVillaProps(scene, MAP, { surfaceMat, scaleOf: (k) => TEX_SCALE[k], rnd, shots: worldMeshes, low: IS_TOUCH || LOW });
+if (villa) for (const w of waterMeshes) { const uv = w.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 2); w.material = villa.waterMat(0x2f93ad, 0.62); }
+const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {
@@ -679,9 +687,11 @@ const animateDust = MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat,
   const count = !lawns.length ? 0 : IS_TOUCH ? 3000 : HIGH ? 12000 : LOW ? 5000 : 8000; // no lawns in the desert
   // a small tuft of three crossed blades; normals point up so they shade like the lawn
   const blade = (rot) => { const g = new THREE.PlaneGeometry(0.035, 0.22, 1, 2); g.translate(0, 0.11, 0); g.rotateY(rot); return g; };
-  const geo = mergeGeometries([blade(0), blade(1.05), blade(2.1)]);
+  const front = [blade(0), blade(1.05), blade(2.1)];
+  const back = front.map((g) => { const b = g.clone(); b.index.array.reverse(); return b; }); // the far side is lit like the near one
+  const geo = mergeGeometries([...front, ...back]);
   { const p = geo.attributes.position, n = geo.attributes.normal; for (let i = 0; i < p.count; i++) { if (p.getY(i) > 0.2) p.setX(i, p.getX(i) * 0.15), p.setZ(i, p.getZ(i) * 0.15); n.setXYZ(i, 0, 1, 0); } }
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const inst = new THREE.InstancedMesh(geo, mat, count);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
   let n = 0;
@@ -695,7 +705,7 @@ const animateDust = MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat,
     const s = 0.6 + rnd() * 0.7;
     m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
     inst.setMatrixAt(n, m4);
-    inst.setColorAt(n, col.setHSL(0.2 + rnd() * 0.07, 0.35 + rnd() * 0.15, 0.2 + rnd() * 0.12));
+    inst.setColorAt(n, col.setHSL(0.2 + rnd() * 0.06, 0.38 + rnd() * 0.15, 0.34 + rnd() * 0.16));
     n++;
   }
   inst.count = n;
@@ -814,8 +824,8 @@ const me = {
   w: 'rifle', prevW: 'pistol',
   ammo: {}, reserve: {}, nades: 0,
   reloading: false, reloadEnd: 0, switchEnd: 0,
-  lastFire: 0, recoil: 0, swing: 0, throwAnim: 0, team: null,
-  stepAcc: 0, jumpQueued: false,
+  lastFire: 0, recoil: 0, sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
+  jumpQueued: false,
   crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
   nadeAiming: false, quickFrom: null,
 };
@@ -835,19 +845,23 @@ let semiLatch = false; // semi-auto weapons fire once per click
 // ================= Collision / movement =================
 function physics(dt, controls) {
   const def = WEAPONS[me.w];
-  let fwd = 0, side = 0, sprint = false, jump = false;
+  let fwd = 0, side = 0, sprint = false, jump = false, gait = 1;
   const wantCrouch = controls && (keys.has('KeyC') || me.crouchToggle);
   if (controls) {
     fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.move.y;
     side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.move.x;
     sprint = (keys.has('ShiftLeft') || touch.sprint) && !aiming && fwd > 0 && !me.crouch;
     jump = keys.has('Space') || me.jumpQueued;
+    // people are slower sideways and slower still walking backwards
+    const n = Math.hypot(fwd, side);
+    if (n > 0) gait = fwd < 0 ? 1 - 0.2 * (-fwd / n) - 0.06 * Math.abs(side / n) : 1 - 0.08 * Math.abs(side / n);
   }
   me.jumpQueued = false;
   if (jump && me.crouchToggle) me.crouchToggle = false; // jumping stands up
   const mag = Math.min(1, Math.hypot(fwd, side));
   const speed = PLAYER.speed * def.speedMul * (sprint ? 1.45 : 1) * (aiming ? 0.55 : 1)
-    * (me.crouch ? CROUCH.speedMul : 1) * mag;
+    * (me.crouch ? CROUCH.speedMul : 1) * mag * gait;
+  me.sprinting = sprint;
   const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
   let wx = -sin * fwd + cos * side, wz = -cos * fwd - sin * side;
   const len = Math.hypot(wx, wz);
@@ -856,12 +870,6 @@ function physics(dt, controls) {
   stepPlayer(me, { wx, wz, speed, jump, crouch: wantCrouch }, dt, solids);
   if (me.pos.y < -30) { me.pos.set(...MAP.spawns[0]); me.vel.set(0, 0, 0); }
 
-  // Own footsteps
-  const hs = Math.hypot(me.vel.x, me.vel.z);
-  if (me.onGround && hs > 2 && !me.crouch) {
-    me.stepAcc += hs * dt;
-    if (me.stepAcc > 2.3) { me.stepAcc = 0; play('step', { vol: 0.3 }); }
-  }
 }
 
 // ================= Remote players =================
@@ -908,43 +916,35 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
   scene.add(group);
   const r = {
     group, rig, torso, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
-    stepAcc: 0, walk: 0, crouchK: 0, deadT: 0, last: new THREE.Vector3(),
+    sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(),
   };
+  initGait(r);
   remotes.set(id, r);
   return r;
 }
-// Walk cycle, crouch pose and death fall
-function animateRemote(r, dt, speed) {
-  r.crouchK += ((r.crouch ? 1 : 0) - r.crouchK) * Math.min(1, dt * 12);
-  const ck = r.crouchK;
-  const amp = Math.min(1, speed / 5) * (1 - ck * 0.6);
-  r.walk += dt * (2 + speed * 1.6);
-  const drop = ck * 0.54;
-  // body rises over the planted foot, sways and leans a little; breathes when standing
-  const still = 1 - amp, breath = Math.sin(r.walk * 0.9) * 0.004 * still;
-  const bob = Math.abs(Math.cos(r.walk)) * 0.03 * amp - 0.012 * still + breath;
-  r.torso.position.y = 0.9 - drop + bob;
-  r.torso.rotation.set(-0.05 * amp - ck * 0.08, Math.sin(r.walk) * 0.07 * amp, Math.cos(r.walk) * 0.02 * amp);
-  r.aim.position.y = 1.42 - drop + bob;
-  r.tag.position.y = 2.25 - drop;
-  r.legs.forEach((l, i) => {
-    const ph = Math.sin(r.walk + i * Math.PI) * amp;
-    // standing: feet apart and turned out, one slightly ahead. Positive x swings a leg forward.
-    const stance = still * (1 - ck);
-    l.hip.position.y = 0.9 - drop + bob;
-    l.hip.rotation.set(ph * 0.6 + ck * 1.5 + (i ? -0.1 : 0.14) * stance, -l.side * 0.18 * still, l.side * 0.07 * still);
-    l.knee.rotation.x = -Math.max(0, Math.cos(r.walk + i * Math.PI)) * 0.85 * amp - ck * 2.3 - (i ? 0.06 : 0.12) * stance;
-  });
-  if (!r.alive) {
-    r.deadT += dt;
-    const k = Math.min(1, r.deadT / 0.5);
-    r.rig.rotation.x = k * k * Math.PI / 2;
-    r.rig.position.y = r.deadT > 2 ? -(r.deadT - 2) * 0.5 : 0;
-    r.tag.visible = false;
-  } else {
-    r.rig.rotation.x = 0; r.rig.position.y = 0; r.tag.visible = true;
+// Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
+function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
+  if (!r.alive) { animateDeath(r, dt); return false; }
+  if (r.deadT) resetDeath(r);
+  if (r.sw) {
+    r.sw.t += dt * 1000;
+    const g = r.guns.knife, on = r.sw.t < SWING_MS[r.sw.kind] && r.w === 'knife';
+    const p = swingPose(r.sw.kind, on ? r.sw.t : 0, false);
+    r.twist = on ? swingTwist(r.sw.kind, r.sw.t) : 0;
+    if (on) {
+      g.rotation.set(p[3], p[4], p[5]);
+      handAt.set(0, -0.005, 0.06).applyEuler(g.rotation);
+      g.position.set(p[0], p[1], p[2]).sub(handAt);
+      poseArms(r.arms, 'knife', p);
+    } else {
+      g.position.copy(knifeRest); g.rotation.set(0, 0, 0);
+      if (r.w === 'knife') poseArms(r.arms, 'knife');
+      r.sw = null;
+    }
   }
+  return animatePerson(r, dt, vx, vz, air);
 }
+const handAt = new THREE.Vector3(), knifeRest = remoteGun('knife').position.clone();
 function removeRemote(id) {
   const r = remotes.get(id);
   if (!r) return;
@@ -1401,9 +1401,15 @@ function onMessage(m) {
       const sniper = m.w === 'sniper';
       for (const e of m.e) tracer(from, new THREE.Vector3().fromArray(e), sniper ? 0xffffff : 0xffe08a, sniper ? 0.25 : 0.08);
       play(m.w, { at: m.o, vol: 0.9, maxDist: 150 });
+      { const r = remotes.get(m.id); if (r) r.kick = Math.min(1.5, r.kick + 1); }
       break;
     }
-    case 'swing': { const p = posOf(m.id); if (p) play('knife_swing', { at: p, vol: 0.7 }); break; }
+    case 'swing': {
+      const p = posOf(m.id), r = remotes.get(m.id);
+      if (r) r.sw = { kind: swingKind(m.h, m.n), t: 0 };
+      if (p) play('knife_swing', { at: p, vol: 0.7 });
+      break;
+    }
     case 'throw': {
       const mine = m.id === me.id && localNades.get(m.k);
       if (mine) { localNades.delete(m.k); nadeObjs.set(m.n, mine); break; }
@@ -1509,6 +1515,7 @@ function fireGun(def, now) {
     return;
   }
   me.lastFire = now;
+  me.fired = true;
   me.ammo[me.w]--;
 
   camera.getWorldPosition(tmpO);
@@ -1626,9 +1633,24 @@ function useDoor() {
 function melee(heavy, now) {
   const def = WEAPONS.knife;
   me.lastFire = now + (heavy ? def.heavyMs - def.fireMs : 0);
-  me.swing = heavy ? 0.5 : 0.3;
-  play('knife_swing', { vol: 0.7 });
-  sendMsg({ t: 'melee', heavy, d: aimDir().toArray() });
+  // quick slashes alternate forehand and backhand
+  me.swings = !heavy && now - (me.swungAt || 0) < 1100 ? me.swings + 1 : 0;
+  me.swungAt = now;
+  const sw = me.sw = { kind: swingKind(heavy, me.swings), t: 0 };
+  setTimeout(() => play('knife_swing', { vol: 0.7 }), heavy ? 130 : 40);
+  sendMsg({ t: 'melee', heavy, n: me.swings & 1 });
+  // the blade scrapes whatever solid thing is in front of it at the moment of contact
+  setTimeout(() => {
+    if (me.sw !== sw || !me.alive) return;
+    camera.getWorldPosition(tmpO);
+    raycaster.set(tmpO, aimDir());
+    raycaster.far = heavy ? 1.5 : 1.2;
+    const hit = raycaster.intersectObjects(worldMeshes, true)[0];
+    if (!hit) return;
+    shake = Math.max(shake, 0.25);
+    play('knife_hit', { vol: 0.3, rate: 1.7 });
+    puff(hit.point.clone().addScaledVector(aimDir(), -0.05), 0xcfc4b4, { t: 0.5, max: 0.5, base: 0.08, grow: 1.5, op: 0.5, off: new THREE.Vector3(0, 0.2, 0) });
+  }, heavy ? def.heavyHitMs : def.hitMs);
 }
 
 // Where a grenade would start and how fast it flies (same for the preview arc)
@@ -1961,8 +1983,8 @@ function updateHUD(now, dt) {
 
 // ================= Main loop =================
 let lastFrame = performance.now();
-let bob = 0;
-const tmpGun = new THREE.Vector3();
+let headRoll = 0;
+const view = createViewAnim(viewmodels, VM_POSE, WEAPONS);
 
 function frame() {
   requestAnimationFrame(frame);
@@ -1987,12 +2009,15 @@ function frame() {
     me.yaw = a; me.pitch = -0.42;
   } else if (me.alive) {
     me.eyeH += ((me.crouch ? CROUCH.eye : PLAYER.eye) - me.eyeH) * Math.min(1, dt * 14);
-    camera.position.set(me.pos.x, me.pos.y + me.eyeH, me.pos.z);
+    const h = view.headBob(dt, me, aiming);
+    camera.position.set(me.pos.x + Math.cos(me.yaw) * h.x, me.pos.y + me.eyeH + h.y, me.pos.z - Math.sin(me.yaw) * h.x);
+    headRoll = h.roll;
+    if (view.S.step && !me.crouch) play('step', { vol: me.sprinting ? 0.36 : 0.28 }); // exactly when the foot lands
   } else {
     camera.position.y = Math.max(me.pos.y + 0.4, camera.position.y - dt * 2);
   }
   const sh = shake * 0.03;
-  camera.rotation.set(me.pitch + (Math.random() - 0.5) * sh, me.yaw + (Math.random() - 0.5) * sh, 0);
+  camera.rotation.set(me.pitch + (Math.random() - 0.5) * sh, me.yaw + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
   shake = Math.max(0, shake - dt * 2.5);
 
   const def = WEAPONS[me.w];
@@ -2009,35 +2034,7 @@ function frame() {
   const vm = viewmodels[me.w];
   const scoped = me.w === 'sniper' && aiming && camera.fov < 30;
   vm.visible = me.alive && me.seq > 0 && !scoped;
-  const speedXZ = Math.hypot(me.vel.x, me.vel.z);
-  if (me.onGround) bob += dt * speedXZ * 1.6;
-  const pose = VM_POSE[me.w];
-  tmpGun.fromArray(aiming && def.type === 'gun' ? pose.ads : pose.hip);
-  const bobAmt = aiming ? 0.002 : 0.012;
-  tmpGun.x += Math.cos(bob) * bobAmt * Math.min(1, speedXZ / 6);
-  tmpGun.y += Math.abs(Math.sin(bob)) * bobAmt * Math.min(1, speedXZ / 6);
-  tmpGun.z += me.recoil * 0.012;
-  if (me.reloading) tmpGun.y -= 0.12;
-  if (now < me.switchEnd) tmpGun.y -= ((me.switchEnd - now) / 350) * 0.25;
-  if (me.w === 'grenade' && me.nadeAiming) { tmpGun.x += 0.05; tmpGun.y += 0.07; tmpGun.z += 0.12; }
-  vm.position.lerp(tmpGun, Math.min(1, dt * 18));
-  if (me.w === 'knife') {
-    me.swing = Math.max(0, me.swing - dt);
-    const s = Math.sin(Math.min(1, me.swing / 0.3) * Math.PI);
-    vm.rotation.set(0.2 - s * 1.2, 0.3 + s * 0.6, -0.5);
-  } else if (me.w === 'grenade') {
-    me.throwAnim = Math.max(0, me.throwAnim - dt);
-    // Wind up (pulled back) while aiming, swing forward on the throw
-    vm.rotation.x = me.nadeAiming ? 0.5 : -me.throwAnim * 3;
-  } else {
-    vm.rotation.x = me.reloading ? -0.5 : me.recoil * 0.02;
-  }
-  // loaded rocket sticks out of the launcher; the shotgun pump racks after each shot
-  if (me.w === 'rpg') vm.userData.warhead.visible = me.ammo.rpg > 0 || (me.reloading && me.reloadEnd - now < 900);
-  if (me.w === 'shotgun') {
-    const t = Math.min(1, Math.max(0, ((now - me.lastFire) / def.fireMs - 0.15) / 0.55));
-    vm.userData.pump.position.z = -0.33 + Math.sin(t * Math.PI) * 0.08;
-  }
+  if (me.alive) view.gun(dt, now, me, aiming, me.sprinting && me.onGround);
 
   // Remote players: rendered NET.interpMs in the past between two real snapshots
   const rt = clockOffset === null ? 0 : now - clockOffset - NET.interpMs;
@@ -2045,7 +2042,7 @@ function frame() {
     if (!r.alive) {
       // Corpse: falls over where it died, then sinks away
       r.group.visible = r.deadT < 3.5 && r.buf.length > 0;
-      if (r.group.visible) animateRemote(r, dt, 0);
+      if (r.group.visible) animateRemote(r, dt);
       continue;
     }
     const s = sampleRemote(r, rt);
@@ -2059,14 +2056,12 @@ function frame() {
       if (r.w) poseArms(r.arms, r.w);
       r.shownW = r.w;
     }
-    const moved = Math.hypot(s.p[0] - r.last.x, s.p[2] - r.last.z);
+    const mx = s.p[0] - r.last.x, mz = s.p[2] - r.last.z, near = Math.hypot(mx, mz) < 1 && dt > 0;
     r.last.set(s.p[0], s.p[1], s.p[2]);
-    animateRemote(r, dt, moved < 1 && dt > 0 ? moved / dt : 0);
+    const air = !hitWorld(solids, s.p[0], s.p[1] - 0.25, s.p[2], 0.3);
+    const strike = animateRemote(r, dt, near ? mx / dt : 0, near ? mz / dt : 0, air);
     // Footsteps of other players give positional cues (crouching is silent)
-    if (moved < 1 && !r.crouch) {
-      r.stepAcc += moved;
-      if (r.stepAcc > 2.4) { r.stepAcc = 0; play('step', { at: s.p, vol: 0.8, maxDist: 25 }); }
-    }
+    if (strike && near && !r.crouch) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
   }
   stepNades(dt);
   stepRockets(dt);
@@ -2086,7 +2081,7 @@ function frame() {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

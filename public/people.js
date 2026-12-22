@@ -448,7 +448,10 @@ export function buildPerson(rig, accentColor, skin, id = 0, side = 0) {
   const { proto, look } = built.get(key), c = proto.clone();
   const [h0, h1, torso] = c.children;
   rig.add(h0, h1, torso);
-  const legs = [h0, h1].map((hip, i) => ({ hip, knee: hip.children.find((o) => !o.isMesh), side: i ? 1 : -1 }));
+  const legs = [h0, h1].map((hip, i) => {
+    const knee = hip.children.find((o) => !o.isMesh);
+    return { hip, knee, foot: knee.children.find((o) => !o.isMesh), side: i ? 1 : -1 };
+  });
   return { legs, torso, accent: plain(accentColor.getHex()), look };
 }
 function build(rig, accentColor, skin, id, side) {
@@ -469,9 +472,11 @@ function build(rig, accentColor, skin, id, side) {
       [-0.365, 0.05 * b, 0.054 * b, 0.058 * b], [-0.35, 0.062 * b, 0.068 * b, 0.068 * b], [-0.27, 0.058 * b, 0.06 * b, 0.066 * b], [-0.13, 0.062 * b, 0.06 * b, 0.077 * b],
       [-0.02, 0.063 * b, 0.066 * b, 0.066 * b], [0.035, 0.056 * b, 0.058 * b, 0.058 * b], [0.05, 0.02, 0.02, 0.02],
     ], { seg: 18, sub: 3, fold: (y, a) => creases(side === 1 ? 0.012 : 0.02, 40, 2, s)(y, a) * (1 + 2 * smooth(-0.2, -0.33, y)) }), pants);
-    shoe(knee, L, f);
+    const foot = new THREE.Group(); foot.position.y = -0.4; // ankle joint
+    const inner = new THREE.Group(); inner.position.y = 0.4; foot.add(inner);
+    shoe(inner, L, f); knee.add(foot);
     hip.add(knee); rig.add(hip);
-    legs.push({ hip, knee, side: s });
+    legs.push({ hip, knee, foot, side: s });
   }
   const torso = new THREE.Group(); torso.position.y = 0.9; rig.add(torso);
   const hw = f ? 0.172 : 0.17;
@@ -482,7 +487,7 @@ function build(rig, accentColor, skin, id, side) {
     dressGang(torso, L, accent);
   } else dressPolice(torso, L, accent);
   buildHead(torso, L, accent);
-  for (const { hip, knee } of legs) { bakeNode(hip, [knee], { atlas: true }); bakeNode(knee, [], { atlas: true }); }
+  for (const { hip, knee, foot } of legs) { bakeNode(hip, [knee], { atlas: true }); bakeNode(knee, [foot], { atlas: true }); foot.children[0].position.y = 0.4; bakeNode(foot, [], { atlas: true }); foot.children.filter((o) => !o.isMesh).forEach((o) => foot.remove(o)); }
   bakeNode(torso, [], { atlas: true });
   return { look: L };
 }
@@ -537,8 +542,10 @@ function seg(m, a, b, r) {
   m.scale.set(r, Math.max(0.01, a.distanceTo(b)), r);
   m.quaternion.setFromUnitVectors(Y, tE.copy(b).sub(a).normalize());
 }
-export function poseArms(arms, w) {
-  const grips = remoteGrips(w);
+// right: moves the right hand off the grip (aim frame), used while a knife swings
+export function poseArms(arms, w, right) {
+  const grips = remoteGrips(w).slice();
+  if (right) grips[0] = right;
   for (const a of arms) {
     const L = a.look;
     const S = new THREE.Vector3(a.side * L.sh, 0.005, 0.015);

@@ -1,19 +1,26 @@
-// Photo-scanned materials and a real sky for the Desert map (CC0, Poly Haven, 1K).
+// Photo-scanned materials and a real sky (CC0, Poly Haven, 1K).
 // Each material has a colour map, a normal map (relief) and an ARM map: ambient occlusion
 // in red, roughness in green. The sky panorama lights the scene and gives reflections.
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js?v=2'; // new address: browsers cached an old 404 for the plain one
 
-const SETS = {
+const VILLA = {
+  grass: 'leafy_grass', rooftile: 'clay_roof_tiles_02', asphalt: 'asphalt_02', brick: 'brick_wall_001', parquet: 'wood_floor', tiles: 'floor_tiles_06',
+  plaster: 'white_plaster_rough_01', paving: 'rectangular_paving', planks: 'weathered_planks', stone: 'sandstone_blocks_08',
+};
+const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02']); // matte all over: a plain roughness is enough
+const DESERT = {
   sand: 'sand_01', sandstone: 'sandstone_blocks_08', stone: 'sandstone_blocks_08',
   plaster: 'white_plaster_rough_01', paving: 'rectangular_paving', planks: 'weathered_planks',
 };
 // how strongly each box's own colour tints the photo (plaster is white, so it takes the colour)
-const TINT = { sand: 0.25, sandstone: 0.3, stone: 0.45, plaster: 0.45, facadeDesert: 0.45, paving: 0.2, planks: 0.45 };
+const TINT = { sand: 0.25, sandstone: 0.3, stone: 0.45, plaster: 0.45, facadeDesert: 0.45, paving: 0.2, planks: 0.45,
+  grass: 0.45, rooftile: 0.2, asphalt: 0.15, brick: 0.3, parquet: 0.4, tiles: 0.35, facade: 0.55 };
 // some photos are darker than the colour they stand for
-const GAIN = { planks: 1.7, plaster: 1.12, facadeDesert: 1.12 };
+const GAIN = { parquet: 1.25, facade: 1.1, planks: 1.7, plaster: 1.12, facadeDesert: 1.12 };
+const VILLA_GAIN = { plaster: 1.12, facade: 1.12, paving: 1.5, stone: 1.35, grass: 1.25, rooftile: 1.25, parquet: 1.3, brick: 1.1 };
 // metres covered by one repeat of each photo
-export const PHOTO_SCALE = { sand: 3.5, sandstone: 2.4, stone: 2.4, plaster: 2.5, facadeDesert: 3.2, paving: 2.6, planks: 2 };
+export const PHOTO_SCALE = { sand: 3.5, sandstone: 2.4, stone: 2.4, plaster: 2.5, facadeDesert: 3.2, paving: 2.6, planks: 2, grass: 3.2, rooftile: 2.6, asphalt: 3.5, brick: 2, parquet: 2.4, tiles: 1.6, facade: 3.2 };
 
 const img = (url) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
 
@@ -41,7 +48,19 @@ function drawWindow(g, s, normal) {
   g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x0 - s * 0.03, y1 + s * 0.035, x1 - x0 + s * 0.06, s * 0.05); // grime below the sill
 }
 
-export async function loadPhoto(renderer, { low = false } = {}) {
+// A tall casement window with a stone surround for the town houses
+function drawCasement(g, s, normal) {
+  const x0 = s * 0.33, x1 = s * 0.67, y0 = s * 0.2, y1 = s * 0.78, w = x1 - x0, h = y1 - y0;
+  if (normal) { g.fillStyle = 'rgb(128,128,255)'; g.fillRect(x0 - s * 0.05, y0 - s * 0.05, w + s * 0.1, h + s * 0.09); g.fillStyle = 'rgb(128,205,215)'; g.fillRect(x0 - s * 0.07, y1, w + s * 0.14, s * 0.012); return; }
+  g.fillStyle = '#d9d2c2'; g.fillRect(x0 - s * 0.05, y0 - s * 0.05, w + s * 0.1, h + s * 0.05); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x0 - s * 0.006, y0 - s * 0.006, w + s * 0.012, h);
+  const gl = g.createLinearGradient(x0, y0, x1, y1); gl.addColorStop(0, '#5d6f7d'); gl.addColorStop(0.45, '#27313a'); gl.addColorStop(1, '#12171c'); g.fillStyle = gl; g.fillRect(x0, y0, w, h);
+  g.fillStyle = 'rgba(232,224,206,0.5)'; g.fillRect(x0, y0, w * 0.2, h); g.fillRect(x1 - w * 0.2, y0, w * 0.2, h); // curtains
+  g.fillStyle = '#ece6d8'; for (const x of [x0, x0 + w / 2 - s * 0.012, x1 - s * 0.016]) g.fillRect(x, y0, s * 0.02, h); for (const y of [y0, y0 + h * 0.3, y1 - s * 0.018]) g.fillRect(x0, y, w, s * 0.018);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x0, y0 + s * 0.018, w, s * 0.02); g.fillStyle = '#cfc7b5'; g.fillRect(x0 - s * 0.075, y1, w + s * 0.15, s * 0.035); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x0 - s * 0.07, y1 + s * 0.035, w + s * 0.14, s * 0.03);
+}
+
+export async function loadPhoto(renderer, { low = false, villa = false } = {}) {
+  const SETS = villa ? VILLA : DESERT;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tex = (src, srgb) => {
     const t = src instanceof HTMLCanvasElement ? new THREE.CanvasTexture(src) : new THREE.Texture(src);
@@ -53,21 +72,25 @@ export async function loadPhoto(renderer, { low = false } = {}) {
   const loaded = {};
   const hdr = new RGBELoader().loadAsync('/textures/qwantani_late_afternoon_puresky_1k.hdr');
   await Promise.all(names.map(async (n) => {
-    const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => img(`/textures/${n}_${m}_1k.jpg`)));
+    const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => (m === 'arm' && (low || NO_ARM.has(n)) ? null : img(`/textures/${n}_${m}_1k.jpg`))));
     loaded[n] = { diff, nor, arm };
   }));
+  if (villa) { // painted walls: the same plaster under a coat of warm white, so stains only show through
+    const L = loaded[SETS.plaster], c = document.createElement('canvas'); c.width = c.height = 1024;
+    const g = c.getContext('2d'); g.drawImage(L.diff, 0, 0, 1024, 1024); g.fillStyle = 'rgba(238,232,220,0.68)'; g.fillRect(0, 0, 1024, 1024); L.diff = c;
+  }
   const maps = {};
   for (const [kind, n] of Object.entries(SETS)) {
     const L = loaded[n];
-    maps[kind] = { map: tex(L.diff, true), normalMap: tex(L.nor), arm: low ? null : tex(L.arm) };
+    maps[kind] = { map: tex(L.diff, true), normalMap: tex(L.nor), arm: L.arm ? tex(L.arm) : null };
   }
   // the house fronts: plaster with windows painted into the colour and normal maps
   {
     const s = 1024, L = loaded[SETS.plaster], mk = (src, normal) => {
       const c = document.createElement('canvas'); c.width = c.height = s;
-      const g = c.getContext('2d'); g.drawImage(src, 0, 0, s, s); drawWindow(g, s, normal); return c;
+      const g = c.getContext('2d'); g.drawImage(src, 0, 0, s, s); (villa ? drawCasement : drawWindow)(g, s, normal); return c;
     };
-    maps.facadeDesert = { map: tex(mk(L.diff), true), normalMap: tex(mk(L.nor, true)), arm: maps.plaster.arm };
+    maps[villa ? 'facade' : 'facadeDesert'] = { map: tex(mk(L.diff), true), normalMap: tex(mk(L.nor, true)), arm: maps.plaster.arm };
   }
 
   const cache = new Map(), white = new THREE.Color(0xffffff);
@@ -77,7 +100,7 @@ export async function loadPhoto(renderer, { low = false } = {}) {
     if (!cache.has(key)) {
       const m = maps[kind];
       cache.set(key, new THREE.MeshStandardMaterial({
-        color: white.clone().lerp(new THREE.Color(color), TINT[kind]).multiplyScalar(GAIN[kind] ?? 1),
+        color: white.clone().lerp(new THREE.Color(color), TINT[kind]).multiplyScalar((villa && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
         roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, ...extra,
       }));
@@ -112,7 +135,7 @@ export function contactShadows(scene, boxes) {
   const tex = new THREE.CanvasTexture(c);
   const pos = [], uv = [], idx = [];
   const W = 0.85;
-  const solid = boxes.filter((b) => !b.ground && !b.hidden && !b.cabin && !b.tree && b.kind !== 'cloth');
+  const solid = boxes.filter((b) => !b.ground && !b.hidden && !b.look && !b.cabin && !b.tree && b.kind !== 'cloth');
   const supported = (b) => b.minY <= 0.02 || boxes.some((o) => o !== b && Math.abs(o.maxY - b.minY) < 0.03
     && o.minX < (b.minX + b.maxX) / 2 && o.maxX > (b.minX + b.maxX) / 2 && o.minZ < (b.minZ + b.maxZ) / 2 && o.maxZ > (b.minZ + b.maxZ) / 2);
   const quad = (ax, az, bx, bz, nx, nz, y) => {

@@ -50,7 +50,9 @@ export function stepPlayer(s, inp, dt, solids) {
   const p = s.pos, v = s.vel;
   unstick(s, solids, h);
 
-  const accel = s.onGround ? 14 : 3;
+  // a person needs a couple of steps to get up to speed and stops a little quicker
+  const faster = Math.hypot(inp.wx, inp.wz) * inp.speed > Math.hypot(v.x, v.z) + 0.1;
+  const accel = s.onGround ? (faster ? 9 : 12) : 3;
   v.x += (inp.wx * inp.speed - v.x) * Math.min(1, accel * dt);
   v.z += (inp.wz * inp.speed - v.z) * Math.min(1, accel * dt);
   if (s.onGround && inp.jump && !s.crouch) { v.y = 8; s.onGround = false; }
@@ -76,7 +78,10 @@ export function stepPlayer(s, inp, dt, solids) {
     p.y += amount;
     const b = hitWorld(solids, p.x, p.y, p.z, h);
     if (!b) return;
-    if (amount < 0) { p.y = b.maxY; s.onGround = true; } else p.y = b.minY - h;
+    if (amount < 0) {
+      if (v.y < -6.5) { s.landed = -v.y; v.x *= 0.7; v.z *= 0.7; } // the knees take the landing and it costs some speed
+      p.y = b.maxY; s.onGround = true;
+    } else p.y = b.minY - h;
     v.y = 0;
   };
 

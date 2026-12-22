@@ -89,7 +89,7 @@ for (const x of [-36, -32, -28, -22, -16, -9.5, -3, 3, 9.5, 16, 22, 28, 32, 36])
 
 // ---------- Street outside the fence ----------
 // Row of town houses closing the street off
-for (const [x0, x1, h, c] of [[-41, -27, 11, C.facade1], [-27, -12, 9, C.facade2], [-12, 4, 12, C.facade3], [4, 19, 10, C.facade4], [19, 41, 11, C.facade1]]) {
+for (const [x0, x1, h, c] of [[-41, -27, 12.8, C.facade1], [-27, -12, 9.6, C.facade2], [-12, 4, 12.8, C.facade3], [4, 19, 9.6, C.facade4], [19, 41, 12.8, C.facade2]]) {
   box(x0, x1, 0, h, 45, 48, c).facade = true;
   box(x0, x1, h, h + 0.4, 44.6, 48, C.roof);
 }
@@ -141,15 +141,15 @@ box(HOLE.x0, HOLE.x1, SLAB, F2, HOLE.z1, -6.2, C.wood);
 box(HOLE.x0, HOLE.x1, F2, F2 + 1, HOLE.z1, HOLE.z1 + 0.2, C.inner);
 box(HOLE.x1, HOLE.x1 + 0.2, F2, F2 + 1, HOLE.z0 + 1.2, HOLE.z1, C.inner);
 // Hanging chandelier over the hall
-cbox(0, -16.2, 1.4, 1.4, 0.5, 5.6, C.gold);
-cbox(0, -16.2, 0.1, 0.1, TOP - 6.1, 6.1, C.gold);
+cbox(0, -16.2, 1.4, 1.4, 0.5, 5.6, C.gold).look = 'chandelier';
+cbox(0, -16.2, 0.1, 0.1, TOP - 6.1, 6.1, C.gold).look = 'part';
 // First-floor interior wall: library (west)
 wallZ(-5, 0.3, -25.8, -6.2, F2, TOP, [door(-24, -22.5, F2)], C.inner);
 // Roof, extended forward over the portico
 box(-14.4, 14.4, TOP, TOP + 0.3, -26.4, -5.6, C.roof);
 box(-7, 7, TOP, TOP + 0.3, -5.6, -0.8, C.roof);
 // Portico: four tall columns and a balcony between them
-for (const x of [-6, -2.6, 2.6, 6]) cbox(x, -1.5, 0.7, 0.7, TOP, 0, C.column);
+for (const x of [-6, -2.6, 2.6, 6]) cbox(x, -1.5, 0.7, 0.7, TOP, 0, C.column).look = 'column';
 box(-6.6, 6.6, SLAB, F2, -6.2, -2, C.balcony);
 box(-6.6, 6.6, F2, F2 + 1, -2.2, -2, C.balcony);
 box(-6.6, -6.4, F2, F2 + 1, -6, -2.2, C.balcony);
@@ -157,7 +157,7 @@ box(6.4, 6.6, F2, F2 + 1, -6, -2.2, C.balcony);
 // Entrance steps
 box(-3, 3, 0, 0.25, -6, -4.6, C.column);
 // Dining room (ground floor west): long table, fireplace
-cbox(-9.5, -17, 1.6, 5, 0.85, 0, C.wood);
+cbox(-9.5, -17, 1.6, 5, 0.85, 0, C.wood).look = 'table';
 box(-13.8, -13.1, 0, 1.6, -24.5, -22, C.stone);
 cbox(-9.5, -8.5, 2, 1, 0.9, 0, C.wood);          // sideboard
 // Kitchen (ground floor east): counters along the wall and an island
@@ -165,14 +165,12 @@ box(13.1, 13.8, 0, 1, -25.5, -17, C.counter);
 box(10.4, 13.1, 0, 1, -25.6, -24.9, C.counter);
 cbox(9.5, -16, 1.2, 3, 1, 0, C.counter);
 // Library (first floor west): wall shelves and two free-standing rows
-box(-13.8, -13.2, F2, F2 + 2.6, -25.5, -15, C.shelf);
-box(-13.8, -13.2, F2, F2 + 2.6, -9.5, -6.5, C.shelf);
-cbox(-10, -20, 0.6, 5, 2.2, F2, C.shelf);
-cbox(-7.5, -11, 0.6, 4, 2.2, F2, C.shelf);
-cbox(-10.5, -12, 1.6, 1, 0.8, F2, C.wood);      // reading desk
+for (const b of [box(-13.8, -13.2, F2, F2 + 2.6, -25.5, -15, C.shelf), box(-13.8, -13.2, F2, F2 + 2.6, -9.5, -6.5, C.shelf),
+  cbox(-10, -20, 0.6, 5, 2.2, F2, C.shelf), cbox(-7.5, -11, 0.6, 4, 2.2, F2, C.shelf)]) b.look = 'shelf';
+cbox(-10.5, -12, 1.6, 1, 0.8, F2, C.wood).look = 'table';      // reading desk
 // Bedroom (first floor east): bed, sofa
-cbox(10.5, -21, 2.2, 2.6, 0.7, F2, C.bed);
-cbox(9, -11, 3, 1, 1, F2, C.wood);
+cbox(10.5, -21, 2.2, 2.6, 0.7, F2, C.bed).look = 'bed';
+cbox(9, -11, 3, 1, 1, F2, C.wood).look = 'sofa';
 
 // ---------- Wooden doors on the ground floor ----------
 // Each leaf turns around its hinge h: it lies along dir when closed and along n when open.
@@ -190,7 +188,7 @@ doors.push({ leaves: [leaf(5, -23.2, 0, -1, 1.8, 1, 0)] });   // hall -> kitchen
 
 // ---------- Courtyard ----------
 cbox(0, 8, 5, 5, 0.7, 0, C.stone);   // fountain basin
-cbox(0, 8, 1, 1, 2.2, 0, C.stone);   // fountain pillar
+cbox(0, 8, 1, 1, 2.2, 0, C.stone).look = 'fountain';   // fountain pillar
 cbox(-6, 16, 0.8, 0.8, 2.5, 0, C.stone);
 cbox(6, 16, 0.8, 0.8, 2.5, 0, C.stone);
 // Hedges
@@ -211,7 +209,7 @@ box(4, 22, 0, 1.2, 23.5, 24.3, C.low);
 // ---------- Gazebo (west) ----------
 for (const [x, z] of [[-33, 5], [-27, 5], [-33, 11], [-27, 11]]) cbox(x, z, 0.5, 0.5, 3, 0, C.gazebo);
 box(-34, -26, 3, 3.3, 4, 12, C.gazebo);
-cbox(-30, 8, 2, 2, 0.8, 0, C.wood);
+cbox(-30, 8, 2, 2, 0.8, 0, C.wood).look = 'table';
 
 // ---------- Garage (east, open to the west) ----------
 box(24, 38, 0, 4, 1.8, 2.2, C.garage);
@@ -220,8 +218,8 @@ box(37.8, 38.2, 0, 4, 2.2, 15.8, C.garage);
 box(24, 38.2, 4, 4.3, 1.8, 16.2, C.roof);
 cbox(24.3, 5, 0.6, 0.6, 4, 0, C.garage);
 cbox(24.3, 13, 0.6, 0.6, 4, 0, C.garage);
-cbox(31, 8, 5, 2.6, 1.4, 0, C.car);
-cbox(31.5, 8, 2.6, 2.2, 0.6, 1.4, C.car);
+cbox(31, 8, 4.6, 2, 1, 0, 0x24324a).car = true;
+cbox(31.3, 8, 2.4, 1.8, 0.65, 1, 0x24324a).cabin = true;
 cbox(36, 14, 1.4, 1.4, 1.4, 0, C.crate);
 
 // ---------- Sides and back yard ----------
@@ -239,13 +237,15 @@ for (let i = 0; i < 3; i++) {
   box(POOL.x1 - 3 + i, POOL.x1 - 2 + i, POOL.floor, POOL.floor + (i + 1) * 0.4, POOL.z0, POOL.z1, C.tile);
 }
 deco.push({ minX: POOL.x0, maxX: POOL.x1, minZ: POOL.z0, maxZ: POOL.z1, y: -0.45, color: 0x2a8fbf, water: true });
-deco.push({ minX: POOL.x0 - 1.5, maxX: POOL.x1 + 1.5, minZ: POOL.z0 - 1.5, maxZ: POOL.z1 + 1.5, color: 0xcfc6b4 });
+// paved deck around the water (four strips, so the pool itself stays open)
+for (const [x0, x1, z0, z1] of [[POOL.x0 - 1.5, POOL.x1 + 1.5, POOL.z0 - 1.5, POOL.z0], [POOL.x0 - 1.5, POOL.x1 + 1.5, POOL.z1, POOL.z1 + 1.5],
+  [POOL.x0 - 1.5, POOL.x0, POOL.z0, POOL.z1], [POOL.x1, POOL.x1 + 1.5, POOL.z0, POOL.z1]]) deco.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, color: 0xcfc6b4, kind: 'paving' });
 // Sun loungers and parasol tables
-for (const x of [-12.5, -15.5]) cbox(x, -36, 0.9, 2.1, 0.45, 0, C.lounger);
-cbox(13.5, -34, 0.9, 2.1, 0.45, 0, C.lounger);
-cbox(-14, -40.5, 1, 1, 0.8, 0, C.wood);
-cbox(-14, -40.5, 0.12, 0.12, 2.4, 0.8, C.wood);
-cbox(-14, -40.5, 2.6, 2.6, 0.15, 2.4, C.parasol);
+for (const x of [-12.5, -15.5]) cbox(x, -36, 0.9, 2.1, 0.45, 0, C.lounger).look = 'lounger';
+cbox(13.5, -34, 0.9, 2.1, 0.45, 0, C.lounger).look = 'lounger';
+cbox(-14, -40.5, 1, 1, 0.8, 0, C.wood).look = 'table';
+cbox(-14, -40.5, 0.12, 0.12, 2.4, 0.8, C.wood).look = 'part';
+cbox(-14, -40.5, 2.6, 2.6, 0.15, 2.4, C.parasol).look = 'parasol';
 
 // ---------- Pool house (south-east) ----------
 const PH = 3.4;
@@ -255,7 +255,7 @@ wallZ(22, T, -45.8, -38.2, 0, PH, [door(-43.2, -41)], C.house);
 wallZ(34, T, -45.8, -38.2, 0, PH, [], C.house);
 box(21.6, 34.4, PH, PH + 0.3, -46.4, -37.6, C.roof);
 box(31, 33.6, 0, 1, -45.6, -44.4, C.counter);
-cbox(28, -42.5, 1.4, 1.4, 0.8, 0, C.wood);
+cbox(28, -42.5, 1.4, 1.4, 0.8, 0, C.wood).look = 'table';
 
 // ---------- Back garden ----------
 box(-30, -22, 0, 1.3, -44, -43, C.hedge);
@@ -276,7 +276,7 @@ cbox(19, 10, 0.45, 0.45, 3, 0, C.trunk).tree = 'trunk';
 cbox(19, 10, 3.4, 3.4, 2, 3, C.sakura).tree = 'sakura';
 
 // Floors inside buildings (visual only, on top of the ground)
-deco.push({ minX: -13.8, maxX: 13.8, minZ: -25.8, maxZ: -6.2, color: 0x8a5a34, kind: 'planks', y: 0.008 });
+deco.push({ minX: -13.8, maxX: 13.8, minZ: -25.8, maxZ: -6.2, color: 0x9a7048, kind: 'parquet', y: 0.008 });
 deco.push({ minX: 22.2, maxX: 33.8, minZ: -45.8, maxZ: -38.2, color: 0xb9b2a6, kind: 'tiles', y: 0.008 });
 deco.push({ minX: 24, maxX: 37.8, minZ: 2.2, maxZ: 15.8, color: 0x8d8c88, kind: 'asphalt', y: 0.008 });
 deco.push({ minX: -34, maxX: -26, minZ: 4, maxZ: 12, color: 0xb0a898, kind: 'paving', y: 0.008 });
@@ -397,7 +397,9 @@ export const WEAPONS = {
   },
   knife: {
     slot: 5, name: 'Нож', short: 'K', type: 'melee',
-    dmg: 45, heavyDmg: 90, fireMs: 400, heavyMs: 1000, range: 2.4, speedMul: 1.12,
+    dmg: 45, heavyDmg: 90, fireMs: 420, heavyMs: 1000, speedMul: 1.12,
+    // the blade connects this long after the swing starts; a slash sweeps wide, a thrust reaches further
+    hitMs: 140, heavyHitMs: 250, range: 2.1, heavyRange: 2.5, cone: 0.62, heavyCone: 0.88,
   },
   rpg: {
     slot: 7, name: 'Гранатомёт', short: 'RPG', type: 'gun', proj: true, auto: false,

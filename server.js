@@ -430,27 +430,37 @@ function handleDoor(p, msg, now) {
   toggleDoor(i, p);
 }
 
+// A swing starts now but the blade only connects at the end of its arc: the target can still
+// step back, and the attacker can still steer the strike.
 function handleMelee(p, msg, now) {
   const def = WEAPONS.knife;
   if (!p.alive) return;
   const heavy = !!msg.heavy;
   if (!canFire(p, heavy ? 'knifeH' : 'knife', heavy ? def.heavyMs : def.fireMs, now)) return;
-  const d = norm(msg.d);
-  if (!d) return;
+  broadcast({ t: 'swing', id: p.id, h: heavy ? 1 : 0, n: Number(msg.n) & 1 }, p.id);
+  const seq = p.seq;
+  setTimeout(() => {
+    if (players.get(p.id) === p && p.alive && p.seq === seq && p.w === 'knife') meleeHit(p, heavy, Date.now());
+  }, heavy ? def.heavyHitMs : def.hitMs);
+}
+function meleeHit(p, heavy, now) {
+  const def = WEAPONS.knife;
+  const cp = Math.cos(p.pitch), d = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
   const eye = eyeOf(p);
-  broadcast({ t: 'swing', id: p.id }, p.id);
+  const reach = (heavy ? def.heavyRange : def.range) + 0.3, cone = heavy ? def.heavyCone : def.cone;
   const t = rewindTime(p, now);
   let best = null, bestDist = Infinity;
   for (const v of players.values()) {
     if (!enemies(v, p) || !v.alive) continue;
     const s = stateAt(v, t);
-    const chest = [s.p[0], s.p[1] + (s.c ? 0.7 : 1.1), s.p[2]];
-    const to = [chest[0] - eye[0], chest[1] - eye[1], chest[2] - eye[2]];
+    // the point of the body nearest to the height of the strike, between the knees and the head
+    const y = Math.min(s.p[1] + (s.c ? 1.0 : 1.6), Math.max(s.p[1] + 0.4, eye[1] + d[1] * 1.2));
+    const to = [s.p[0] - eye[0], y - eye[1], s.p[2] - eye[2]];
     const dist = Math.hypot(...to);
-    if (dist > def.range + 0.4) continue;
+    if (dist > reach) continue;
     const cos = (to[0] * d[0] + to[1] * d[1] + to[2] * d[2]) / Math.max(dist, 1e-6);
-    if (cos < (dist < 1 ? 0.3 : 0.75)) continue;
-    if (!lineOfSight(eye, chest)) continue;
+    if (cos < (dist < 1 ? 0.3 : cone)) continue;
+    if (!lineOfSight(eye, [s.p[0], y, s.p[2]])) continue;
     if (dist < bestDist) { bestDist = dist; best = v; }
   }
   if (!best) return;
