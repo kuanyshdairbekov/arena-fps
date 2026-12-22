@@ -168,5 +168,5 @@ export function animateDeath(r, dt) {
   r.tag.visible = false;
 }
 export function resetDeath(r) {
-  r.rig.rotation.set(0, 0, 0); r.rig.position.y = 0; r.tag.visible = true; r.legYaw = null; r.deadT = 0;
+  r.rig.rotation.set(0, 0, 0); r.rig.position.y = 0; r.tag.visible = true; r.legYaw = null; r.deadT = 0; r.fall = null;
 }

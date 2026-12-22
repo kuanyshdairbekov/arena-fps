@@ -925,7 +925,7 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
 // Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
 function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
   if (!r.alive) { animateDeath(r, dt); return false; }
-  if (r.deadT) resetDeath(r);
+  if (r.fall) resetDeath(r); // back on their feet after a respawn
   if (r.sw) {
     r.sw.t += dt * 1000;
     const g = r.guns.knife, on = r.sw.t < SWING_MS[r.sw.kind] && r.w === 'knife';
@@ -1382,7 +1382,8 @@ function onMessage(m) {
         seen.add(p.id);
         if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; continue; }
         const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.s || 'm', p.tm);
-        if (p.a !== r.alive) r.deadT = 0;
+        if (!p.a && r.alive) r.deadT = 0; // a new death starts a new fall
+        if (p.a && !r.alive) r.buf.length = 0; // appear at the spawn point, don't slide there from the body
         r.alive = p.a;
         r.w = p.w;
         r.crouch = !!p.c;
