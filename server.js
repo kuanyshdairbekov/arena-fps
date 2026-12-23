@@ -75,12 +75,23 @@ function sendFile(req, res, file, longCache) {
 const wss = new WebSocketServer({ server, perMessageDeflate: false });
 let nextId = 1;
 // Bot navigation graph, one per map (shared by that map's matches).
-// It ignores doors: bots open closed doors when they walk into them.
+// Closed doors don't count (bots open them on the way), but an open leaf sticks out into the
+// room, so steps through the place where it ends up are left out.
 const navs = {};
 function navFor(id) {
   if (!navs[id]) {
     const M = MAPS[id];
     const nav = buildNav(M.boxes, M.bounds);
+    const leaves = M.doors.flatMap((d) => d.leaves.map((l) => leafBox(l, true))), R = PLAYER.radius + 0.03;
+    const hitsLeaf = (a, b) => leaves.some((l) => {
+      if (Math.min(a.y, b.y) > l.maxY) return false;
+      for (let k = 0; k <= 1; k += 0.1) {
+        const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
+        if (x + R > l.minX && x - R < l.maxX && z + R > l.minZ && z - R < l.maxZ) return true;
+      }
+      return false;
+    });
+    if (leaves.length) for (const n of nav.nodes) n.edges = n.edges.filter((e) => !hitsLeaf(n, nav.nodes[e.to]));
     const ROAM = nav.reachableFrom(nav.nearest(M.spawns[0]));
     console.log(`Nav graph [${id}]: ${nav.nodes.length} points, ${ROAM.length} reachable`);
     navs[id] = { nav, ROAM };
@@ -422,7 +433,7 @@ function doorBlocked(i, open) {
   for (const l of MAP.doors[i].leaves) {
     const b = leafBox(l, open);
     for (const p of players.values()) {
-      if (!p.alive) continue;
+      if (!p.alive || p.isBot) continue; // a door simply pushes bots aside
       const h = p.c ? CROUCH.height : PLAYER.height;
       if (p.p[0] + R > b.minX && p.p[0] - R < b.maxX && p.p[2] + R > b.minZ && p.p[2] - R < b.maxZ
         && p.p[1] + h > b.minY && p.p[1] < b.maxY) return true;
@@ -613,13 +624,35 @@ function botRespawn(b) {
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
+// Can a bot walk straight from its place to a nearby point? (steps don't count as obstacles)
+function clearWalk(p, x, z) {
+  const d = Math.hypot(x - p[0], z - p[2]), n = Math.max(1, Math.ceil(d / 0.15));
+  for (let i = 1; i <= n; i++) if (hitWorld(SOLIDS, p[0] + (x - p[0]) * i / n, p[1] + 0.56, p[2] + (z - p[2]) * i / n, 1.1)) return false;
+  return true;
+}
+// The closest point of the graph on this side of walls and doors
+function botNode(b) {
+  const near = nav.nodes[nav.nearest(b.p)];
+  if (!near || clearWalk(b.p, near.x, near.z)) return near ? near.id : -1;
+  let best = near.id, bd = Infinity;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const n = nav.nodes[nav.nearest([Math.round(b.p[0]) + dx, b.p[1], Math.round(b.p[2]) + dz])];
+    if (!n) continue;
+    const d = Math.hypot(n.x - b.p[0], n.z - b.p[2]);
+    if (d < bd && n.edges.length && clearWalk(b.p, n.x, n.z)) { bd = d; best = n.id; }
+  }
+  return best;
+}
 function botPathTo(b, pos, now) {
   const B = b.bot;
   if (now < B.nextPath) return;
   B.nextPath = now + 900;
-  const path = nav.path(nav.nearest(b.p), nav.nearest(pos, 4));
+  const path = nav.path(botNode(b), nav.nearest(pos, 4));
   B.path = path && path.length ? path : null;
   B.pi = 0;
+  // don't step back to the first point when the second is already in reach
+  const second = B.path && nav.nodes[B.path[1]];
+  if (second && Math.abs(second.y - b.p[1]) < 0.3 && clearWalk(b.p, second.x, second.z)) B.pi = 1;
 }
 
 function botTick(b, now, dt) {
@@ -694,6 +727,11 @@ function botTick(b, now, dt) {
       const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
       speedMul = 0.65;
       B.path = null;
+      // a wall or a door in the way: sidestep the other way instead of pushing against it
+      if (!clearWalk(b.p, b.p[0] + mx * 0.5, b.p[2] + mz * 0.5)) {
+        const sx = uz * B.strafe, sz = -ux * B.strafe;
+        if (clearWalk(b.p, b.p[0] + sx * 0.5, b.p[2] + sz * 0.5)) { mx = sx; mz = sz; B.strafe = -B.strafe; B.strafeUntil = now + 500 + Math.random() * 700; } else { mx = 0; mz = 0; }
+      }
     }
   } else if (B.lastSeen && now - B.lastSeenAt < 7000) {
     // Hunt: go where the enemy was last seen
@@ -709,14 +747,13 @@ function botTick(b, now, dt) {
     if (!followPath() && B.idleUntil < now) B.idleUntil = now + 300 + Math.random() * 1200;
   }
 
-  // ---- stuck detection: jump, then give up on the path
+  // ---- stuck detection: find a new way, then jump, then give up on the goal
   let jump = false;
   if (now >= B.stuckAt) {
     const moved = Math.hypot(b.p[0] - B.stuckPos[0], b.p[2] - B.stuckPos[2]);
-    if ((mx || mz) && moved < 0.5) {
+    if (B.path && (mx || mz) && moved < 0.5) { // sidestepping in a fight is not being stuck
       B.stuck++;
-      jump = true;
-      B.strafe = -B.strafe;
+      if (B.stuck === 1) { B.path = null; B.nextPath = 0; } else jump = true;
       if (B.stuck >= 3) { B.path = null; B.stuck = 0; B.nextPath = 0; B.lastSeenAt = 0; }
     } else B.stuck = 0;
     B.stuckAt = now + 1000;
@@ -758,8 +795,8 @@ function botTick(b, now, dt) {
     for (let i = 0; i < doorOpen.length; i++) {
       if (doorOpen[i]) continue;
       const near = doorBoxes[i].some((bb) => {
-        const dx = Math.max(bb.minX - b.p[0], 0, b.p[0] - bb.maxX), dz = Math.max(bb.minZ - b.p[2], 0, b.p[2] - bb.maxZ);
-        return Math.hypot(dx, dz) < 0.9;
+        const dx = Math.min(Math.max(b.p[0], bb.minX), bb.maxX) - b.p[0], dz = Math.min(Math.max(b.p[2], bb.minZ), bb.maxZ) - b.p[2], d = Math.hypot(dx, dz);
+        return d < 1 && dx * mx + dz * mz > d * 0.5; // heading for it, not just passing by
       });
       if (near && now - (b.lastDoor || 0) > 800) { b.lastDoor = now; toggleDoor(i, null); }
     }
