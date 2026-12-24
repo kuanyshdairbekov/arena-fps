@@ -154,21 +154,44 @@ SOLDIER.userData.look = 'rim';
         float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; a *= 0.5; } return v; }
+        float fbm3(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; } return v; }
+        // how much cloud there is at a point of the cloud layer: big soft shapes with ragged edges
+        float cumulus(vec2 p) { float big = fbm3(p * 0.35 + 11.0); return fbm(p + vec2(big, -big) * 1.3) * 0.75 + big * 0.42; }
         void main() {
-          float h = vDir.y;
-          vec3 hz = lookHaze(normalize(vDir)); // the same horizon the haze fades into
-          vec3 c = h > 0.0 ? mix(hz, top, pow(min(1.0, h * 1.6), 0.7)) : mix(hz, ground, min(1.0, -h * 4.0));
-          float s = max(0.0, dot(vDir, sunDir));
-          // drifting cumulus clouds, lit from the sun side
+          vec3 dir = normalize(vDir);
+          float h = dir.y;
+          vec3 hz = lookHaze(dir); // the same horizon the haze fades into
+          float s = max(0.0, dot(dir, sunDir));
+          vec3 c;
           if (h > 0.0) {
-            vec2 uv = vec2(40.0) + normalize(vDir).xz / (h + 0.15) * 1.4 + vec2(time * 0.004, time * 0.001);
-            float d = fbm(uv);
-            float cl = smoothstep(0.52, 0.78, d) * smoothstep(0.0, 0.22, h);
-            vec3 cc = mix(vec3(0.72, 0.75, 0.8), vec3(1.0, 0.98, 0.95), smoothstep(0.5, 0.9, fbm(uv * 1.7 + 3.0)) * 0.6 + s * 0.4);
-            c = mix(c, cc, cl * 0.9);
-          }
-          c += vec3(1.0, 0.9, 0.7) * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.12);
+            // deep blue overhead, paler lower down, and a warm band above the horizon on the sun's side
+            float up = pow(min(1.0, h * 1.5), 0.62);
+            c = mix(hz, mix(top * 1.25 + vec3(0.05, 0.07, 0.06), top * 0.82, smoothstep(0.25, 1.0, up)), up);
+            float low = exp(-h * 7.0);
+            c += vec3(1.0, 0.5, 0.2) * low * (0.1 + 0.45 * pow(s, 3.0)) + vec3(0.55, 0.3, 0.42) * low * 0.12 * (1.0 - s);
+            vec2 sdir = normalize(sunDir.xz + 1e-4);
+            float far = smoothstep(0.03, 0.3, h); // clouds melt into the haze near the horizon
+            // high thin streaks, lit pink-gold by the low sun
+            vec2 cu = dir.xz / (h + 0.3) * 1.1 + vec2(time * 0.0016, 0.0);
+            float ci = smoothstep(0.46, 0.8, fbm(vec2(cu.x * 0.9 + cu.y * 0.4, cu.y * 5.0 - cu.x * 0.7) + fbm3(cu * 0.5) * 1.2)) * smoothstep(0.4, 0.62, fbm3(cu * 0.22 + 5.0)) * far;
+            c = mix(c, mix(vec3(0.86, 0.66, 0.66), vec3(1.1, 0.74, 0.5), pow(s, 2.0)), ci * 0.34);
+            // heaped clouds: bright warm side towards the sun, cool blue-grey bellies, glowing rims near the sun
+            vec2 uv = vec2(40.0) + dir.xz / (h + 0.12) * 1.15 + vec2(time * 0.0035, time * 0.0009);
+            float d = cumulus(uv), cover = smoothstep(0.56, 0.7, d) * far;
+            if (cover > 0.003) {
+              float toSun = cumulus(uv + sdir * 0.22);
+              float lit = clamp(0.45 + (d - toSun) * 4.5, 0.0, 1.0);        // less cloud between here and the sun = brighter
+              float thick = smoothstep(0.56, 0.95, d);
+              vec3 shade = mix(vec3(0.42, 0.42, 0.56), vec3(0.27, 0.28, 0.4), thick) * (0.8 + 0.4 * up);
+              vec3 sunny = mix(vec3(1.05, 0.7, 0.44), vec3(0.98, 0.84, 0.68), up);
+              vec3 cc = mix(shade, sunny, lit * (0.6 + 0.4 * (1.0 - thick)));
+              cc += vec3(1.3, 0.75, 0.35) * pow(s, 8.0) * (1.0 - thick) * 0.8; // light shining through thin edges
+              cc = mix(hz * 1.05, cc, smoothstep(0.0, 0.3, h));
+              c = mix(c, cc, cover * 0.94);
+            }
+          } else c = mix(hz, ground, min(1.0, -h * 4.0));
+          c += vec3(1.0, 0.86, 0.62) * (pow(s, 700.0) * 4.0 + pow(s, 60.0) * 0.35 + pow(s, 10.0) * 0.14);
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -537,7 +560,7 @@ const waterMeshes = [];
       mat = hidden;
     } else {
       const kind = b.facade ? (DESERT_LOOK ? 'facadeDesert' : 'facade') : b.kind || KIND.get(b.color) || 'plaster';
-      worldUV(geo, w, h, d, TEX_SCALE[kind]);
+      if (kind !== 'crate') worldUV(geo, w, h, d, TEX_SCALE[kind]); // a crate shows one whole picture on each side
       if (kind === 'facade') { const uv = geo.attributes.uv, k = Math.round(w / 3.2) / (w / 3.2); for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * k); } // whole windows only
       mat = surfaceMat(kind, b.color);
     }

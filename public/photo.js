@@ -7,20 +7,27 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js?v=2'; // new addr
 const VILLA = {
   grass: 'leafy_grass', rooftile: 'clay_roof_tiles_02', asphalt: 'asphalt_02', brick: 'brick_wall_001', parquet: 'wood_floor', tiles: 'floor_tiles_06',
   plaster: 'white_plaster_rough_01', paving: 'rectangular_paving', planks: 'weathered_planks', stone: 'sandstone_blocks_08',
+  crate: 'hf_crate', leaf: 'hf_hedge', metal: 'hf_shutter',
 };
-const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02']); // matte all over: a plain roughness is enough
+// Crates, sandbags, the hedge and the garage shutter were pictures generated for this game (Higgsfield);
+// their relief maps are worked out from the picture, and they have no ARM map.
+const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags']); // matte all over: a plain roughness is enough
+const MIRROR = { hf_sandbags: [true, false], hf_shutter: [true, true] }; // not made to repeat: flipped at each repeat instead
+const ONCE = new Set(['hf_crate']); // one picture per face
 const DESERT = {
   sand: 'sand_01', sandstone: 'sandstone_blocks_08', stone: 'sandstone_blocks_08',
   plaster: 'white_plaster_rough_01', paving: 'rectangular_paving', planks: 'weathered_planks',
+  crate: 'hf_crate', sandbag: 'hf_sandbags',
 };
 // how strongly each box's own colour tints the photo (plaster is white, so it takes the colour)
 const TINT = { sand: 0.25, sandstone: 0.3, stone: 0.45, plaster: 0.45, facadeDesert: 0.45, paving: 0.2, planks: 0.45,
+  crate: 0.12, sandbag: 0.15, leaf: 0.12, metal: 0.25,
   grass: 0.75, rooftile: 0.2, asphalt: 0.15, brick: 0.3, parquet: 0.4, tiles: 0.35, facade: 0.55 };
 // some photos are darker than the colour they stand for
-const GAIN = { parquet: 1.25, facade: 1.1, planks: 1.7, plaster: 1.12, facadeDesert: 1.12 };
+const GAIN = { crate: 1.5, sandbag: 1.15, leaf: 1.1, metal: 1.05, parquet: 1.25, facade: 1.1, planks: 1.7, plaster: 1.12, facadeDesert: 1.12 };
 const VILLA_GAIN = { plaster: 1.12, facade: 1.12, paving: 1.5, stone: 1.35, grass: 1.25, rooftile: 1.25, parquet: 1.3, brick: 1.1 };
 // metres covered by one repeat of each photo
-export const PHOTO_SCALE = { sand: 3.5, sandstone: 2.4, stone: 2.4, plaster: 2.5, facadeDesert: 3.2, paving: 2.6, planks: 2, grass: 3.2, rooftile: 2.6, asphalt: 3.5, brick: 2, parquet: 2.4, tiles: 1.6, facade: 3.2 };
+export const PHOTO_SCALE = { sand: 3.5, sandstone: 2.4, stone: 2.4, plaster: 2.5, facadeDesert: 3.2, paving: 2.6, planks: 2, grass: 3.2, rooftile: 2.6, asphalt: 3.5, brick: 2, parquet: 2.4, tiles: 1.6, facade: 3.2, sandbag: 1.1, leaf: 1.3, metal: 2.4 };
 
 const img = (url) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
 
@@ -83,6 +90,10 @@ export async function loadPhoto(renderer, { low = false, villa = false } = {}) {
   for (const [kind, n] of Object.entries(SETS)) {
     const L = loaded[n];
     maps[kind] = { map: tex(L.diff, true), normalMap: tex(L.nor), arm: L.arm ? tex(L.arm) : null };
+    for (const t of [maps[kind].map, maps[kind].normalMap]) {
+      if (ONCE.has(n)) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      else if (MIRROR[n]) { if (MIRROR[n][0]) t.wrapS = THREE.MirroredRepeatWrapping; if (MIRROR[n][1]) t.wrapT = THREE.MirroredRepeatWrapping; }
+    }
   }
   // the house fronts: plaster with windows painted into the colour and normal maps
   {
