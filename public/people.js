@@ -585,5 +585,6 @@ export function applyHands(id, skin, side) {
   const L = lookOf(id, skin, side);
   MAT.glove.color.setHex(L.gloves ? 0x15161a : L.tone);
   MAT.gloveDark.color.setHex(L.gloves ? 0x0e0f12 : L.tone);
+  if (MAT.hand) { MAT.hand.color.copy(MAT.glove.color); MAT.hand.roughness = L.gloves ? 0.8 : 0.62; }
   MAT.sleeve.color.setHex(L.top);
 }
