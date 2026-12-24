@@ -2,6 +2,7 @@
 // blossom. One shared breeze moves them all. Only the trunks collide (see the map files).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lookPatch, lookKey } from './look.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const wind = { value: 0 };
@@ -10,15 +11,16 @@ export const blowWind = (now) => { wind.value = (now / 1000) % 6283; };
 // Leaves are lit by the direction the crown faces from both sides (light passes through a leaf),
 // and flutter: the further from the stem (uv.y), the more.
 function leafMaterial(opts, amp) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.62, side: THREE.DoubleSide, ...opts });
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.62, side: THREE.DoubleSide, userData: { look: 'leaf' }, ...opts });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.wind = wind;
     sh.vertexShader = 'uniform float wind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       { float g = wind * 1.1 + position.x * 0.35 + position.z * 0.27, k = ${amp.toFixed(3)} * (0.35 + uv.y);
         transformed += k * vec3(sin(g) + 0.4 * sin(wind * 3.1 + position.y * 3.0 + position.x * 2.0), 0.5 * sin(g * 1.7 + position.z * 1.5), cos(g * 0.8) * 0.7); }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    lookPatch(sh, m); // the shared look: baked light, haze, sunlight through the leaf
   };
-  m.customProgramCacheKey = () => 'leaf' + amp;
+  m.customProgramCacheKey = () => 'leaf' + amp + lookKey(m);
   return m;
 }
 function canvas(w, h, draw, repeat) {
