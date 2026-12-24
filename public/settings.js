@@ -14,6 +14,7 @@ export const DEFAULTS = {
   touchLayout: 'auto', // auto | android | ios
   crosshair: '#ffffff',
   showStats: true,
+  showRadar: true,
   graphics: 'auto',   // auto | high | low (applies after reload)
 };
 
@@ -43,6 +44,7 @@ const FIELDS = [
   { key: 'touchLayout', label: 'Раскладка кнопок (телефон)', type: 'select', options: [['auto', 'Авто'], ['android', 'Android'], ['ios', 'iOS']] },
   { key: 'crosshair', label: 'Цвет прицела', type: 'color' },
   { key: 'showStats', label: 'Показывать FPS и пинг', type: 'check' },
+  { key: 'showRadar', label: 'Показывать радар', type: 'check' },
   { key: 'graphics', label: 'Качество графики (после перезагрузки)', type: 'select', options: [['auto', 'Авто (рекомендуется)'], ['high', 'Ультра (мощный ПК)'], ['low', 'Низкое (быстрее)']] },
 ];
 

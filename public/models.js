@@ -246,6 +246,11 @@ function skin(rings, mat) {
   const pos = [], idx = [], n = rings[0].length;
   for (const r of rings) for (const p of r) pos.push(...p);
   for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) { const a = i * n + j, b = i * n + (j + 1) % n; idx.push(a, a + n, b, b, a + n, b + n); }
+  // faces must look outward whichever way the outline was drawn, or the near wall turns invisible
+  const all = rings.flat(), mid = [0, 1, 2].map((k) => all.reduce((s, p) => s + p[k], 0) / all.length);
+  let vol = 0;
+  for (let i = 0; i < idx.length; i += 3) { const [p, q, r] = [idx[i], idx[i + 1], idx[i + 2]].map((v) => all[v].map((x, k) => x - mid[k])); vol += p[0] * (q[1] * r[2] - q[2] * r[1]) + p[1] * (q[2] * r[0] - q[0] * r[2]) + p[2] * (q[0] * r[1] - q[1] * r[0]); }
+  if (vol < 0) idx.reverse();
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setIndex(idx);
   const flat = bg.toNonIndexed(); flat.computeVertexNormals();
   const uv = new Float32Array(flat.attributes.position.count * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = flat.attributes.position.getZ(i) * 5; uv[i * 2 + 1] = flat.attributes.position.getY(i) * 5; }

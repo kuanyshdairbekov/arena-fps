@@ -132,6 +132,10 @@
   body.touch #hud { bottom: auto; top: calc(8px + env(safe-area-inset-top)); left: 50%; right: auto; transform: translateX(-50%) scale(.8); transform-origin: top center; gap: 12px; }
   body.touch #killfeed { top: 92px; }
   body.touch .big { font-size: 26px; }
+  #radar { position: fixed; display: none; top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); width: clamp(150px, 24vh, 230px); height: clamp(150px, 24vh, 230px); pointer-events: none; }
+  body.radar #radar { display: block; }
+  body.radar:not(.touch) #stats { top: calc(20px + clamp(150px, 24vh, 230px) + env(safe-area-inset-top)); }
+  body.touch #radar { width: 108px; height: 108px; top: calc(74px + env(safe-area-inset-top)); left: calc(112px + env(safe-area-inset-left)); opacity: .92; }
   body.touch #stats { top: auto; bottom: calc(4px + env(safe-area-inset-bottom)); left: calc(12px + env(safe-area-inset-left)); }
   body.touch #hpbar { width: 120px; }
 
@@ -185,6 +189,7 @@
   <div id="flashbang"></div>
   <div id="killfeed"></div>
   <div id="center-msg"></div>
+  <canvas id="radar"></canvas>
   <div id="stats"></div>
   <div id="hud">
     <div class="hudbox">

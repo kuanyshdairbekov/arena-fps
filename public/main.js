@@ -15,6 +15,7 @@ import { buildDesertProps } from './props-desert.js';
 import { buildVillaProps } from './props-villa.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
+import { createRadar } from './radar.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
@@ -1293,6 +1294,7 @@ function onMessage(m) {
       for (const e of m.e) tracer(from, new THREE.Vector3().fromArray(e), sniper ? 0xffffff : 0xffe08a, sniper ? 0.25 : 0.08);
       play(m.w, { at: m.o, vol: 0.9, maxDist: 150 });
       { const r = remotes.get(m.id); if (r) r.kick = Math.min(1.5, r.kick + 1); }
+      radar.shot(m.id, performance.now());
       break;
     }
     case 'swing': {
@@ -1800,7 +1802,12 @@ let fpsAcc = 0, fpsFrames = 0, fps = 0, lastNadeShown = -1;
 const setText = (el, v) => { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } };
 const setHTML = (el, v) => { if (el._h !== v) { el._h = v; el.innerHTML = v; } };
 const setStyle = (el, k, v) => { if (el.style[k] !== v) el.style[k] = v; };
+const radar = createRadar(document.getElementById('radar'), { map: MAP, me, remotes, solids, isTouch: IS_TOUCH, pickupOn: (i) => pickupMeshes[i].visible });
+const bases = (MAP.teamSpawns || []).map((l, i) => ({ x: l.reduce((s, p) => s + p[0], 0) / l.length, z: l.reduce((s, p) => s + p[2], 0) / l.length, color: '#' + TEAM_COLOR[i].toString(16).padStart(6, '0') }));
 function updateHUD(now, dt) {
+  const radarOn = settings.showRadar && me.seq > 0 && !endShown;
+  document.body.classList.toggle('radar', radarOn);
+  if (radarOn) radar.update(now, { teams: teamMode, myTeam: me.team, foe: teamMode && me.team !== null ? bases[1 - me.team] : null });
   setText(ui.hp, me.hp);
   setStyle(ui.hpfill, 'width', `${me.hp}%`);
   setStyle(ui.hpfill, 'background', me.hp > 60 ? '#4ade80' : me.hp > 30 ? '#facc15' : '#ef4444');
@@ -1978,7 +1985,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
