@@ -31,7 +31,7 @@ function footPath(ph, duty, stride, v) {
 
 const up = new THREE.Vector3();
 export function initGait(r) {
-  Object.assign(r, { phase: Math.random(), vx: 0, vz: 0, ax: 0, az: 0, moveK: 0, airK: 0, landK: 0, legYaw: null, turning: false, kick: 0, twist: 0, t: Math.random() * 9 });
+  Object.assign(r, { phase: Math.random(), vx: 0, vz: 0, ax: 0, az: 0, moveK: 0, airK: 0, carryK: 0, hot: 0, headYaw: 0, landK: 0, legYaw: null, turning: false, kick: 0, twist: 0, t: Math.random() * 9 });
   for (const l of r.legs) l.hip.rotation.order = 'YZX';
 }
 
@@ -48,6 +48,8 @@ export function animatePerson(r, dt, vx, vz, air = false) {
   if (!air && wasAir > 0.55 && r.wasAirborne) r.landK = 1; // knees absorb the landing
   r.wasAirborne = air;
   r.landK *= Math.exp(-7 * dt);
+  if (r.kick > 0.05) r.hot = 1.2; // just fired: the weapon stays at the shoulder for a moment
+  r.hot = Math.max(0, r.hot - dt);
   r.kick *= Math.exp(-16 * dt);
 
   const ck = r.crouchK, yaw = r.group.rotation.y;
@@ -87,23 +89,39 @@ export function animatePerson(r, dt, vx, vz, air = false) {
   const hipY = 0.9 - drop + bob;
   const sway = Math.sin((r.phase - duty / 2) * Math.PI * 2 + Math.PI / 2) * lerp(0.022, 0.012, run) * r.moveK + Math.sin(r.t * 0.6) * 0.012 * (1 - r.moveK);
 
-  // Upper body: leans into the run and into speed changes, shoulders counter the hips
-  const gaitYaw = Math.sin(r.phase * Math.PI * 2) * 0.09 * r.moveK;
-  const lean = clamp(fwd * 0.014 + aF * 0.006, -0.1, 0.15) + ck * 0.42 + r.landK * 0.16;
-  const roll = clamp(-right * 0.008 - aR * 0.005, -0.09, 0.09);
+  // Upper body: leans into the run and into speed changes, the shoulders turn against the hips,
+  // the chest rises and falls with the breath when standing
+  const step = r.phase * Math.PI * 2;
+  const gaitYaw = Math.sin(step) * lerp(0.07, 0.15, run) * r.moveK;
+  const lean = clamp(fwd * 0.026 + aF * 0.007, -0.12, 0.26) * (1 - ck * 0.5) + ck * 0.42 + r.landK * 0.16;
+  const roll = clamp(-right * 0.012 - aR * 0.006, -0.12, 0.12);
+  const hipDrop = Math.sin(step + 0.6) * lerp(0.025, 0.05, run) * r.moveK; // the pelvis sinks on the side of the swinging leg
+  const shift = Math.sin(r.t * 0.6) * 0.03 * (1 - r.moveK); // standing: weight moves from one leg to the other
   r.torso.position.set(-sway, hipY, hipBack);
-  r.torso.rotation.set(-lean, gaitYaw + rel * 0.25 * r.moveK + r.twist, roll - sway * 0.8);
+  r.torso.rotation.set(-lean, gaitYaw + rel * 0.25 * r.moveK + r.twist, roll - sway * 0.8 + hipDrop + shift);
   up.set(0, 0.52, 0).applyEuler(r.torso.rotation).add(r.torso.position);
-  r.aim.position.set(up.x, up.y + Math.sin(r.phase * Math.PI * 4 + 0.8) * 0.008 * r.moveK, up.z + r.kick * 0.05);
-  r.aim.rotation.y = r.twist * 0.8 + gaitYaw * 0.35;
-  r.aim.rotation.z = roll * 0.6;
+  // Sprinting with nothing to shoot at, the weapon comes down across the chest; a shot brings it back up
+  r.carryK += ((v > 7.2 && r.hot <= 0 && !air && !ck ? 1 : 0) - r.carryK) * k(r.hot > 0 ? 18 : 5);
+  const carry = smooth(r.carryK);
+  // The arms and the weapon ride on the shoulders: they bounce twice per cycle and swing a little with each step
+  const armBob = Math.sin(step * 2 + 0.8) * lerp(0.008, 0.022, run) * r.moveK + breath * 2.5 * (1 - r.moveK);
+  const armSwing = Math.sin(step + 0.4) * lerp(0.008, 0.03, run) * r.moveK;
+  r.aim.position.set(up.x + armSwing * cos * 0.6, up.y + armBob - carry * 0.05, up.z + r.kick * 0.05 - armSwing * sin * 0.6);
+  r.aim.rotation.x = (r.pitch || 0) - carry * 0.42 + Math.sin(step * 2 + 1.4) * 0.03 * run * r.moveK - breath * 1.5 * (1 - r.moveK);
+  r.aim.rotation.y = r.twist * 0.8 - gaitYaw * 0.55 + carry * 0.5;
+  r.aim.rotation.z = roll * 0.6 + Math.sin(step) * 0.035 * run * r.moveK + carry * 0.12;
+  if (r.head) {
+    // The head stays on the target while the body works under it, and looks where the weapon points
+    const look = clamp(-(r.aim.rotation.x + carry * 0.42) * 0.6, -0.6, 0.7);
+    r.head.rotation.set(lean - look, -(gaitYaw + rel * 0.25 * r.moveK) * 0.85, -(roll - sway * 0.8 + hipDrop + shift) * 0.8, 'YXZ');
+  }
   r.tag.position.y = 2.25 - drop;
 
   const sr = Math.sin(rel), cr = Math.cos(rel), inv = v > 0.01 ? 1 / v : 0;
   r.legs.forEach((l, i) => {
     const ph = (r.phase + i * 0.5) % 1;
     const p = footPath(ph, duty, stride, v);
-    const mk = r.moveK, step = r.turning ? 1 - mk : 0;
+    const mk = r.moveK, turnStep = r.turning ? 1 - mk : 0;
     // standing: feet apart, one a little ahead; crouching spreads them front to back
     const idleF = (i ? -0.07 : 0.09) + (i ? -0.36 : 0.16) * ck;
     const spread = l.side * (0.1 + 0.035 * (1 - mk) + 0.04 * ck);
@@ -111,7 +129,7 @@ export function animatePerson(r, dt, vx, vz, air = false) {
     // idle offset lives in the frame of the feet, which may lag behind the body
     const ox = spread, oz = -idleF * (1 - mk);
     tx += ox * cr + oz * sr; tz += -ox * sr + oz * cr;
-    let ty = SOLE + p.y * mk + step * Math.max(0, Math.sin(ph * Math.PI * 2)) * 0.09;
+    let ty = SOLE + p.y * mk + turnStep * Math.max(0, Math.sin(ph * Math.PI * 2)) * 0.09;
     let pitch = p.pitch * mk * (back ? -0.5 : 1);
     if (r.airK > 0.01) { // jumping: legs tuck, one ahead of the other
       const a = r.airK;
@@ -158,6 +176,7 @@ export function animateDeath(r, dt) {
   up.set(0, 0.52, 0).applyEuler(r.torso.rotation).add(r.torso.position);
   r.aim.position.copy(up);
   r.aim.rotation.set(-0.7 * buckle * F.x * (1 - settle * 0.6), F.yaw * buckle, F.z * settle);
+  if (r.head) r.head.rotation.set(0.35 * buckle * F.x, F.z * settle * 0.5, 0);
   r.legs.forEach((l, i) => {
     const b = kneel + settle * (i ? 0.1 : 0.25 + F.bend * 0.3);
     l.hip.position.set(l.side * 0.092, hipY, 0);

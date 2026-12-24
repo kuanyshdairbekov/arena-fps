@@ -14,7 +14,9 @@ const C = {
   teal: 0x2f8f8c, red: 0xa8322c, blue: 0x2f5f8a, gold: 0xc99a2e, green: 0x4f7a4a, well: 0xa09a90,
 };
 
-const boxes = [], deco = [], props = [];
+import { modelPlacer } from './map-models.js';
+
+const boxes = [], deco = [], props = [], models = [];
 function box(x0, x1, y0, y1, z0, z1, color, extra = {}) {
   boxes.push({
     minX: Math.min(x0, x1), maxX: Math.max(x0, x1),
@@ -224,6 +226,20 @@ for (const [x0, z0, x1, z1, y] of [[-14, -22.5, -6, -22.5, 3.3], [8, -18, 18.2, 
 }
 prop('laundry', 8, 5.2, -38.5, { to: [18, -38.5], south: { to: [-18, 38.5] } });
 
+// ---------- Modelled clutter (map-models.js), the same on both banks ----------
+const placeOne = modelPlacer(models, (x0, x1, y0, y1, z0, z1) => box(x0, x1, y0, y1, z0, z1, C.plank, { hidden: true, model: true }));
+const place = (name, x, z, o = {}) => { placeOne(name, x, z, o); placeOne(name, -x, -z, { ...o, turn: ((o.turn || 0) + 2) % 4 }); };
+place('cart', 13, -15, { turn: 1 });                                  // a handcart left in the palm street
+place('cart', -40, -27.5, { turn: 1 });
+place('barrel', -45.2, -20.6); place('barrel', -44.4, -20.9);
+place('barrel', -17.2, -44.2); place('barrel', 9.2, -40.6); place('barrel', 9.9, -41.3);
+place('barrel', -33.2, -17); place('barrel', -32.4, -16.8);
+place('tyres', -21, -48.6); place('tyres', 33.2, -48.2);
+place('bench', 14, -11.3); place('bench', -25, -11.3); place('bench', -26, -34.8, { turn: 0 }); place('bench', 44.9, -30, { turn: 3 });
+place('barrel', 30.6, -11.5); place('barrel', 8.6, -12.6); place('barrel', -15, -11.4); place('tyres', 44.8, -40);
+place('pots', 12.5, -51.5); place('pots', -44.6, -14);
+place('pots', 16.6, -27.5, { turn: 3 }); place('pots', -36, -11, { turn: 2 }); place('pots', 21.5, -11);
+
 // ---------- Ground markings ----------
 function floor(x0, x1, z0, z1, color, kind, y, extra) {
   deco.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, color, kind, y, ...extra });
@@ -255,6 +271,7 @@ export const DESERT = {
   boxes,
   deco,
   props,
+  models,
   spawns: both([
     [-29, 0, -51], [5, 0, -51], [35, 0, -50], [-42, 0, -30], [-10, 0, -22], [-30, 0, -33],
     [-16, 3.6, -26], [13, 0, -24], [23, 3, -24], [41, 0, -34], [-42, BED, 0], [-30, 0, -9],

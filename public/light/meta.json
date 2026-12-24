@@ -1,7 +1,7 @@
 {
  "villa": {
-  "file": "villa-000729ac.png",
-  "hash": "000729ac",
+  "file": "villa-a9307a8d.png",
+  "hash": "a9307a8d",
   "min": [
    -44,
    -2.5,
@@ -17,8 +17,8 @@
   "max": 3
  },
  "desert": {
-  "file": "desert-ef590ad5.png",
-  "hash": "ef590ad5",
+  "file": "desert-cb44abc2.png",
+  "hash": "cb44abc2",
   "min": [
    -52,
    -5,

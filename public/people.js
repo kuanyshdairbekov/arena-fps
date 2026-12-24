@@ -317,6 +317,7 @@ function buildHead(torso, L, accent) {
   if (L.hat === 'snapbackBack') HATS.snapback(head, F, accent, true);
   else if (L.hat) HATS[L.hat](head, F, accent);
   add(torso, loft([[0.54, 0.075, 0.06, 0.08, 0, 0.012], [0.59, L.f ? 0.047 : 0.06, 0.052, 0.06, 0, 0.012], [0.65, L.f ? 0.043 : 0.056, 0.048, 0.055, 0, 0.012], [0.72, L.f ? 0.046 : 0.058, 0.045, 0.055, 0, 0.018]], { seg: 16 }), skin);
+  return head;
 }
 
 // Torso cross-sections from the hem to the collar; `grow` puffs up outer layers
@@ -452,7 +453,7 @@ export function buildPerson(rig, accentColor, skin, id = 0, side = 0) {
     const knee = hip.children.find((o) => !o.isMesh);
     return { hip, knee, foot: knee.children.find((o) => !o.isMesh), side: i ? 1 : -1 };
   });
-  return { legs, torso, accent: plain(accentColor.getHex()), look };
+  return { legs, torso, head: torso.children.find((o) => !o.isMesh), accent: plain(accentColor.getHex()), look };
 }
 function build(rig, accentColor, skin, id, side) {
   const L = lookOf(id, skin, side), f = L.f;
@@ -486,10 +487,10 @@ function build(rig, accentColor, skin, id, side) {
     torso.add(rbox(0.045, 0.032, 0.008, plain(0xd8b04a), 0, 0.045, -0.115, 0.003));
     dressGang(torso, L, accent);
   } else dressPolice(torso, L, accent);
-  buildHead(torso, L, accent);
+  const head = buildHead(torso, L, accent);
   for (const { hip, knee, foot } of legs) { bakeNode(hip, [knee], { atlas: true }); bakeNode(knee, [foot], { atlas: true }); foot.children[0].position.y = 0.4; bakeNode(foot, [], { atlas: true }); foot.children.filter((o) => !o.isMesh).forEach((o) => foot.remove(o)); }
-  bakeNode(torso, [], { atlas: true });
-  return { look: L };
+  bakeNode(torso, [head], { atlas: true }); bakeNode(head, [], { atlas: true }); // the head turns on its own (gait.js)
+  return { look: L, head };
 }
 
 // ---------------- arms ----------------

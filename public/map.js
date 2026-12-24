@@ -6,6 +6,7 @@
 // a garage, a gazebo, and a back garden with a sunken pool and a pool house.
 
 import { DESERT } from './map-desert.js';
+import { modelPlacer } from './map-models.js';
 
 export const C = {
   house: 0xd9cba3, inner: 0xc9b48a, wood: 0x7a5a3a, roof: 0x9c4a32,
@@ -21,6 +22,7 @@ export const C = {
 
 const boxes = [];
 const deco = []; // visual-only, no collision
+const models = []; // modelled props, see map-models.js
 
 function box(x0, x1, y0, y1, z0, z1, color) {
   const b = {
@@ -289,6 +291,74 @@ deco.push({ minX: -3, maxX: 3, minZ: -6, maxZ: 30.6, color: 0x8b8378, kind: 'pav
 deco.push({ minX: -38, maxX: -16, minZ: -47, maxZ: -30, color: 0x4a7a3a });
 deco.push({ minX: 18, maxX: 38, minZ: -36, maxZ: -30, color: 0x4a7a3a });
 
+// ---------- Modelled furniture and clutter ----------
+const place = modelPlacer(models, (x0, x1, y0, y1, z0, z1) => { box(x0, x1, y0, y1, z0, z1, C.wood).look = 'model'; });
+// Hall: plants by the door, a clock, armchairs at the foot of the stairs, a statue seen between the flights
+place('plant', -2.5, -6.8); place('plant', 2.5, -6.8);
+place('clock', 4.6, -7.1, { turn: 3 });
+place('armchair', -4.2, -11.6, { turn: 1 }); place('armchair', 4.2, -11.6, { turn: 3 });
+place('lamp', -4.4, -12.25); place('lamp', 4.4, -12.25);
+place('dresser', -4.5, -7.3, { turn: 1 });
+place('bench', -3.4, -23.2, { turn: 2 }); place('bench', 3.4, -21.2, { turn: 2 });
+place('statue', 0, -25.3);
+// Gallery above the hall: a grand piano by the balcony door
+place('piano', -3.3, -8.1, { turn: 1, y: F2 });
+// Dining room: chairs along the table, a cabinet, an armchair by the fireplace
+for (const z of [-18.9, -17.63, -16.37, -15.1]) { place('chair', -10.55, z, { turn: 1 }); place('chair', -8.45, z, { turn: 3 }); }
+place('wardrobe', -13.4, -12.6, { turn: 1 });
+place('armchair', -11.5, -23.2, { turn: 3 }); place('armchair', -11.7, -21.2, { turn: 3 });
+place('lamp', -13.3, -21.3);
+place('dresser', -5.5, -14, { turn: 3 }); place('dresser', -13.45, -8.2, { turn: 1 });
+place('wardrobe', -5.55, -17.5, { turn: 3 }); place('plant', -5.7, -19.3); place('clock', -13.55, -14.6, { turn: 1 }); place('plant', -13.3, -19.2);
+place('plant', -13.2, -25.2); place('plant', -5.8, -6.8);
+// Kitchen: fridge, a small table to eat at
+place('fridge', 13.3, -14.6, { turn: 3 }); place('stove', 13.4, -16.4, { turn: 3 });
+place('dresser', 5.7, -15, { turn: 1 }); place('wardrobe', 5.55, -18, { turn: 1 }); place('barrel', 5.65, -20.6);
+place('chair', 8.45, -15.3, { turn: 1 }); place('chair', 8.45, -16.7, { turn: 1 }); place('plant', 13.2, -7);
+cbox(11.6, -7.7, 1.2, 1.2, 0.8, 0, C.wood).look = 'table';
+place('chair', 10.55, -7.7, { turn: 1 }); place('chair', 11.6, -8.75);
+place('plant', 5.8, -6.8);
+// Library
+place('chair', -10.5, -12.95, { y: F2 });
+place('armchair', -12.9, -13.9, { turn: 1, y: F2 }); place('lamp', -13.3, -14.7, { y: F2 });
+place('coffee', -11.6, -14.1, { turn: 1, y: F2 });
+place('armchair', -6, -17.5, { turn: 3, y: F2 }); place('dresser', -5.5, -19.5, { turn: 3, y: F2 });
+place('clock', -5.4, -15, { turn: 3, y: F2 });
+place('plant', -5.8, -6.8, { y: F2 });
+// Bedroom
+place('wardrobe', 13.4, -13.6, { turn: 3, y: F2 });
+place('armchair', 12.9, -7.1, { turn: 3, y: F2 }); place('lamp', 13.3, -8, { y: F2 });
+place('coffee', 9, -9.5, { y: F2 }); place('lamp', 7, -11.3, { y: F2 });
+place('dresser', 13.45, -23.5, { turn: 3, y: F2 }); place('dresser', 6.5, -25.4, { y: F2 });
+cbox(13.25, -18.5, 1, 1.8, 0.8, F2, C.wood).look = 'table'; place('chair', 12.35, -18.5, { turn: 1, y: F2 }); // writing desk under the window
+place('armchair', 11.3, -9.5, { turn: 3, y: F2 }); place('armchair', 6.7, -9.5, { turn: 1, y: F2 });
+place('wardrobe', 11, -25.4, { y: F2 }); place('lamp', 12.1, -22, { y: F2 }); place('lamp', 8.9, -22, { y: F2 });
+place('plant', 13.2, -25.2, { y: F2 });
+// Portico and courtyard
+place('plant', -4.4, -5.2); place('plant', 4.4, -5.2);
+place('statue', -15, 15); place('statue', 17, 4, { turn: 3 });
+place('bench', -5.5, 8, { turn: 3 }); place('bench', 5.5, 8, { turn: 1 }); place('bench', -21, 18, { turn: 1 }); place('bench', 0, 20.5, { turn: 2 });
+place('pots', -8.2, 2.2); place('pots', 21.5, 21.5, { turn: 2 });
+// Gazebo
+place('chair', -30, 6.7); place('chair', -31.3, 8, { turn: 1 }); place('chair', -28.7, 8, { turn: 3 });
+place('pots', -31.4, 11.1);
+// Garage
+place('tyres', 36.9, 3.2); place('tyres', 35.9, 3.05); place('tyres', 26, 3.1);
+place('barrel', 37.1, 10.4); place('barrel', 37.1, 11.3); place('barrel', 25.6, 14.9);
+place('workbench', 37.2, 6.5, { turn: 3 }); place('workbench', 31, 15.2, { turn: 2 });
+// Side yards
+place('barrel', 27.3, -8); place('barrel', -32.3, -8.9); place('barrel', -26.6, -22.3);
+place('cart', -28, -40.8, { turn: 1 });
+place('statue', -19, -33, { turn: 1 });
+// Pool and pool house
+place('pots', 11.5, -30.9); place('pots', -10.6, -42.3, { turn: 2 });
+place('plant', -10.3, -30.9); place('plant', 10.3, -42.3);
+place('chair', 26.95, -42.5, { turn: 1 }); place('chair', 29.05, -42.5, { turn: 3 });
+place('fridge', 33.35, -39, { turn: 3 });
+place('armchair', 23.2, -45, { turn: 1 });
+place('plant', 33.2, -41.5); place('lamp', 22.7, -38.8);
+place('bench', -12, -29.6); place('bench', 5, -43.6, { turn: 2 }); place('bench', -28, -34.5, { turn: 1 });
+
 const VILLA = {
   id: 'villa',
   name: 'Вилла',
@@ -300,6 +370,7 @@ const VILLA = {
   doors,
   boxes, // everything solid, including the ground pieces (flag `ground`)
   deco,
+  models,
   // [x, y, z]
   spawns: [
     [-12, 0, 27], [12, 0, 27], [0, 0, 27],
