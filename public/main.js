@@ -9,7 +9,6 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDesertProps } from './props-desert.js';
 import { buildVillaProps } from './props-villa.js';
@@ -17,11 +16,13 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
 import { createRadar } from './radar.js';
 import { buildTrees } from './nature.js';
-import { bakeNode, lampModel, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
+import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
+import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from './look.js';
+import { sunPosition } from './light/sun.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -111,10 +112,10 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 // in the desert, warm light bounces up from the sand
-scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xffe9d0, 0xa87c4c, 0.95) : new THREE.HemisphereLight(0xe6eeff, 0xa89a84, 1.0));
-const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffd9a0 : 0xffe6c4, DESERT_LOOK ? 3.4 : 3.0);
-if (DESERT_LOOK) sun.position.set(50, 42, 24); // late afternoon: lower sun, longer shadows
-else sun.position.set(34, 52, 18);
+// Golden hour: a strong warm sun against cool, much weaker skylight, so shadows read clearly
+scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xdfe6f5, 0xa87c4c, 0.5) : new THREE.HemisphereLight(0xd6e4ff, 0x8f9a72, 0.5));
+const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffc284 : 0xffc07e, DESERT_LOOK ? 4.6 : 4.5);
+sun.position.set(...sunPosition(DESERT_LOOK)); // late afternoon: low sun, long shadows (shared with the light bake)
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
 const SHADOW = IS_TOUCH || LOW ? 1024 : 2048;
@@ -124,6 +125,18 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 
+// The look: baked bounced light, haze, tone curve and grade (look.js). Set up before anything is drawn.
+const gfx = initLook(renderer, {
+  map: MAP, low: LOW,
+  sun: sun.position.clone().sub(sun.target.position), sunColor: new THREE.Color(DESERT_LOOK ? 0xffb268 : 0xffb060),
+  horizon: new THREE.Color(HORIZON),
+  // haze: thickness per metre, how fast it thins with height, glow towards the sun, ground level
+  air: DESERT_LOOK ? [0.006, 0.07, 0.9, -4] : [0.0042, 0.06, 0.9, 0],
+  tone: DESERT_LOOK ? [1.28, 0.3, 0.34] : [1.32, 0.3, 0.34], // saturation, contrast, vignette
+  shade: [0.9, 0.98, 1.12], lit: [1.06, 1.0, 0.92], // cool shadows, warm lights
+});
+SOLDIER.userData.look = 'rim';
+
 // Sky: vertical gradient dome with a soft glow around the sun
 {
   const sunDir = sun.position.clone().sub(sun.target.position).normalize();
@@ -132,28 +145,53 @@ scene.add(sun, sun.target);
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color(DESERT_LOOK ? 0x4f86c6 : 0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
+        top: { value: new THREE.Color(DESERT_LOOK ? 0x3d74bd : 0x2f66b8) }, horizon: { value: new THREE.Color(HORIZON) },
         ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir }, time: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunDir; uniform float time; varying vec3 vDir;
+        ${LOOK_SKY_GLSL}
         float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; a *= 0.5; } return v; }
+        float fbm3(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; } return v; }
+        // how much cloud there is at a point of the cloud layer: big soft shapes with ragged edges
+        float cumulus(vec2 p) { float big = fbm3(p * 0.35 + 11.0); return fbm(p + vec2(big, -big) * 1.3) * 0.75 + big * 0.42; }
         void main() {
-          float h = vDir.y;
-          vec3 c = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -h * 4.0));
-          float s = max(0.0, dot(vDir, sunDir));
-          // drifting cumulus clouds, lit from the sun side
+          vec3 dir = normalize(vDir);
+          float h = dir.y;
+          vec3 hz = lookHaze(dir); // the same horizon the haze fades into
+          float s = max(0.0, dot(dir, sunDir));
+          vec3 c;
           if (h > 0.0) {
-            vec2 uv = vec2(40.0) + normalize(vDir).xz / (h + 0.15) * 1.4 + vec2(time * 0.004, time * 0.001);
-            float d = fbm(uv);
-            float cl = smoothstep(0.52, 0.78, d) * smoothstep(0.0, 0.22, h);
-            vec3 cc = mix(vec3(0.72, 0.75, 0.8), vec3(1.0, 0.98, 0.95), smoothstep(0.5, 0.9, fbm(uv * 1.7 + 3.0)) * 0.6 + s * 0.4);
-            c = mix(c, cc, cl * 0.9);
-          }
-          c += vec3(1.0, 0.9, 0.7) * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.25);
+            // deep blue overhead, paler lower down, and a warm band above the horizon on the sun's side
+            float up = pow(min(1.0, h * 1.5), 0.62);
+            c = mix(hz, mix(top * 1.25 + vec3(0.05, 0.07, 0.06), top * 0.82, smoothstep(0.25, 1.0, up)), up);
+            float low = exp(-h * 7.0);
+            c += vec3(1.0, 0.5, 0.2) * low * (0.1 + 0.45 * pow(s, 3.0)) + vec3(0.55, 0.3, 0.42) * low * 0.12 * (1.0 - s);
+            vec2 sdir = normalize(sunDir.xz + 1e-4);
+            float far = smoothstep(0.03, 0.3, h); // clouds melt into the haze near the horizon
+            // high thin streaks, lit pink-gold by the low sun
+            vec2 cu = dir.xz / (h + 0.3) * 1.1 + vec2(time * 0.0016, 0.0);
+            float ci = smoothstep(0.46, 0.8, fbm(vec2(cu.x * 0.9 + cu.y * 0.4, cu.y * 5.0 - cu.x * 0.7) + fbm3(cu * 0.5) * 1.2)) * smoothstep(0.4, 0.62, fbm3(cu * 0.22 + 5.0)) * far;
+            c = mix(c, mix(vec3(0.86, 0.66, 0.66), vec3(1.1, 0.74, 0.5), pow(s, 2.0)), ci * 0.34);
+            // heaped clouds: bright warm side towards the sun, cool blue-grey bellies, glowing rims near the sun
+            vec2 uv = vec2(40.0) + dir.xz / (h + 0.12) * 1.15 + vec2(time * 0.0035, time * 0.0009);
+            float d = cumulus(uv), cover = smoothstep(0.56, 0.7, d) * far;
+            if (cover > 0.003) {
+              float toSun = cumulus(uv + sdir * 0.22);
+              float lit = clamp(0.45 + (d - toSun) * 4.5, 0.0, 1.0);        // less cloud between here and the sun = brighter
+              float thick = smoothstep(0.56, 0.95, d);
+              vec3 shade = mix(vec3(0.42, 0.42, 0.56), vec3(0.27, 0.28, 0.4), thick) * (0.8 + 0.4 * up);
+              vec3 sunny = mix(vec3(1.05, 0.7, 0.44), vec3(0.98, 0.84, 0.68), up);
+              vec3 cc = mix(shade, sunny, lit * (0.6 + 0.4 * (1.0 - thick)));
+              cc += vec3(1.3, 0.75, 0.35) * pow(s, 8.0) * (1.0 - thick) * 0.8; // light shining through thin edges
+              cc = mix(hz * 1.05, cc, smoothstep(0.0, 0.3, h));
+              c = mix(c, cc, cover * 0.94);
+            }
+          } else c = mix(hz, ground, min(1.0, -h * 4.0));
+          c += vec3(1.0, 0.86, 0.62) * (pow(s, 700.0) * 4.0 + pow(s, 60.0) * 0.35 + pow(s, 10.0) * 0.14);
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -182,12 +220,12 @@ const PHOTO = await import('./photo.js')
   .catch((e) => { console.warn('photo materials', e); return null; });
 if (PHOTO) {
   scene.environment = PHOTO.env;
-  scene.environmentIntensity = 0.9;
-  // turn the panorama so its sun sits where our sun is, and match the sun's height
-  const el = Math.min(0.75, Math.max(0.35, PHOTO.sunEl)), az = Math.atan2(sun.position.z, sun.position.x), d = sun.position.length();
-  sun.position.set(Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(az) * Math.cos(el) * d);
-  scene.environmentRotation.y = az - PHOTO.sunAz;
+  scene.environmentIntensity = 0.5;
+  // turn the panorama so its sun sits where our sun is
+  scene.environmentRotation.y = Math.atan2(sun.position.z, sun.position.x) - PHOTO.sunAz;
 }
+
+await gfx.load().catch((e) => console.warn('baked light', e));
 
 // Post-processing: ground-truth ambient occlusion, soft bloom on bright lights, MSAA
 let composer = null;
@@ -210,22 +248,10 @@ if (HIGH) {
   };
   composer.addPass(ao);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.5, 1.0));
-  composer.addPass(new OutputPass());
-  // light colour grading: a touch less saturation, more contrast, warm tint, vignette
-  composer.addPass(new ShaderPass({
-    uniforms: { tDiffuse: { value: null } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
-      void main() {
-        vec3 c = texture2D(tDiffuse, vUv).rgb;
-        float l = dot(c, vec3(0.299, 0.587, 0.114));
-        c = mix(vec3(l), c, 0.86);
-        c = (c - 0.5) * 1.07 + 0.5;
-        c *= vec3(1.03, 1.0, 0.96);
-        c *= mix(0.74, 1.0, smoothstep(0.85, 0.3, length(vUv - 0.5)));
-        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
-      }`,
-  }));
+  // the same tone curve and colour grade as without post-processing (look.js)
+  const out = new ShaderPass(LOOK_OUTPUT_SHADER);
+  out.material.toneMapped = false;
+  composer.addPass(out);
   composer.setSize(w, h);
 }
 
@@ -463,7 +489,7 @@ function surfaceMat(kind, color, extra = {}) {
   const key = `${kind}|${color}|${JSON.stringify(extra)}`;
   if (!matCache.has(key)) {
     const t = texOf(kind);
-    matCache.set(key, new THREE.MeshStandardMaterial({ color, map: t, bumpMap: t, bumpScale: BUMP[kind] ?? 1, roughness: 0.88, ...extra }));
+    matCache.set(key, new THREE.MeshStandardMaterial({ color, map: t, bumpMap: t, bumpScale: BUMP[kind] ?? 1, roughness: 0.88, userData: { look: 'world' }, ...extra }));
   }
   return matCache.get(key);
 }
@@ -495,7 +521,7 @@ const waterMeshes = [];
       if (kind) {
         const uv = geo.attributes.uv, s = TEX_SCALE[kind];
         for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / s, (uv.getY(i) * h) / s);
-        mat = surfaceMat(kind, kind === 'grass' ? (PHOTO ? 0x6fa04a : 0x587a3a) : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+        mat = surfaceMat(kind, kind === 'grass' ? (PHOTO ? 0x4f9a2e : 0x587a3a) : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
       } else {
         mat = new THREE.MeshStandardMaterial({ color: d.color, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
       }
@@ -517,7 +543,7 @@ const waterMeshes = [];
     let mat;
     if (b.ground) {
       worldUV(geo, w, h, d, TEX_SCALE[MAP.groundKind]);
-      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? (PHOTO ? 0x86a05a : 0x5d7440) : b.color, { roughness: 1 });
+      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? (PHOTO ? 0x5f9a3a : 0x5d7440) : b.color, { roughness: 1 });
     } else if (b.car) {
       const car = carModel(w, d, b.color, { rack: !!b.rack, roof: b.roof });
       car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
@@ -534,7 +560,7 @@ const waterMeshes = [];
       mat = hidden;
     } else {
       const kind = b.facade ? (DESERT_LOOK ? 'facadeDesert' : 'facade') : b.kind || KIND.get(b.color) || 'plaster';
-      worldUV(geo, w, h, d, TEX_SCALE[kind]);
+      if (kind !== 'crate') worldUV(geo, w, h, d, TEX_SCALE[kind]); // a crate shows one whole picture on each side
       if (kind === 'facade') { const uv = geo.attributes.uv, k = Math.round(w / 3.2) / (w / 3.2); for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * k); } // whole windows only
       mat = surfaceMat(kind, b.color);
     }
@@ -554,6 +580,7 @@ const trees = buildTrees(scene, MAP.boxes, { rnd, shots: worldMeshes, low: IS_TO
 if (PHOTO) PHOTO.mod.contactShadows(scene, MAP.boxes);
 const villa = DESERT_LOOK ? null : buildVillaProps(scene, MAP, { surfaceMat, scaleOf: (k) => TEX_SCALE[k], rnd, shots: worldMeshes, low: IS_TOUCH || LOW });
 if (villa) for (const w of waterMeshes) { const uv = w.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 2); w.material = villa.waterMat(0x2f93ad, 0.62); }
+waterMeshes.forEach((w, i) => gfx.setWaterLevel(i, MAP.id === 'villa' ? -0.45 : w.userData.y)); // for the light patterns under water
 const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
@@ -581,7 +608,7 @@ const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, 
     const s = 0.6 + rnd() * 0.7;
     m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
     inst.setMatrixAt(n, m4);
-    inst.setColorAt(n, col.setHSL(0.2 + rnd() * 0.06, 0.38 + rnd() * 0.15, 0.34 + rnd() * 0.16));
+    inst.setColorAt(n, col.setHSL(0.24 + rnd() * 0.06, 0.5 + rnd() * 0.15, 0.3 + rnd() * 0.14));
     n++;
   }
   inst.count = n;
@@ -1982,11 +2009,12 @@ function frame(tick) {
   updateHUD(now, dt);
   scene.userData.sky.material.uniforms.time.value = now / 1000;
   adaptQuality(dt);
+  gfx.update(dt, now, camera);
   renderer.shadowMap.needsUpdate = (shadowTick++ & 1) === 0;
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
