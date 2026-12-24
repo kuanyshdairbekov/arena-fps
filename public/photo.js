@@ -102,7 +102,7 @@ export async function loadPhoto(renderer, { low = false, villa = false } = {}) {
       cache.set(key, new THREE.MeshStandardMaterial({
         color: white.clone().lerp(new THREE.Color(color), TINT[kind]).multiplyScalar((villa && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
-        roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, ...extra,
+        roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world' }, ...extra,
       }));
     }
     return cache.get(key);

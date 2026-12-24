@@ -1,0 +1,254 @@
+// The look of the game: everything that decides how lit surfaces end up as colours on screen.
+//
+// - Baked bounced light (see scripts/bake-light.js): ambient light is dimmed indoors, in corners
+//   and under roofs, and brightened beside sunlit walls. Reflections of the sky fade indoors too.
+// - Air: haze that thickens with distance and thins with height, glowing towards the sun, and
+//   ending in exactly the colour the sky has at the horizon.
+// - Film: one tone curve and colour grade for every quality level, with a soft vignette, and the
+//   eye getting used to the dark indoors.
+// - Surface detail: large soft stains so repeated photo textures stop looking tiled, a rim of
+//   skylight on people, sunlight glowing through leaves, moving light patterns under water.
+//
+// It works by adding to the shaders three.js writes for its own materials, so every material in
+// the game gets it without being touched: the pieces below are spliced in when a shader is built.
+import * as THREE from 'three';
+import { LIGHT } from './light/index.js';
+import { boxesHash } from './light/sun.js';
+
+const neutral = () => { // a 1x1x1 grid that changes nothing, used until the baked one is loaded
+  const t = new THREE.Data3DTexture(new Uint8Array([147, 147, 147, 255]), 1, 1, 1);
+  t.needsUpdate = true;
+  return t;
+};
+const U = {
+  uLookVolA: { value: neutral() }, uLookVolB: { value: neutral() },
+  uLookVolMin: { value: new THREE.Vector3() }, uLookVolInv: { value: new THREE.Vector3(1, 1, 1) }, uLookVolMax: { value: 3 },
+  uLookSun: { value: new THREE.Vector3(0, 1, 0) }, uLookSunCol: { value: new THREE.Color(1, 0.85, 0.6) },
+  uLookHaze: { value: new THREE.Color(1, 1, 1) }, uLookAir: { value: new THREE.Vector4(0.004, 0.05, 0.5, 0) },
+  uLookRes: { value: new THREE.Vector4(1, 1, 1, 1) }, uLookExp: { value: 1 }, uLookTime: { value: 0 },
+  uLookTone: { value: new THREE.Vector4(1.1, 0.25, 0.3, 0) }, // saturation, contrast, vignette, unused
+  uLookShade: { value: new THREE.Color(1, 1, 1) }, uLookLit: { value: new THREE.Color(1, 1, 1) },
+  uLookWater: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uLookWaterY: { value: new THREE.Vector4(-99, -99, -99, -99) },
+};
+
+// ---------- shader pieces ----------
+const HAZE = /* glsl */`
+uniform vec3 uLookSun; uniform vec3 uLookSunCol; uniform vec3 uLookHaze; uniform vec4 uLookAir;
+// colour of thick haze seen in direction dir: the horizon, brighter and warmer towards the sun
+vec3 lookHaze(vec3 dir) {
+  float s = max(dot(dir, uLookSun), 0.0);
+  return uLookHaze + uLookSunCol * (pow(s, 6.0) * 0.6 + pow(s, 40.0)) * uLookAir.z;
+}`;
+// For the sky dome's own shader (main.js), so sky and haze share one horizon
+export const LOOK_SKY_GLSL = HAZE;
+
+const GRADE = /* glsl */`
+uniform float uLookExp; uniform vec4 uLookRes; uniform vec4 uLookTone; uniform vec3 uLookShade; uniform vec3 uLookLit;
+vec3 lookGrade(vec3 c, vec2 uv) {
+  c = ACESFilmicToneMapping(c * uLookExp);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c *= mix(uLookShade, uLookLit, smoothstep(0.02, 0.55, l));        // cooler shadows, warmer lights
+  l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  c = mix(vec3(l), c, 1.0 + (uLookTone.x - 1.0) * (1.0 - sat));     // richer colour, most where it is dull
+  vec3 s = sqrt(clamp(c, 0.0, 1.0));
+  s = mix(s, s * s * (3.0 - 2.0 * s), uLookTone.y);                 // a little more contrast
+  c = s * s;
+  vec2 q = uv - 0.5;
+  c *= 1.0 - uLookTone.z * smoothstep(0.12, 0.75, dot(q, q) * 1.6); // darker corners
+  // one step of noise hides banding in the sky
+  c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  return max(c, 0.0);
+}
+vec3 CustomToneMapping( vec3 color ) { return lookGrade(color, gl_FragCoord.xy * uLookRes.zw); }`;
+
+const PARS_VERTEX = 'varying vec3 vLookPos;\n';
+const WORLD_POS = /* glsl */`
+{ vec4 lookP = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    lookP = instanceMatrix * lookP;
+  #endif
+  vLookPos = (modelMatrix * lookP).xyz; }`;
+
+const PARS_FRAGMENT = /* glsl */`
+varying vec3 vLookPos;
+uniform mediump sampler3D uLookVolA; uniform mediump sampler3D uLookVolB;
+uniform vec3 uLookVolMin; uniform vec3 uLookVolInv; uniform float uLookVolMax; uniform float uLookTime;
+uniform vec4 uLookWater[4]; uniform vec4 uLookWaterY;
+${HAZE}
+// baked ambient light for a face at world position p turned towards n (1 = open ground)
+float lookAmbient(vec3 p, vec3 n) {
+  vec3 q = (p + n * 0.5 - uLookVolMin) * uLookVolInv;
+  vec3 a = texture(uLookVolA, q).rgb, b = texture(uLookVolB, q).rgb;
+  vec3 e = mix(b, a, step(0.0, n));
+  return dot(n * n, e * e) * uLookVolMax;
+}
+vec3 lookAir(vec3 c) {
+  vec3 v = vLookPos - cameraPosition;
+  float d = length(v);
+  vec3 dir = v / max(d, 1e-4);
+  // the haze lies low: its thickness along the ray is worked out exactly, not sampled
+  float h0 = cameraPosition.y - uLookAir.w, h1 = vLookPos.y - uLookAir.w, k = uLookAir.y;
+  float mean = abs(v.y) > 0.01 ? (exp(-k * h0) - exp(-k * h1)) / (k * v.y) : exp(-k * h0);
+  float f = 1.0 - exp(-uLookAir.x * d * min(mean, 3.0));
+  return mix(c, lookHaze(dir), f);
+}
+float lookHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float lookNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(lookHash(i), lookHash(i + vec3(1, 0, 0)), f.x), mix(lookHash(i + vec3(0, 1, 0)), lookHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(lookHash(i + vec3(0, 0, 1)), lookHash(i + vec3(1, 0, 1)), f.x), mix(lookHash(i + vec3(0, 1, 1)), lookHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+// bright wandering lines of sunlight focused by ripples, for surfaces under water
+float lookCaustics(vec2 p) {
+  float t = uLookTime * 0.6, c = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    vec2 q = p * (1.7 + fi * 0.9) + vec2(t * (0.5 + fi * 0.2), -t * (0.35 + fi * 0.15));
+    q += 0.35 * vec2(sin(q.y * 1.7 + t), cos(q.x * 1.9 - t));
+    c += pow(abs(sin(q.x) * sin(q.y)), 0.25);
+  }
+  return pow(1.0 - c / 3.0, 2.2) * 9.0;
+}`;
+
+// large soft stains and sun-bleached patches on the photo textures of the map
+const WORLD_COLOUR = /* glsl */`
+{ float lookN = lookNoise(vLookPos * 0.23) * 0.6 + lookNoise(vLookPos * 0.71 + 7.3) * 0.4;
+  diffuseColor.rgb *= 0.8 + 0.4 * lookN; }`;
+
+const AMBIENT = /* glsl */`
+{ vec3 lookWn = inverseTransformDirection(normal, viewMatrix);
+  float lookGi = lookAmbient(vLookPos, lookWn);
+  reflectedLight.indirectDiffuse *= lookGi;
+  #ifdef STANDARD
+    reflectedLight.indirectSpecular *= min(1.0, lookGi * 1.3);
+  #endif
+  #ifdef LOOK_RIM
+    // skylight catching the edges of people, so they stand out from the wall behind them
+    float lookRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0) * saturate(0.4 + lookWn.y);
+    reflectedLight.indirectDiffuse += uLookHaze * (lookRim * 0.5 * min(1.0, lookGi));
+  #endif
+  #ifdef LOOK_LEAF
+    // sunlight coming through a leaf when it stands between the eye and the sun
+    float lookBack = pow(saturate(dot(normalize(vLookPos - cameraPosition), uLookSun)), 3.0);
+    reflectedLight.directDiffuse += diffuseColor.rgb * uLookSunCol * (lookBack * 1.6 * min(1.0, lookGi));
+  #endif
+  #ifdef LOOK_WORLD
+    for (int i = 0; i < 4; i++) {
+      vec4 r = uLookWater[i];
+      if (vLookPos.x > r.x && vLookPos.x < r.z && vLookPos.z > r.y && vLookPos.z < r.w && vLookPos.y < uLookWaterY[i]) {
+        float depth = uLookWaterY[i] - vLookPos.y;
+        reflectedLight.directDiffuse *= 1.0 + lookCaustics(vLookPos.xz + vLookPos.y * 0.4) * saturate(depth * 4.0) * 0.5;
+      }
+    }
+  #endif
+}`;
+
+// Adds the look to one shader as three.js builds it. `kind` is material.userData.look:
+// 'world' (the map's surfaces), 'rim' (people), 'leaf' (foliage) or nothing.
+export function lookPatch(sh, material) {
+  Object.assign(sh.uniforms, U);
+  const lit = sh.fragmentShader.includes('#include <lights_fragment_begin>') && sh.fragmentShader.includes('#include <aomap_fragment>');
+  const mesh = sh.vertexShader.includes('#include <project_vertex>') && sh.vertexShader.includes('#include <begin_vertex>') && sh.fragmentShader.includes('#include <opaque_fragment>');
+  if (!mesh) return;
+  const kind = material.userData.look;
+  sh.vertexShader = PARS_VERTEX + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>${WORLD_POS}`);
+  let f = sh.fragmentShader;
+  if (material.fog !== false) f = f.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = lookAir(gl_FragColor.rgb);').replace('#include <fog_fragment>', '');
+  if (lit) {
+    f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>${AMBIENT}`);
+    if (kind === 'world' && !LOW_DETAIL) f = f.replace('#include <map_fragment>', `#include <map_fragment>${WORLD_COLOUR}`);
+  }
+  const defines = { world: '#define LOOK_WORLD\n', rim: '#define LOOK_RIM\n', leaf: '#define LOOK_LEAF\n' }[kind] || '';
+  sh.fragmentShader = f.replace('#include <common>', `${defines}#include <common>\n${PARS_FRAGMENT}`);
+}
+export const lookKey = (material) => `look:${material.userData.look || ''}:${material.fog === false ? 0 : 1}`;
+let LOW_DETAIL = false;
+
+// The last step on "Ultra", where the picture goes through post-processing first: the same
+// tone curve and grade, applied to the finished frame
+export const LOOK_OUTPUT_SHADER = {
+  uniforms: { tDiffuse: { value: null }, toneMappingExposure: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    #include <tonemapping_pars_fragment>
+    #include <colorspace_pars_fragment>
+    void main() { gl_FragColor = sRGBTransferOETF(vec4(lookGrade(texture2D(tDiffuse, vUv).rgb, vUv), 1.0)); }`,
+};
+
+// ---------- set-up ----------
+// Call once, before any material is drawn.
+export function initLook(renderer, { map, low = false, sun, sunColor, horizon, air, tone, shade, lit }) {
+  LOW_DETAIL = low;
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment
+    .replace('vec3 CustomToneMapping( vec3 color ) { return color; }', GRADE);
+  renderer.toneMapping = THREE.CustomToneMapping;
+  THREE.Material.prototype.onBeforeCompile = function (sh) { lookPatch(sh, this); };
+  THREE.Material.prototype.customProgramCacheKey = function () { return lookKey(this); };
+
+  U.uLookSun.value.copy(sun).normalize();
+  U.uLookSunCol.value.copy(sunColor);
+  U.uLookHaze.value.copy(horizon);
+  U.uLookAir.value.set(...air);
+  U.uLookTone.value.set(...tone, 0);
+  U.uLookShade.value.set(...shade); U.uLookLit.value.set(...lit);
+  const water = map.deco.filter((d) => d.water).slice(0, 4);
+  water.forEach((d, i) => { U.uLookWater.value[i].set(d.minX, d.minZ, d.maxX, d.maxZ); U.uLookWaterY.value.setComponent(i, d.y ?? 0); });
+
+  let grid = null; // the baked light, kept here too: the eye adapts to the light where the camera is
+  const size = new THREE.Vector2();
+  let eye = 1;
+  return {
+    uniforms: U,
+    // where the water surface of pool i really is (the map file only says where the pool is)
+    setWaterLevel(i, y) { if (i < 4) U.uLookWaterY.value.setComponent(i, y); },
+    // Loads the baked light of this map. Without it (not baked, or baked for another layout)
+    // the game looks as it did before: evenly lit.
+    async load() {
+      const meta = LIGHT[map.id];
+      if (!meta || meta.hash !== boxesHash(map.boxes)) { console.warn('baked light is missing or out of date: run "npm run bake"'); return false; }
+      const blob = await (await fetch(`/light/${meta.file}`)).blob();
+      const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+      const px = g.getImageData(0, 0, c.width, c.height).data, [nx, ny, nz] = meta.size, half = c.height / 2;
+      const vols = [0, 1].map((k) => {
+        const out = new Uint8Array(nx * ny * nz * 4);
+        for (let y = 0; y < ny; y++) {
+          const ox = (y % meta.cols) * nx, oy = Math.floor(y / meta.cols) * nz + k * half;
+          for (let z = 0; z < nz; z++) out.set(px.subarray(((oy + z) * c.width + ox) * 4, ((oy + z) * c.width + ox + nx) * 4), (z * ny + y) * nx * 4);
+        }
+        const t = new THREE.Data3DTexture(out, nx, ny, nz);
+        t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+        return { t, out };
+      });
+      U.uLookVolA.value = vols[0].t; U.uLookVolB.value = vols[1].t;
+      U.uLookVolMin.value.set(...meta.min);
+      U.uLookVolInv.value.set(1 / (nx * meta.voxel), 1 / (ny * meta.voxel), 1 / (nz * meta.voxel));
+      U.uLookVolMax.value = meta.max;
+      grid = { meta, a: vols[0].out, b: vols[1].out };
+      return true;
+    },
+    // average baked light at a point, all directions together (1 = open ground)
+    lightAt(p) {
+      if (!grid) return 1;
+      const { meta, a, b } = grid, [nx, ny, nz] = meta.size;
+      const x = Math.min(nx - 1, Math.max(0, Math.floor((p.x - meta.min[0]) / meta.voxel))), y = Math.min(ny - 1, Math.max(0, Math.floor((p.y - meta.min[1]) / meta.voxel))), z = Math.min(nz - 1, Math.max(0, Math.floor((p.z - meta.min[2]) / meta.voxel)));
+      const i = ((z * ny + y) * nx + x) * 4;
+      let s = 0;
+      for (let k = 0; k < 3; k++) s += (a[i + k] / 255) ** 2 + (b[i + k] / 255) ** 2;
+      return (s / 6) * meta.max;
+    },
+    // every frame: screen size for the vignette, time for the water, and the eye slowly getting
+    // used to the light where the camera stands (brighter picture indoors, as after stepping inside)
+    update(dt, now, camera) {
+      renderer.getDrawingBufferSize(size);
+      U.uLookRes.value.set(size.x, size.y, 1 / size.x, 1 / size.y);
+      U.uLookTime.value = (now / 1000) % 1000;
+      const want = 1 + 0.9 * (1 - Math.min(1, this.lightAt(camera.position) / 0.6)) ** 1.5;
+      eye += (want - eye) * Math.min(1, dt * 1.6);
+      U.uLookExp.value = eye;
+    },
+    get exposure() { return eye; }, set exposure(v) { eye = v; U.uLookExp.value = v; },
+  };
+}
