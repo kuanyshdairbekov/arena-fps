@@ -19,6 +19,7 @@ import { createRadar } from './radar.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
+import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -782,6 +783,8 @@ function physics(dt, controls) {
 
 // ================= Remote players =================
 const remotes = new Map();
+// modelled bodies arrive a moment after the game starts; players already here put them on then
+loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); });
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
@@ -825,14 +828,20 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
   scene.add(group);
   const r = {
     group, rig, torso, head, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
-    sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(),
+    sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(), side,
   };
   initGait(r);
+  wearSkin(r, skin, side);
   remotes.set(id, r);
   return r;
 }
 // Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
 function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
+  const strike = poseRemote(r, dt, vx, vz, air);
+  driveSkin(r); // the modelled body follows the figure
+  return strike;
+}
+function poseRemote(r, dt, vx, vz, air) {
   if (!r.alive) { animateDeath(r, dt); return false; }
   if (r.fall) resetDeath(r); // back on their feet after a respawn
   if (r.sw) {
