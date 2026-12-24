@@ -138,7 +138,9 @@ const AMBIENT = /* glsl */`
       vec4 r = uLookWater[i];
       if (vLookPos.x > r.x && vLookPos.x < r.z && vLookPos.z > r.y && vLookPos.z < r.w && vLookPos.y < uLookWaterY[i]) {
         float depth = uLookWaterY[i] - vLookPos.y;
-        reflectedLight.directDiffuse *= 1.0 + lookCaustics(vLookPos.xz + vLookPos.y * 0.4) * saturate(depth * 4.0) * 0.5;
+        float lookC = lookCaustics(vLookPos.xz + vLookPos.y * 0.4) * saturate(depth * 4.0);
+        reflectedLight.directDiffuse *= 1.0 + lookC;
+        reflectedLight.indirectDiffuse *= 1.0 + lookC * 0.6;
       }
     }
   #endif
@@ -172,7 +174,6 @@ export const LOOK_OUTPUT_SHADER = {
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
     #include <tonemapping_pars_fragment>
-    #include <colorspace_pars_fragment>
     void main() { gl_FragColor = sRGBTransferOETF(vec4(lookGrade(texture2D(tDiffuse, vUv).rgb, vUv), 1.0)); }`,
 };
 
@@ -197,7 +198,7 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
 
   let grid = null; // the baked light, kept here too: the eye adapts to the light where the camera is
   const size = new THREE.Vector2();
-  let eye = 1;
+  let eye = 1.12;
   return {
     uniforms: U,
     // where the water surface of pool i really is (the map file only says where the pool is)
@@ -245,7 +246,7 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
       renderer.getDrawingBufferSize(size);
       U.uLookRes.value.set(size.x, size.y, 1 / size.x, 1 / size.y);
       U.uLookTime.value = (now / 1000) % 1000;
-      const want = 1 + 0.9 * (1 - Math.min(1, this.lightAt(camera.position) / 0.6)) ** 1.5;
+      const want = 1.12 + 0.7 * (1 - Math.min(1, this.lightAt(camera.position) / 0.6)) ** 1.5;
       eye += (want - eye) * Math.min(1, dt * 1.6);
       U.uLookExp.value = eye;
     },

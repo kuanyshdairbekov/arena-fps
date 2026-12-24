@@ -112,8 +112,9 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 // in the desert, warm light bounces up from the sand
-scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xffe9d0, 0xa87c4c, 0.95) : new THREE.HemisphereLight(0xe6eeff, 0xa89a84, 1.0));
-const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffd9a0 : 0xffe6c4, DESERT_LOOK ? 3.4 : 3.0);
+// Golden hour: a strong warm sun against cool, much weaker skylight, so shadows read clearly
+scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xdfe6f5, 0xa87c4c, 0.5) : new THREE.HemisphereLight(0xd6e4ff, 0x8f9a72, 0.5));
+const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffc284 : 0xffc07e, DESERT_LOOK ? 4.6 : 4.5);
 sun.position.set(...sunPosition(DESERT_LOOK)); // late afternoon: low sun, long shadows (shared with the light bake)
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
@@ -127,12 +128,12 @@ scene.add(sun, sun.target);
 // The look: baked bounced light, haze, tone curve and grade (look.js). Set up before anything is drawn.
 const gfx = initLook(renderer, {
   map: MAP, low: LOW,
-  sun: sun.position.clone().sub(sun.target.position), sunColor: new THREE.Color(DESERT_LOOK ? 0xffc98a : 0xffd9a8),
+  sun: sun.position.clone().sub(sun.target.position), sunColor: new THREE.Color(DESERT_LOOK ? 0xffb268 : 0xffb060),
   horizon: new THREE.Color(HORIZON),
   // haze: thickness per metre, how fast it thins with height, glow towards the sun, ground level
-  air: DESERT_LOOK ? [0.0055, 0.07, 0.55, -4] : [0.0035, 0.06, 0.45, 0],
-  tone: DESERT_LOOK ? [1.18, 0.22, 0.32] : [1.22, 0.22, 0.32], // saturation, contrast, vignette
-  shade: DESERT_LOOK ? [0.94, 0.98, 1.08] : [0.95, 1.0, 1.07], lit: DESERT_LOOK ? [1.05, 1.0, 0.93] : [1.04, 1.0, 0.95],
+  air: DESERT_LOOK ? [0.006, 0.07, 0.9, -4] : [0.0042, 0.06, 0.9, 0],
+  tone: DESERT_LOOK ? [1.28, 0.3, 0.34] : [1.32, 0.3, 0.34], // saturation, contrast, vignette
+  shade: [0.9, 0.98, 1.12], lit: [1.06, 1.0, 0.92], // cool shadows, warm lights
 });
 SOLDIER.userData.look = 'rim';
 
@@ -144,7 +145,7 @@ SOLDIER.userData.look = 'rim';
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color(DESERT_LOOK ? 0x4f86c6 : 0x3f78c4) }, horizon: { value: new THREE.Color(HORIZON) },
+        top: { value: new THREE.Color(DESERT_LOOK ? 0x3d74bd : 0x2f66b8) }, horizon: { value: new THREE.Color(HORIZON) },
         ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir }, time: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -196,7 +197,7 @@ const PHOTO = await import('./photo.js')
   .catch((e) => { console.warn('photo materials', e); return null; });
 if (PHOTO) {
   scene.environment = PHOTO.env;
-  scene.environmentIntensity = 0.9;
+  scene.environmentIntensity = 0.5;
   // turn the panorama so its sun sits where our sun is
   scene.environmentRotation.y = Math.atan2(sun.position.z, sun.position.x) - PHOTO.sunAz;
 }
@@ -497,7 +498,7 @@ const waterMeshes = [];
       if (kind) {
         const uv = geo.attributes.uv, s = TEX_SCALE[kind];
         for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / s, (uv.getY(i) * h) / s);
-        mat = surfaceMat(kind, kind === 'grass' ? (PHOTO ? 0x6fa04a : 0x587a3a) : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+        mat = surfaceMat(kind, kind === 'grass' ? (PHOTO ? 0x4f9a2e : 0x587a3a) : d.color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
       } else {
         mat = new THREE.MeshStandardMaterial({ color: d.color, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
       }
@@ -519,7 +520,7 @@ const waterMeshes = [];
     let mat;
     if (b.ground) {
       worldUV(geo, w, h, d, TEX_SCALE[MAP.groundKind]);
-      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? (PHOTO ? 0x86a05a : 0x5d7440) : b.color, { roughness: 1 });
+      mat = surfaceMat(MAP.groundKind, MAP.groundKind === 'grass' ? (PHOTO ? 0x5f9a3a : 0x5d7440) : b.color, { roughness: 1 });
     } else if (b.car) {
       const car = carModel(w, d, b.color, { rack: !!b.rack, roof: b.roof });
       car.position.set((b.minX + b.maxX) / 2, b.minY, (b.minZ + b.maxZ) / 2);
@@ -584,7 +585,7 @@ const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, 
     const s = 0.6 + rnd() * 0.7;
     m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
     inst.setMatrixAt(n, m4);
-    inst.setColorAt(n, col.setHSL(0.2 + rnd() * 0.06, 0.38 + rnd() * 0.15, 0.34 + rnd() * 0.16));
+    inst.setColorAt(n, col.setHSL(0.24 + rnd() * 0.06, 0.5 + rnd() * 0.15, 0.3 + rnd() * 0.14));
     n++;
   }
   inst.count = n;

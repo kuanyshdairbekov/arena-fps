@@ -25,9 +25,9 @@ const FINE = 0.25;        // size of one cell of the solid/empty grid the rays w
 const TOP = 10;           // the grid ends this high above the ground; above it the sky is open
 const RAYS = 192;         // directions looked at from every cell
 const BOUNCES = 3;        // passes; each adds one more bounce of light
-const FILL = 0.42;         // lamp light indoors, compared with skylight on open ground (see `fill` below)
+const FILL = 0.85;         // lamp light indoors, compared with skylight on open ground (see `fill` below)
 const REACH = 3;          // metres: surfaces nearer than this shade the lamp light (corners, under tables)
-const SUN = 1.5;          // sunlight on a surface facing the sun, compared with skylight on open ground
+const SUN = 2.6;          // sunlight on a surface facing the sun, compared with skylight on open ground
 const V_MAX = 3;   // brightest value the file can hold (stored as a square root)
 
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));

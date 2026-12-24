@@ -15,7 +15,7 @@ const DESERT = {
 };
 // how strongly each box's own colour tints the photo (plaster is white, so it takes the colour)
 const TINT = { sand: 0.25, sandstone: 0.3, stone: 0.45, plaster: 0.45, facadeDesert: 0.45, paving: 0.2, planks: 0.45,
-  grass: 0.45, rooftile: 0.2, asphalt: 0.15, brick: 0.3, parquet: 0.4, tiles: 0.35, facade: 0.55 };
+  grass: 0.75, rooftile: 0.2, asphalt: 0.15, brick: 0.3, parquet: 0.4, tiles: 0.35, facade: 0.55 };
 // some photos are darker than the colour they stand for
 const GAIN = { parquet: 1.25, facade: 1.1, planks: 1.7, plaster: 1.12, facadeDesert: 1.12 };
 const VILLA_GAIN = { plaster: 1.12, facade: 1.12, paving: 1.5, stone: 1.35, grass: 1.25, rooftile: 1.25, parquet: 1.3, brick: 1.1 };
