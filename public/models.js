@@ -538,6 +538,9 @@ export async function loadGunModels({ low = false } = {}) {
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
     const { scene } = await new GLTFLoader().loadAsync(`/models/rifle${low ? '-low' : ''}.glb`);
     const part = (n) => { const o = scene.getObjectByName(n); if (!o?.isMesh) throw new Error(`rifle.glb: no mesh ${n}`); return o; };
+    const m = part('body').material; // shared by all parts
+    m.normalScale.setScalar(0.6); // generated relief is too strong up close
+    m.metalness = 0.65; // full metal turns the dark finish into chrome
     GLB.rifle = { body: part('body'), mag: part('mag'), far: part('far') };
   } catch (e) { console.warn('gun models', e); }
 }
@@ -551,6 +554,7 @@ function useModel(w, g, info) {
   const body = M.body.clone(), clip = M.mag.clone();
   clip.position.sub(mag.position); // authored in gun space, the magazine moves around its own origin
   g.add(body); mag.add(clip);
+  if (w === 'rifle') g.add(cyl(0.0012, 0.0009, 0.014, MAT.blued, 0, 0.058, -0.592, 'y', 8)); // front sight post, tip at y = 0.065
   return info;
 }
 
@@ -574,7 +578,7 @@ export function buildViewmodel(w) {
 }
 // Where the camera sits relative to each gun: hip fire and aiming down the sights
 export const VM_POSE = {
-  rifle: { hip: [0.19, -0.19, -0.42], ads: [0, -0.063, -0.3] },
+  rifle: { hip: [0.19, -0.19, -0.42], ads: [0, -0.065, -0.3] },
   shotgun: { hip: [0.19, -0.2, -0.4], ads: [0, -0.0585, -0.3] },
   sniper: { hip: [0.19, -0.2, -0.45], ads: [0, -0.09, -0.3] },
   pistol: { hip: [0.17, -0.17, -0.38], ads: [0, -0.066, -0.34] },
