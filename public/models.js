@@ -548,7 +548,13 @@ const MODELLED = {
     metal: 0.65, relief: 0.6,
     fit(g) { g.add(cyl(0.0012, 0.0009, 0.014, MAT.blued, 0, 0.058, -0.592, 'y', 8)); }, // front sight post, tip at y = 0.065
   },
-  pistol: { metal: 0.8, relief: 0.6 },
+  pistol: {
+    metal: 0.8, relief: 0.6, view: { ads: [0, -0.0655, -0.34] },
+    info: { muzzle: [0, 0.05, -0.175], hands: () => [arm(0.0, -0.046, 0.04, 1, 0.3), arm(-0.022, -0.062, 0.043, -1, 0.5, 0.2)], grip: [[0, -0.046, 0.04], [-0.01, -0.056, 0.04]] },
+    fit(g, parts) { // the magazine body inside the grip, seen when it drops out
+      const body = rbox(0.016, 0.085, 0.03, MAT.steel, 0, -0.042, 0.036, 0.003); body.rotation.x = -0.33; parts.mag.add(body);
+    },
+  },
   shotgun: {
     metal: 0.3, relief: 0.6, tint: 0.55, view: { ads: [0, -0.052, -0.3] },
     info: { muzzle: [0, 0.025, -0.63], hands: () => [arm(0.0, -0.1, 0.137, 1), arm(-0.008, -0.044, -0.32, -1, 0.55, 0.32)], grip: [[0, -0.1, 0.135], [0, -0.03, -0.32]] },

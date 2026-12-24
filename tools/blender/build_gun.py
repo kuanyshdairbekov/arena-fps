@@ -25,7 +25,7 @@ GUNS = {
             # the slide: everything above the frame rails
             'bolt': ([((0, 0.0215, 0), (0, 1, 0))], lambda x, y, z: y > 0.0215),
             # the magazine floor plate under the grip
-            'mag': ([((0, -0.112, 0), (0, 1, 0))], lambda x, y, z: y < -0.112),
+            'mag': ([((0, -0.0845, 0), (0, 1, 0))], lambda x, y, z: y < -0.0845),
         }),
     'shotgun': dict(
         length=1.0, slim=0.85, muzzle=-0.615, top=0.062, tris=40000, far=4500,
