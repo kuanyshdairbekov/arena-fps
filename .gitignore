@@ -1,4 +1,5 @@
 node_modules/
 public/vendor/
-.claude/
+.claude/*
+!.claude/skills/
 .vercel/

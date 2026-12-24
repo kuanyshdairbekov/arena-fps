@@ -16,7 +16,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
 import { createRadar } from './radar.js';
 import { buildTrees } from './nature.js';
-import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, remoteGun, rocketMesh, nadeMesh } from './models.js';
+import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
@@ -678,6 +678,7 @@ function flashLightAt(pos, color, power, dist, life) {
 // ================= Weapon viewmodels (built in models.js) =================
 const M = MAT;
 const boxM = box;
+await loadGunModels({ low: IS_TOUCH || LOW });
 const viewmodels = {};
 for (const w of WEAPON_ORDER) {
   viewmodels[w] = buildViewmodel(w);
