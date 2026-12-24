@@ -1,8 +1,8 @@
 // Written by scripts/bake-light.js (npm run bake). Do not edit by hand.
 export const LIGHT = {
  "villa": {
-  "file": "villa-a9307a8d.png",
-  "hash": "a9307a8d",
+  "file": "villa-8c0f517c.png",
+  "hash": "8c0f517c",
   "min": [
    -44,
    -2.5,

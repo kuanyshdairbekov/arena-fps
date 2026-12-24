@@ -337,7 +337,7 @@ place('plant', 13.2, -25.2, { y: F2 });
 // Portico and courtyard
 place('plant', -4.4, -5.2); place('plant', 4.4, -5.2);
 place('statue', -15, 15); place('statue', 17, 4, { turn: 3 });
-place('bench', -5.5, 8, { turn: 3 }); place('bench', 5.5, 8, { turn: 1 }); place('bench', -21, 18, { turn: 1 }); place('bench', 0, 20.5, { turn: 2 });
+place('bench', -5.5, 8, { turn: 3 }); place('bench', 5.5, 8, { turn: 1 }); place('bench', -21, 18, { turn: 1 }); place('bench', 4.3, 19.5, { turn: 3 });
 place('pots', -8.2, 2.2); place('pots', 21.5, 21.5, { turn: 2 });
 // Gazebo
 place('chair', -30, 6.7); place('chair', -31.3, 8, { turn: 1 }); place('chair', -28.7, 8, { turn: 3 });
