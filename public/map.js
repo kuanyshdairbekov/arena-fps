@@ -504,6 +504,7 @@ export const NET = {
   sendMs: 33,       // client state rate
   interpMs: 100,    // remote players are rendered this far in the past
   maxRewindMs: 300, // lag compensation limit
+  respawnMs: 5000,  // long enough to see how you died: the camera shows your own body for this long
 };
 
 // Things that lie on a map besides ammo crates and medkits (see MAP.pickups):

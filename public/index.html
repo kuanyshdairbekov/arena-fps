@@ -31,6 +31,20 @@
   #hitmarker.head line { stroke: #ff3b3b; }
   #crosshair { overflow: visible; }
   #hitzone { position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); pointer-events: none; opacity: 0; color: #fff; font: 600 12px system-ui, sans-serif; letter-spacing: .04em; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+  #dmg-out, #dmg-in { position: fixed; top: 50%; width: 0; height: 0; pointer-events: none; }
+  #dmg-out { left: calc(50% + 34px); --dir: 1; } #dmg-in { right: calc(50% + 34px); --dir: -1; }
+  #dmg-out div, #dmg-in div { position: absolute; top: -10px; font: 700 17px/20px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 1px 2px #000; white-space: nowrap; animation: dmg-fly .75s cubic-bezier(.2,.7,.4,1) forwards; }
+  #dmg-out div { left: 0; color: #fff; } #dmg-out .head { color: #ffd166; }
+  #dmg-in div { right: 0; color: #ff6b5e; text-align: right; }
+  #dmg-in small { font-size: 11px; font-weight: 600; margin-left: 5px; }
+  @keyframes dmg-fly { 0% { transform: none; opacity: .95; } 45% { opacity: .8; } 100% { transform: translate(calc(var(--dir) * min(20vw, 210px)), var(--dy)); opacity: 0; } }
+  .d-out { color: #86efac; } .d-in { color: #fca5a5; }
+  .d-line { font-size: 15px; font-weight: 600; margin-top: 4px; }
+  .d-report { display: inline-block; margin-top: 12px; padding: 8px 16px; border-radius: 10px; background: rgba(8,10,15,.72); font-size: 15px; line-height: 1.55; font-weight: 500; }
+  .d-total { border-top: 1px solid rgba(255,255,255,.2); margin-top: 4px; padding-top: 4px; }
+  .d-x, body.touch .d-n { display: none; } body.touch .d-x { display: inline; }
+  body.touch .d-report > div:nth-child(4):not(.d-total) { display: none; }
+  body.touch .d-report { position: relative; left: -30px; font-size: 12px; margin-top: 6px; padding: 5px 12px; }
   #hitzone.head { color: #ff6b5e; }
   #scope { position: fixed; inset: 0; pointer-events: none; display: none;
     background: radial-gradient(circle at center, transparent 0, transparent 34vmin, #000 34.3vmin); }
@@ -123,6 +137,13 @@
   .tb { position: absolute; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 20px; touch-action: none; padding: 0; }
   body.touch #hud { bottom: auto; top: calc(8px + env(safe-area-inset-top)); left: 50%; right: auto; transform: translateX(-50%) scale(.8); transform-origin: top center; gap: 12px; }
   body.touch #killfeed { top: 92px; }
+  #voicekeys { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: 42%; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #fff; opacity: .85; pointer-events: none; align-items: flex-end; }
+  #voicekeys div { display: flex; align-items: center; gap: 6px; padding: 3px 5px 3px 8px; border-radius: 5px; background: rgba(8,10,14,.55); }
+  #voicekeys b { order: 3; min-width: 20px; padding: 1px 5px; border: 1px solid rgba(255,255,255,.55); border-radius: 4px; text-align: center; background: rgba(0,0,0,.35); }
+  #voicekeys i { font-style: normal; opacity: .75; }
+  #voicekeys .off { color: #ff9a8a; }
+  #voicekeys .off i { opacity: 1; font-weight: 700; }
+  body.touch #voicekeys, body:not(.playing) #voicekeys { display: none; }
   body.touch .big { font-size: 26px; }
   #radar { position: fixed; display: none; top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); width: clamp(150px, 24vh, 230px); height: clamp(150px, 24vh, 230px); pointer-events: none; }
   body.radar #radar { display: block; }
@@ -177,11 +198,14 @@
 <body>
   <svg id="crosshair" width="24" height="24" viewBox="0 0 24 24" stroke="#fff" stroke-width="2" style="filter:drop-shadow(0 0 1px #000)"><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/><line x1="2" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="22" y2="12"/></svg>
   <div id="hitzone"></div>
+  <div id="dmg-out"></div>
+  <div id="dmg-in"></div>
   <svg id="hitmarker" width="28" height="28" viewBox="0 0 28 28" stroke="#fff" stroke-width="2.5"><line x1="4" y1="4" x2="10" y2="10"/><line x1="24" y1="4" x2="18" y2="10"/><line x1="4" y1="24" x2="10" y2="18"/><line x1="24" y1="24" x2="18" y2="18"/></svg>
   <div id="scope"></div>
   <div id="damage"></div>
   <div id="flashbang"></div>
   <div id="killfeed"></div>
+  <div id="voicekeys"></div>
   <div id="center-msg"></div>
   <canvas id="radar"></canvas>
   <div id="stats"></div>
@@ -252,6 +276,31 @@
             <div class="row" id="skin-row"><span class="lbl">Боец</span>
               <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
             <button class="btn-secondary" id="apply"></button>
+            <div class="row" id="room-row"><span class="lbl">С друзьями</span>
+              <div class="room-line" id="room-idle">
+                <button class="btn-secondary" id="room-new">Создать комнату</button>
+                <div class="seg" id="room-open-seg"><button data-v="0">Закрытая, по коду</button><button data-v="1">Открытая для всех</button></div>
+              </div>
+              <div class="room-line" id="room-idle2">
+                <input id="room-code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Код" autocomplete="off" aria-label="Код комнаты">
+                <button class="btn-secondary" id="room-join">Войти по коду</button>
+                <span class="or">код из четырёх цифр даёт тот, кто создал комнату</span>
+              </div>
+              <div class="room-line" id="room-wait" hidden>
+                <span id="room-wait-t"></span>
+                <button class="btn-secondary" id="room-cancel">Отмена</button>
+              </div>
+              <div class="room-line" id="room-on" hidden>
+                <span class="room-code"><small id="room-kind">Код комнаты</small><b id="room-num"></b></span>
+                <button class="btn-secondary" id="room-copy">Скопировать ссылку</button>
+                <button class="btn-secondary" id="room-leave">Выйти из комнаты</button>
+              </div>
+              <div id="room-msg"></div>
+              <div id="room-list-box">
+                <span class="lbl">Сейчас играют</span>
+                <div id="room-list"></div>
+              </div>
+            </div>
           </div>
           <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
         </section>
@@ -273,22 +322,7 @@
         </section>
         <section data-panel="settings"><div id="settings"></div></section>
         <section data-panel="controls">
-          <div id="controls">
-            <kbd>W A S D</kbd><span>Движение</span>
-            <kbd>Пробел</kbd><span>Прыжок</span>
-            <kbd>Shift</kbd><span>Бег</span>
-            <kbd>C</kbd><span>Присесть</span>
-            <kbd>ЛКМ</kbd><span>Огонь</span>
-            <kbd>ПКМ</kbd><span>Прицел, сильный удар ножом</span>
-            <kbd>1–7 · колесо</kbd><span>Оружие (7 — гранатомёт)</span>
-            <kbd>Q</kbd><span>Прошлое оружие</span>
-            <kbd>G</kbd><span>Удерживать: граната с прицелом</span>
-            <kbd>R</kbd><span>Перезарядка</span>
-            <kbd>E</kbd><span>Открыть или закрыть дверь</span>
-            <kbd>Tab</kbd><span>Счёт</span>
-            <kbd>Esc</kbd><span>Меню</span>
-            <p>Раунд длится 20 минут, затем итоги. Ящики с патронами и аптечки на карте восстанавливаются каждые 20 секунд.</p>
-          </div>
+          <div id="controls"></div>
         </section>
       </main>
     </div>

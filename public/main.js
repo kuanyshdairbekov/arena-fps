@@ -3,8 +3,10 @@ import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, C, leafBox, DOOR, POWERUPS, BO
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT, ZONE_NAME } from './ballistics.js';
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
+import { room, initRoom, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from './room.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
-import { initAudio, play, setListener, playMusic, startAmbience, setSurface, cancelReload, bulletFx, say, cry, announce, myKill, myDeath, setVitals, sting, bindUiSounds } from './audio.js';
+import { binds, actionOf, keyName, buildKeybindForm, onBindsChange } from './keybinds.js';
+import { initAudio, play, setListener, playMusic, startAmbience, setSurface, cancelReload, bulletFx, say, cry, announce, myKill, myDeath, setVitals, sting, bindUiSounds, mutes, toggleMute } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -17,6 +19,7 @@ import { loadModelProps } from './props-models.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
 import { createRadar } from './radar.js';
+import { createDamage } from './damage.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
@@ -68,7 +71,7 @@ function syncSetup() {
   ui.setup.classList.toggle('ingame', inGame);
   ui.setup.classList.toggle('changed', changed);
   if (changed) $('apply').textContent = moving
-    ? `Перейти: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    ? `${room.code ? 'Перенести комнату' : 'Перейти'}: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
     : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
 }
 function bindSeg(id, key, store, parse = (v) => v) {
@@ -89,6 +92,7 @@ function openMap(id) {
   localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
   const u = new URL(location.href);
   u.searchParams.set('map', id);
+  u.searchParams.delete('room'); // a room plays on its own map; picking another one here means a public match
   location.href = u.toString();
 }
 {
@@ -114,6 +118,8 @@ $('apply').onclick = () => {
   // someone who played with bots and nobody else gets the same number of bots over there
   const nb = lastSnap.filter((p) => p.b).length;
   if (nb && lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
+  // a room moves as a whole: the server sends everyone in it to the new map
+  if (room.code) { sendMsg({ t: 'roomset', map: pickedMap, mode: choice.mode }); return; }
   if (ws) { ws.onclose = null; ws.close(); }
   openMap(pickedMap);
 };
@@ -982,7 +988,8 @@ function refillAmmo() {
 }
 refillAmmo();
 
-const keys = new Set();
+const keys = new Set(); // held keys and mouse buttons, by code ('KeyW', 'Mouse0')
+const held = (action) => keys.has(binds[action]);
 let mouseDown = false, aiming = false, scoreboardOpen = false, playing = false;
 let semiLatch = false; // semi-auto weapons fire once per click
 
@@ -990,12 +997,12 @@ let semiLatch = false; // semi-auto weapons fire once per click
 function physics(dt, controls) {
   const def = WEAPONS[me.w];
   let fwd = 0, side = 0, sprint = false, jump = false, gait = 1;
-  const wantCrouch = controls && (keys.has('KeyC') || me.crouchToggle);
+  const wantCrouch = controls && (held('crouch') || me.crouchToggle);
   if (controls) {
-    fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.move.y;
-    side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.move.x;
-    sprint = (keys.has('ShiftLeft') || touch.sprint) && !aiming && fwd > 0 && !me.crouch;
-    jump = keys.has('Space') || me.jumpQueued;
+    fwd = (held('forward') ? 1 : 0) - (held('back') ? 1 : 0) + touch.move.y;
+    side = (held('right') ? 1 : 0) - (held('left') ? 1 : 0) + touch.move.x;
+    sprint = (held('sprint') || touch.sprint) && !aiming && fwd > 0 && !me.crouch;
+    jump = held('jump') || me.jumpQueued;
     // people are slower sideways and slower still walking backwards
     const n = Math.hypot(fwd, side);
     if (n > 0) gait = fwd < 0 ? 1 - 0.2 * (-fwd / n) - 0.06 * Math.abs(side / n) : 1 - 0.08 * Math.abs(side / n);
@@ -1054,12 +1061,12 @@ function nameSprite(text, isBot, team) {
   s.renderOrder = 10;
   return s;
 }
-function makeRemote(id, name, isBot, skin = 'm', team) {
+function makeRemote(id, name, isBot, skin = 'm', team, lookId = id) {
   const group = new THREE.Group();
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
-  const side = sideOf(id, team), col = new THREE.Color(TEAM_COLOR[side]);
-  const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, id, side);
+  const side = sideOf(lookId, team), col = new THREE.Color(TEAM_COLOR[side]);
+  const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, lookId, side);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
   const guns = {};
@@ -1133,6 +1140,86 @@ function poseRemote(r, dt, vx, vz, air) {
   }
   return strike;
 }
+// ---------- after being killed: the view leaves the eyes and looks back at the player's own body ----------
+// The player has no body of their own while alive (only the weapon and hands are drawn), so one is made
+// the moment they die: the same soldier everyone else sees, standing where they stood, and it falls with
+// the same recorded motions. The camera pulls back and up, stays out of walls, and drifts slowly around
+// the body until the respawn, with a countdown.
+let selfBody = null;
+const camAt = new THREE.Vector3(), camWant = new THREE.Vector3(), camLook = new THREE.Vector3();
+function deathCam(dt, now) {
+  const K = me.killed;
+  if (!K.on) {
+    K.on = true;
+    const key = `${choice.skin}|${me.team}`;
+    if (selfBody && selfBody.key !== key) { scene.remove(selfBody.group); selfBody = null; }
+    if (!selfBody) {
+      selfBody = makeRemote(`self-${key}`, '', false, choice.skin, teamMode ? me.team ?? undefined : undefined, me.id);
+      remotes.delete(`self-${key}`);
+      selfBody.key = key;
+      selfBody.group.remove(selfBody.tag);
+    }
+    const r = selfBody;
+    wearSkin(r, r.skin, r.side);
+    r.group.position.copy(me.pos); r.group.rotation.y = me.yaw; r.group.visible = true;
+    r.alive = true; r.crouch = me.crouch; r.pitch = me.pitch; r.w = me.w;
+    for (const w of WEAPON_ORDER) r.guns[w].visible = w === me.w;
+    if (r.w !== 'knife') poseArms(r.arms, r.w);
+    animateRemote(r, 0.016, me.vel.x, me.vel.z, !me.onGround); // stands as the player stood
+    r.alive = false; r.deadT = 0;
+    r.fallHint = { zone: K.zone, w: K.w, ...(pushOn(r, K.from) || {}) };
+    camAt.copy(camera.position);
+    // starts behind the player, unless that is into a wall: in a corner the camera goes to the open side
+    let best = -1;
+    for (let i = 0; i < 8; i++) {
+      const a = me.yaw + Math.PI + [0, 1, -1, 2, -2, 3, -3, 4][i] * Math.PI / 4;
+      const room = camRoom(camLook.set(me.pos.x, me.pos.y + 0.6, me.pos.z), a, 3.3, 1.75);
+      if (room > best + 0.4) { best = room; K.orbit = a; }
+    }
+  }
+  const r = selfBody;
+  animateRemote(r, dt);
+  // look at the body where it really is (a fall carries it a step or two)
+  const hips = r.skinned && r.skinned.B.Hips;
+  if (hips) { hips.getWorldPosition(camLook); camLook.y = Math.max(camLook.y, me.pos.y + 0.25); } else camLook.set(me.pos.x, me.pos.y + 0.5, me.pos.z);
+  const t = (now - K.at) / 1000, out = Math.min(1, t / 0.9), ease = out * out * (3 - 2 * out);
+  const dist = 1.0 + 2.3 * ease, up = 0.4 + 1.35 * ease;
+  // drifts slowly around the body, but never towards a wall
+  const next = K.orbit + dt * 0.22;
+  if (camRoom(camLook, next, dist, up) >= Math.min(Math.hypot(dist, up), camRoom(camLook, K.orbit, dist, up)) - 0.02) K.orbit = next;
+  // a wall or a ceiling in the way: come closer instead of looking through it
+  const d = camWant.set(Math.sin(K.orbit) * dist, up, Math.cos(K.orbit) * dist).clone().normalize();
+  camWant.copy(camLook).addScaledVector(d, Math.max(0.45, Math.min(Math.hypot(dist, up), camRoom(camLook, K.orbit, dist, up))));
+  camAt.lerp(camWant, 1 - Math.exp(-6 * dt));
+  // the eased path may cut a corner: the camera is never left behind a wall
+  const back = camAt.clone().sub(camLook), bl = back.length() || 1;
+  const clear = traceWorld(solids, camLook.toArray(), back.divideScalar(bl).toArray(), bl + 0.3, 0).t - 0.3;
+  if (clear < bl) camAt.copy(camLook).addScaledVector(back, Math.max(0.3, clear));
+  camera.position.copy(camAt);
+  camera.lookAt(camLook);
+  const left = Math.max(1, Math.ceil(NET.respawnMs / 1000 - t));
+  if (left !== K.left) {
+    K.left = left;
+    ui.center.innerHTML = `${K.who}<br><span style="font-size:17px;opacity:.8">Возрождение через ${left} сек…</span><br>${K.tail || ''}`;
+  }
+}
+// How far the camera can back away from a point at this angle before it meets a wall, floor or ceiling
+function camRoom(from, angle, dist, up) {
+  const len = Math.hypot(dist, up), o = from.toArray();
+  let room = len;
+  // a few rays side by side, so that the edge of a wall does not cut into the picture
+  for (const off of [0, 0.3, -0.3]) {
+    const a = angle + off / Math.max(1, dist);
+    room = Math.min(room, traceWorld(solids, o, [Math.sin(a) * dist / len, up / len, Math.cos(a) * dist / len], len + 0.35, 0).t - 0.35);
+  }
+  return room;
+}
+function endDeathCam() {
+  if (!selfBody) return;
+  selfBody.group.visible = false;
+  selfBody.alive = true;
+  animateRemote(selfBody, 0.016); // back on its feet for the next time
+}
 // Which recorded fall fits: blown off the feet by a blast, onto the back when shot from the front, onto the
 // face when shot from behind or in the legs, doubled over when shot in the stomach. The body is also turned
 // so that it goes down along the bullet's path, not only straight back or forward.
@@ -1147,8 +1234,22 @@ function beginDeath(r) {
     : !back ? pickOf(h.zone === 'leg' ? ['fall_front'] : ['fall_front', 'shot_back'])
       : h.zone === 'stomach' ? pickOf(['gut', 'slow_back']) : h.zone === 'head' ? pickOf(['fall_back', 'drop']) : pickOf(['fall_back', 'slow_back', 'drop']);
   // every fall is on the ground well before the body is cleared away
-  if (!name || !startDeath(S, name, Math.max(1.15, clipSeconds(name) / 2.3))) { S.death = null; return; }
-  S.death.yaw = Math.max(-1.2, Math.min(1.2, back ? Math.atan2(px, Math.abs(pz) + 0.2) : Math.atan2(-px, Math.abs(pz) + 0.2)));
+  let yaw = Math.max(-1.2, Math.min(1.2, back ? Math.atan2(px, Math.abs(pz) + 0.2) : Math.atan2(-px, Math.abs(pz) + 0.2)));
+  // A body must not end up inside a wall. If there is no room to fall that way it falls the other way,
+  // and with walls on both sides it crumples where it stands.
+  const room = (dirBack) => {
+    const a = r.group.rotation.y + yaw, k = dirBack ? 1 : -1, p = r.group.position;
+    return Math.min(...[0.35, 1.0].map((h) => traceWorld(solids, [p.x, p.y + h, p.z], [Math.sin(a) * k, 0, Math.cos(a) * k], 2.2, 0).t));
+  };
+  let pick = name, space = blast ? 9 : room(back);
+  if (space < 1.9) {
+    const other = room(!back);
+    if (other >= 1.9 && !hasClip(h.clip)) { pick = pickOf(back ? ['fall_front'] : ['fall_back', 'drop']) || name; space = other; yaw = -yaw; }
+    else if (!hasClip(h.clip)) { pick = pickOf(['gut']) || name; space = Math.min(space, other); }
+  }
+  if (!pick || !startDeath(S, pick, Math.max(1.15, clipSeconds(pick) / 2.3))) { S.death = null; return; }
+  S.death.yaw = yaw;
+  S.death.travel = Math.max(0.1, Math.min(1, (space - 0.45) / 1.45)); // how much of the clip's own travel fits
   r.deadT = 1e-4;
   r.tag.visible = false;
   // the weapon stays in the hand on the way down
@@ -1549,6 +1650,7 @@ function toast(text) {
   toastTimer = setTimeout(() => { ui.toast.style.opacity = 0; }, 1600);
 }
 
+const damage = createDamage($('dmg-out'), $('dmg-in'));
 let hitTimer = 0, zoneTimer = 0, spreadNow = 0, gapShown = -1;
 function showHitmarker(head, zone) {
   ui.hit.classList.toggle('head', head);
@@ -1607,15 +1709,20 @@ let movedBots = null;
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
 
+function serverUrl() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  return new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`;
+}
 function connect() {
   myName = ui.name.value.trim().slice(0, 16) || 'Player';
   localStorage.setItem('arena-name', myName);
   ui.status.textContent = '';
-  window.__load?.wait('Подключаемся к серверу', 'Входим в матч');
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = new URL(new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`);
+  window.__load?.wait('Подключаемся к серверу', room.want === 'new' ? 'Создаём комнату' : room.want ? `Входим в комнату ${room.want}` : 'Входим в матч');
+  const url = new URL(serverUrl());
   url.searchParams.set('mode', choice.mode);
   url.searchParams.set('map', MAP.id);
+  if (room.want) url.searchParams.set('room', room.want);
+  if (room.want === 'new' && room.open) url.searchParams.set('open', '1');
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, team: choice.team }));
@@ -1630,12 +1737,20 @@ function connect() {
   ws.onerror = () => { window.__load?.wait(null); ui.status.textContent = 'Не удалось подключиться к серверу'; };
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
 }
+// The server did not let me into a room: back to the menu, ready to try again
+function leaveServer(text) {
+  window.__load?.wait(null);
+  if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); ws = null; }
+  roomFailed(text);
+  if (document.pointerLockElement) document.exitPointerLock();
+  showMenu();
+}
 // Which side I play for: hands, menu line and the goal on screen
 function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
   applyHands(me.id, choice.skin, sideOf(me.id, team ?? undefined));
-  ui.sub.textContent = `${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
+  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
   if (!teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
@@ -1649,6 +1764,11 @@ function onMessage(m) {
       window.__load?.wait(null);
       me.id = m.id;
       teamMode = m.mode === 'tdm';
+      choice.mode = m.mode;
+      if (m.room) {
+        if (room.want === 'new') killfeed(`<span style="opacity:.9">${m.open ? 'Открытая комната создана: она видна всем в списке игр' : `Закрытая комната создана. Код для друзей: <b>${m.room}</b> (он есть в меню)`}</span>`);
+        roomJoined(m.room, MAP.id, m.open);
+      } else inPublic();
       joinSide(teamMode ? m.team : null);
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       (m.dr || []).forEach((o, i) => setDoor(i, !!o, false));
@@ -1656,10 +1776,24 @@ function onMessage(m) {
       for (const b of pendingBots.splice(0)) sendMsg(b);
       syncSetup();
       break;
+    // Rooms: the room plays on another map (or was just moved there), so the page opens it
+    case 'move':
+      ws.onclose = null;
+      localStorage.setItem('arena-mode', m.mode);
+      localStorage.setItem('arena-map', m.map);
+      try { sessionStorage.setItem('arena-room-note', m.by ? `${m.by} перенёс комнату: ${MAP_LABEL[m.map] || m.map}. Нажмите «Играть»` : `Комната ${m.room} играет на карте «${MAP_LABEL[m.map] || m.map}». Нажмите «Играть»`); } catch { /* storage is off */ }
+      openRoom(m.room, m.map);
+      break;
+    case 'noroom': case 'full': case 'busy':
+      leaveServer(m.t === 'full' ? `В комнате ${m.room} нет мест (до ${m.max} человек)`
+        : m.t === 'busy' ? 'Сейчас открыто слишком много комнат. Попробуйте через пару минут'
+          : m.wait ? 'Слишком много попыток. Подождите минуту'
+            : `Комнаты ${m.room} нет: проверьте код. Пустая комната закрывается через 10 минут`);
+      break;
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; aiming = false; me.nadeAiming = false; }
       localStorage.setItem('arena-team', m.team);
-      joinSide(m.team, 'Появитесь на своей базе через 3 сек…');
+      joinSide(m.team, 'Появитесь на своей базе через 5 сек…');
       syncSetup();
       break;
     case 'door': setDoor(m.i, !!m.o); break;
@@ -1729,15 +1863,17 @@ function onMessage(m) {
         me.pos.fromArray(m.p);
         me.vel.set(0, 0, 0);
         me.yaw = m.yaw; me.pitch = 0;
-        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.punch[0] = me.punch[1] = 0;
+        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.killed = null; endDeathCam(); me.punch[0] = me.punch[1] = 0;
         me.reloading = false; me.w = LOADOUT ? LOADOUT[0] : 'rifle'; me.prevW = LOADOUT ? 'knife' : 'pistol';
         me.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
         me.fx = {}; me.fly = false;
         me.crouch = false; me.crouchToggle = false; me.nadeAiming = false; me.quickFrom = null;
         refillAmmo();
+        damage.reset();
         ui.center.textContent = '';
         play('respawn', { vol: 0.5 }); say(whoOf(me.id), 'go', { chance: 0.3 });
       } else {
+        damage.respawned(m.id);
         const r = remotes.get(m.id);
         if (r) r.buf = []; // teleport: don't interpolate across the map
       }
@@ -1813,6 +1949,7 @@ function onMessage(m) {
       { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
+        damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
       if (m.target !== me.id && m.hp > 0) { // the one who was hit: a thud, a grunt, and a call for help when badly hurt
@@ -1821,6 +1958,7 @@ function onMessage(m) {
       }
       if (m.target === me.id) {
         me.hp = m.hp;
+        if (m.by !== me.id) damage.add('in', m.by, nameOf(m.by), m.d, m.head);
         flashScreen(ui.dmg, 1, 0.5);
         play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
         if (m.hp > 0) { play('flesh', { vol: 0.8 }); cry(whoOf(me.id), 'pain'); }
@@ -1835,12 +1973,12 @@ function onMessage(m) {
       killSound(m);
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
-        const who = m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`;
-        ui.center.innerHTML = `${who}<br><span style="font-size:17px;opacity:.8">Возрождение через 3 сек…</span>`;
+        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
-          + (m.w === 'rpg' ? ' 🚀' : '');
-        setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 1500);
+          + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);
+        const shown = ui.center.innerHTML;
+        setTimeout(() => { if (me.alive && ui.center.innerHTML === shown) ui.center.textContent = ''; }, 2500);
       }
       break;
     }
@@ -2212,6 +2350,7 @@ ui.play.onclick = () => {
   }
 };
 ui.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.play.click(); });
+initRoom(() => ui.play.click(), serverUrl());
 // Bots: added on the server, shared by everyone in the match
 const pendingBots = [];
 function botCommand(msg) {
@@ -2233,9 +2372,12 @@ ui.sb.addEventListener('pointerdown', (e) => { if (IS_TOUCH || !playing) { e.sto
 ui.settingsBtn.onclick = () => {
   buildSettingsForm(ui.settings); // the menu (menu.js) shows the section itself
 };
+buildKeybindForm($('controls'));
 
 document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH) return;
+  // the mouse was captured after the server had already turned me away from a room
+  if (isLocked() && !ws) { document.exitPointerLock(); return; }
   if (isLocked()) hideMenu(); else showMenu();
 });
 
@@ -2257,35 +2399,59 @@ document.addEventListener('mousemove', (e) => {
   avgMove = avgMove * 0.9 + Math.min(mag, 400) * 0.1;
   look(dx, dy, 0.0022 * settings.sens);
 });
+// Keys and mouse buttons go through the same bindings (keybinds.js)
+// Voice switches: a small panel shows the key of each and whether it is on
+const MUTE_OF = { muteOwn: 'own', muteOthers: 'others', muteAll: 'all' };
+const MUTE_LABEL = { muteOwn: 'мой голос', muteOthers: 'голоса других', muteAll: 'все голоса' };
+function drawMutes() {
+  $('voicekeys').innerHTML = Object.keys(MUTE_OF).map((a) => {
+    const off = mutes[MUTE_OF[a]] || (a !== 'muteAll' && mutes.all);
+    return `<div class="${off ? 'off' : ''}"><b>${esc(keyName(binds[a]))}</b>${MUTE_LABEL[a]}<i>${off ? 'выкл' : 'вкл'}</i></div>`;
+  }).join('');
+}
+drawMutes(); onBindsChange(drawMutes);
+
+function pressInput(code, repeat) {
+  keys.add(code);
+  const a = actionOf(code);
+  if (!a) return false;
+  if (a === 'fire') mouseDown = true;
+  else if (a === 'aim') { if (!repeat) secondary(true); }
+  else if (a === 'reload') startReload();
+  else if (a === 'nade') { if (!repeat) quickNadeDown(); }
+  else if (a === 'use') { if (!repeat) useDoor(); }
+  else if (a === 'lastWeapon') switchTo(me.prevW);
+  else if (a === 'score') scoreboardOpen = true;
+  else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
+  else if (a.startsWith('slot')) {
+    const n = Number(a.slice(4));
+    const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);
+    if (w) switchTo(w);
+  }
+  return true;
+}
+function releaseInput(code) {
+  if (!keys.delete(code)) return false;
+  const a = actionOf(code);
+  if (a === 'fire') mouseDown = false;
+  else if (a === 'aim') secondary(false);
+  else if (a === 'nade') quickNadeUp();
+  else if (a === 'score') scoreboardOpen = false;
+  return !!a;
+}
 document.addEventListener('mousedown', (e) => {
   if (!isLocked()) return;
-  if (e.button === 0) mouseDown = true;
-  if (e.button === 2) secondary(true);
+  if (pressInput(`Mouse${e.button}`, false) && e.button > 0) e.preventDefault(); // no autoscroll, no "back"
 });
-document.addEventListener('mouseup', (e) => {
-  if (e.button === 0) mouseDown = false;
-  if (e.button === 2) secondary(false);
-});
+document.addEventListener('mouseup', (e) => { releaseInput(`Mouse${e.button}`); });
 document.addEventListener('wheel', (e) => { if (isLocked()) cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (!isLocked()) return;
-  keys.add(e.code);
-  if (e.code === 'KeyR') startReload();
-  if (e.code === 'KeyG' && !e.repeat) quickNadeDown();
-  if (e.code === 'KeyE' && !e.repeat) useDoor();
-  if (e.code === 'KeyQ') switchTo(me.prevW);
-  if (e.code.startsWith('Digit')) {
-    const n = Number(e.code.slice(5));
-    const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);
-    if (w) switchTo(w);
-  }
-  if (e.code === 'Tab') { e.preventDefault(); scoreboardOpen = true; }
+  if (pressInput(e.code, e.repeat) || e.code === 'Tab') e.preventDefault();
 });
 document.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-  if (e.code === 'KeyG') quickNadeUp();
-  if (e.code === 'Tab') { e.preventDefault(); scoreboardOpen = false; }
+  if (releaseInput(e.code) || e.code === 'Tab') e.preventDefault();
 });
 
 setupTouch({
@@ -2387,7 +2553,7 @@ function updateHUD(now, dt) {
   // Door hint
   const dIdx = playing ? nearDoor() : -1;
   setStyle(ui.hint, 'display', dIdx >= 0 ? 'block' : 'none');
-  if (dIdx >= 0) setText(ui.hint, `${IS_TOUCH ? '🚪' : 'E'} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`);
+  if (dIdx >= 0) setText(ui.hint, `${IS_TOUCH ? '🚪' : keyName(binds.use)} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`);
   document.body.classList.toggle('near-door', dIdx >= 0);
 
   // Scoreboard (Tab / 📊 / menu button): FPS and ping on top, bots marked
@@ -2396,7 +2562,7 @@ function updateHUD(now, dt) {
   if (scoreboardOpen) {
     const people = lastSnap.filter((p) => !p.b).length;
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
-    setHTML(ui.sbStats, `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
+    setHTML(ui.sbStats, `${room.code ? `<span>Комната <b>${room.code}</b></span>` : ''}<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${lastSnap.length - people}</b></span>`
       + (teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${teamScore[1]}</b></span>` : '')
       + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : ''));
@@ -2468,11 +2634,13 @@ function frame(tick) {
     camera.position.set(me.pos.x + Math.cos(me.yaw) * h.x, me.pos.y + me.eyeH + h.y, me.pos.z - Math.sin(me.yaw) * h.x);
     headRoll = h.roll;
     if (view.S.step && !me.crouch) play('step', { vol: me.sprinting ? 0.36 : 0.28 }); // exactly when the foot lands
+  } else if (me.killed) {
+    deathCam(dt, now);
   } else {
     camera.position.y = Math.max(me.pos.y + 0.4, camera.position.y - dt * 2);
   }
   const sh = shake * 0.03;
-  camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
+  if (!(me.killed && !me.alive)) camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
   shake = Math.max(0, shake - dt * 2.5);
 
   const def = WEAPONS[me.w];
@@ -2498,7 +2666,7 @@ function frame(tick) {
   for (const r of remotes.values()) {
     if (!r.alive) {
       // Corpse: falls over and lies where it died until the respawn
-      r.group.visible = r.deadT < 3.5 && r.buf.length > 0;
+      r.group.visible = r.deadT < 5.6 && r.buf.length > 0; // lies there until the respawn
       r.rig.visible = true;
       if (r.ghost) r.ghost.visible = false;
       if (r.aura) r.aura.visible = false;
@@ -2549,7 +2717,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

@@ -273,9 +273,21 @@ export function bulletFx(from, to) {
 const speaking = new Map(); // id -> time the current line ends
 const voiceOf = (who) => { const set = VOICES[who.skin] || VOICES.m; return set[Math.abs(who.id | 0) % set.length]; };
 
+// Who is silenced: your own soldier, the other soldiers, or every voice (the announcer too). Toggled by keys in the game.
+const MUTE_KEY = 'arena-voice-mutes-v1';
+export const mutes = { own: false, others: false, all: false };
+try { const m = JSON.parse(localStorage.getItem(MUTE_KEY)) || {}; for (const k in mutes) mutes[k] = m[k] === true; } catch { /* storage is off */ }
+export function toggleMute(kind) {
+  mutes[kind] = !mutes[kind];
+  try { localStorage.setItem(MUTE_KEY, JSON.stringify(mutes)); } catch { /* storage is off */ }
+  return mutes[kind];
+}
+// A voice with no place in the world is your own soldier's
+const silenced = (at) => mutes.all || (at ? mutes.others : mutes.own);
+
 /** A spoken line: say(who, 'reload' | 'nade' | 'kill' | 'hurt' | 'go', { at, chance }) */
 export function say(who, line, { at = null, chance = 1, vol = 1 } = {}) {
-  if (!ctx || settings.voices <= 0 || Math.random() > chance) return;
+  if (!ctx || settings.voices <= 0 || silenced(at) || Math.random() > chance) return;
   const now = ctx.currentTime;
   if ((speaking.get(who.id) || 0) > now) return;
   const keys = LINES[line];
@@ -285,7 +297,7 @@ export function say(who, line, { at = null, chance = 1, vol = 1 } = {}) {
 }
 /** A wordless cry: cry(who, 'pain' | 'death', { at }) */
 export function cry(who, kind, { at = null, vol = 1 } = {}) {
-  if (!ctx || settings.voices <= 0) return;
+  if (!ctx || settings.voices <= 0 || silenced(at)) return;
   const now = ctx.currentTime;
   if (kind === 'pain' && (speaking.get(who.id) || 0) > now) return;
   const src = play1(`${kind}_${who.skin === 'f' ? 'f' : 'm'}`, { at, vol: at ? vol * 1.4 : vol * 0.8, rate: 0.95 + Math.random() * 0.1, maxDist: 45, delay: 0, bus: 'voice' });
@@ -295,7 +307,7 @@ export function cry(who, kind, { at = null, vol = 1 } = {}) {
 // The announcer never talks over himself: lines wait their turn, stale ones are dropped
 let annFree = 0;
 export function announce(key) {
-  if (!ctx || settings.voices <= 0) return;
+  if (!ctx || settings.voices <= 0 || mutes.all) return;
   const now = ctx.currentTime, wait = Math.max(0, annFree - now);
   if (wait > 2.5) return;
   const src = play1(`ann_${key}`, { at: null, vol: 1, rate: 1, maxDist: 0, delay: wait, bus: 'voice' });
