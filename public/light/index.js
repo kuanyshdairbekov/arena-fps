@@ -85,6 +85,23 @@ export const LIGHT = {
   "cols": 4,
   "max": 3
  },
+ "baikonur": {
+  "file": "baikonur-0215de77.png",
+  "hash": "0215de77",
+  "min": [
+   -50,
+   -6.5,
+   -42
+  ],
+  "size": [
+   200,
+   37,
+   168
+  ],
+  "voxel": 0.5,
+  "cols": 4,
+  "max": 3
+ },
  "metro": {
   "file": "metro-e2aa78dc.png",
   "hash": "e2aa78dc",

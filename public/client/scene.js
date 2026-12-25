@@ -35,7 +35,8 @@ document.body.prepend(renderer.domElement);
 
 // Each map has its own light: a cool green estate, or a hot, dusty desert town
 const DESERT_LOOK = MAP.theme === 'desert';
-const HORIZON = DESERT_LOOK ? 0xf0d3a6 : 0xd3e2ee;
+const LIGHT = MAP.light || {}; // a map may bring its own light (map-baikonur.js); what it leaves out is as below
+const HORIZON = LIGHT.horizon ?? (DESERT_LOOK ? 0xf0d3a6 : 0xd3e2ee);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 55, 230);
@@ -46,8 +47,8 @@ scene.add(camera);
 
 // in the desert, warm light bounces up from the sand
 // Golden hour: a strong warm sun against cool, much weaker skylight, so shadows read clearly
-scene.add(DESERT_LOOK ? new THREE.HemisphereLight(0xdfe6f5, 0xa87c4c, 0.5) : new THREE.HemisphereLight(0xd6e4ff, 0x8f9a72, 0.5));
-const sun = new THREE.DirectionalLight(DESERT_LOOK ? 0xffc284 : 0xffc07e, DESERT_LOOK ? 4.6 : 4.5);
+scene.add(LIGHT.hemi ? new THREE.HemisphereLight(...LIGHT.hemi) : DESERT_LOOK ? new THREE.HemisphereLight(0xdfe6f5, 0xa87c4c, 0.5) : new THREE.HemisphereLight(0xd6e4ff, 0x8f9a72, 0.5));
+const sun = new THREE.DirectionalLight(LIGHT.sun ?? (DESERT_LOOK ? 0xffc284 : 0xffc07e), LIGHT.sunPower ?? (DESERT_LOOK ? 4.6 : 4.5));
 sun.position.set(...sunPosition(DESERT_LOOK, MAP.sunHeight)); // late afternoon: low sun, long shadows (shared with the light bake)
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
@@ -62,11 +63,11 @@ scene.add(sun, sun.target);
 // The look: baked bounced light, haze, tone curve and grade (look.js). Set up before anything is drawn.
 const gfx = initLook(renderer, {
   map: MAP, low: LOW,
-  sun: sun.position.clone().sub(sun.target.position), sunColor: new THREE.Color(DESERT_LOOK ? 0xffb268 : 0xffb060),
+  sun: sun.position.clone().sub(sun.target.position), sunColor: new THREE.Color(LIGHT.sunColor ?? (DESERT_LOOK ? 0xffb268 : 0xffb060)),
   horizon: new THREE.Color(HORIZON),
   // haze: thickness per metre, how fast it thins with height, glow towards the sun, ground level
-  air: DESERT_LOOK ? [0.006, 0.07, 0.9, -4] : [0.0042, 0.06, 0.9, 0],
-  tone: DESERT_LOOK ? [1.28, 0.3, 0.34] : [1.32, 0.3, 0.34], // saturation, contrast, vignette
+  air: LIGHT.air ?? (DESERT_LOOK ? [0.006, 0.07, 0.9, -4] : [0.0042, 0.06, 0.9, 0]),
+  tone: LIGHT.tone ?? (DESERT_LOOK ? [1.28, 0.3, 0.34] : [1.32, 0.3, 0.34]), // saturation, contrast, vignette
   shade: [0.9, 0.98, 1.12], lit: [1.06, 1.0, 0.92], // cool shadows, warm lights
 });
 SOLDIER.userData.look = 'rim';
@@ -79,7 +80,7 @@ SOLDIER.userData.look = 'rim';
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color(DESERT_LOOK ? 0x3d74bd : 0x2f66b8) }, horizon: { value: new THREE.Color(HORIZON) },
+        top: { value: new THREE.Color(LIGHT.skyTop ?? (DESERT_LOOK ? 0x3d74bd : 0x2f66b8)) }, horizon: { value: new THREE.Color(HORIZON) },
         ground: { value: new THREE.Color(0x8d9aa3) }, sunDir: { value: sunDir }, time: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -150,7 +151,7 @@ SOLDIER.userData.look = 'rim';
 // Both maps use photo-scanned materials and a real sky panorama for light and reflections
 // (loaded on its own: if anything here fails, the map falls back to the drawn textures instead of the game not starting)
 const PHOTO = await import('../photo.js')
-  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK && MAP.theme !== 'ski', fort: MAP.theme === 'fort', office: MAP.theme === 'office', metro: MAP.theme === 'metro', ski: MAP.theme === 'ski' })), mod }))
+  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK && MAP.theme !== 'ski', fort: MAP.theme === 'fort', office: MAP.theme === 'office', metro: MAP.theme === 'metro', ski: MAP.theme === 'ski', set: MAP.photo })), mod }))
   .catch((e) => { console.warn('photo materials', e); return null; });
 if (PHOTO) {
   scene.environment = PHOTO.env;

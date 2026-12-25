@@ -99,10 +99,12 @@ function drawCasement(g, s, normal) {
   g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x0, y0 + s * 0.018, w, s * 0.02); g.fillStyle = '#cfc7b5'; g.fillRect(x0 - s * 0.075, y1, w + s * 0.15, s * 0.035); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x0 - s * 0.07, y1 + s * 0.035, w + s * 0.14, s * 0.03);
 }
 
-export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false, metro = false, ski = false } = {}) {
-  const SETS = ski ? SKI : metro ? METRO : office ? OFFICE : fort ? FORT : villa ? VILLA : DESERT;
+// set: a map's own surfaces, { kinds, tint, gain, scale } (MAP.photo, see map-baikonur.js)
+export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false, metro = false, ski = false, set = null } = {}) {
+  const SETS = set ? set.kinds : ski ? SKI : metro ? METRO : office ? OFFICE : fort ? FORT : villa ? VILLA : DESERT;
   if (office) Object.assign(PHOTO_SCALE, OFFICE_SCALE);
   if (metro) Object.assign(PHOTO_SCALE, METRO_SCALE);
+  if (set?.scale) Object.assign(PHOTO_SCALE, set.scale);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tex = (src, srgb) => {
     const t = src instanceof HTMLCanvasElement ? new THREE.CanvasTexture(src) : new THREE.Texture(src);
@@ -114,7 +116,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
   const loaded = {};
   const hdr = new RGBELoader().loadAsync('/textures/qwantani_late_afternoon_puresky_1k.hdr');
   await Promise.all(names.map(async (n) => {
-    const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => (m === 'arm' && (low || NO_ARM.has(n)) ? null : img(`/textures/${n}_${m}_1k.webp`))));
+    const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => (m === 'arm' && (low || NO_ARM.has(n) || n.startsWith('hf_')) ? null : img(`/textures/${n}_${m}_1k.webp`))));
     loaded[n] = { diff, nor, arm };
   }));
   if (villa) { // painted walls: the same plaster under a coat of warm white, so stains only show through
@@ -146,7 +148,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
     if (!cache.has(key)) {
       const m = maps[kind];
       cache.set(key, new THREE.MeshStandardMaterial({
-        color: white.clone().lerp(new THREE.Color(color), (ski && SKI_TINT[kind]) || (metro && METRO_TINT[kind]) || (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar((ski && SKI_GAIN[kind]) || (metro && METRO_GAIN[kind]) || (office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
+        color: white.clone().lerp(new THREE.Color(color), set?.tint?.[kind] || (ski && SKI_TINT[kind]) || (metro && METRO_TINT[kind]) || (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar(set?.gain?.[kind] || (ski && SKI_GAIN[kind]) || (metro && METRO_GAIN[kind]) || (office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
         roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world' }, ...extra,
       }));

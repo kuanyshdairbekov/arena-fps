@@ -57,10 +57,11 @@ export const TRACKS = {
   fort: { url: '/music/fort.mp3', gain: 1 },
   office: { url: '/music/office.mp3', gain: 0.75 },
   metro: { url: '/music/metro.mp3', gain: 0.75 },
+  baikonur: { url: '/music/baikonur.mp3', gain: 0.75 },
   ski: { url: '/music/ski.mp3', gain: 0.75 },
 };
 export const STINGS = { intro: { url: '/music/intro.mp3', gain: 0.9 }, victory: { url: '/music/victory.mp3', gain: 0.9 }, defeat: { url: '/music/defeat.mp3', gain: 1.8 } };
-export const AMBIENCE = { villa: 0.5, desert: 0.55, fort: 0.4, office: 0.35, metro: 0.3, ski: 0.6 }; // map id: level of /sounds/v2/amb_<id>.mp3
+export const AMBIENCE = { villa: 0.5, desert: 0.55, fort: 0.4, office: 0.35, metro: 0.3, ski: 0.6, baikonur: 0.5 }; // map id: level of /sounds/v2/amb_<id>.mp3
 
 // Loud sounds carry: they get the distance filter and the room echo
 const LOUD = new Set(['rifle', 'pistol', 'shotgun', 'sniper', 'rpg', 'explosion']);
