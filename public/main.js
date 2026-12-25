@@ -1151,9 +1151,10 @@ function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
   } else if (S && S.death) finishDeath(r);
   if (S) tickReact(S, dt);
   const strike = poseRemote(r, dt, vx, vz, air);
-  driveSkin(r); // the modelled body follows the figure
+  driveSkin(r, dt); // the modelled body follows the figure
   return strike;
 }
+const flinchFrom = new THREE.Quaternion(), flinchNow = new THREE.Quaternion();
 function poseRemote(r, dt, vx, vz, air) {
   if (!r.alive) { animateDeath(r, dt); return false; }
   if (r.fall) resetDeath(r); // back on their feet after a respawn
@@ -1174,6 +1175,8 @@ function poseRemote(r, dt, vx, vz, air) {
     }
   }
   const strike = animatePerson(r, dt, vx, vz, air);
+  r.flinchQ = null;
+  if (r.flinch) flinchFrom.setFromEuler(r.torso.rotation).invert();
   if (r.flinch) { // a hit knocks the body the way the bullet was going, and it straightens up again at once
     const f = r.flinch;
     f.t += dt;
@@ -1186,6 +1189,8 @@ function poseRemote(r, dt, vx, vz, air) {
       if (f.zone === 'arm') r.torso.rotation.y += Math.sign(f.x || 1) * 0.28 * k;
       if (f.zone === 'leg') r.torso.position.y -= 0.07 * k;
       if (r.head) { r.head.rotation.x += f.z * (f.zone === 'head' ? 0.55 : 0.15) * k; r.head.rotation.z -= f.x * (f.zone === 'head' ? 0.4 : 0.1) * k; }
+      r.torso.updateMatrix();
+      r.flinchQ = flinchNow.setFromEuler(r.torso.rotation).multiply(flinchFrom); // for a body that walks from recorded clips
     }
   }
   return strike;

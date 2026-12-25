@@ -3,7 +3,7 @@
 // torso and head, people.js places its arms on the weapon. A modelled soldier is a skin worn over
 // that figure: each frame its bones are turned to match the figure's joints, and the figure's own
 // meshes are hidden. If a file is missing the built-in figure simply stays.
-import { captureRest, applyReact } from './soldier-anim.js';
+import { captureRest, applyReact, locoReady, applyLoco } from './soldier-anim.js';
 import * as THREE from 'three';
 
 const SOLE = 0.047; // height of the built-in figure's ankle (gait.js)
@@ -102,7 +102,61 @@ function reach(M, rest) {
 }
 
 // Call after the figure has been posed for this frame
-export function driveSkin(r) {
+const UP = new THREE.Vector3(0, 1, 0);
+const st = { phase: 0, v: 0, fwd: 0, right: 0, crouch: 0, air: 0, female: false }, neck = new THREE.Vector3(), was = new THREE.Vector3(), fq = new THREE.Quaternion();
+// Legs, hips and spine from the recorded cycles (soldier-anim.js). The built-in figure still decides the pace
+// of the steps, the crouch, the jump and where the weapon is held; the weapon then moves with the recorded
+// body, so that the shoulders and the hands stay together.
+function walkFromClips(r, S, dt) {
+  const { B } = S;
+  // where the base of the neck is with the hips on the figure and the spine at rest
+  if (!S.neckAt) {
+    for (const n of ['Spine02', 'Spine01', 'Spine', 'neck']) if (B[n]) B[n].quaternion.copy(S.R.local[n]);
+    B.Hips.updateWorldMatrix(false, true);
+    S.neckAt = r.torso.worldToLocal((B.neck || B.Head).getWorldPosition(new THREE.Vector3()));
+  }
+  const yaw = r.group.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
+  st.phase = r.phase; st.v = Math.hypot(r.vx, r.vz);
+  st.fwd = -sin * r.vx - cos * r.vz; st.right = cos * r.vx - sin * r.vz;
+  st.crouch = r.crouchK; st.air = r.airK; st.female = String(r.skin || S.key)[0] === 'f';
+  if (r.turning && st.v < 0.5) { st.v = 1.1; st.fwd = 1.1; st.right = 0; } // stepping round on the spot
+  if (!applyLoco(S, st, dt)) return false;
+  B.Hips.parent.updateWorldMatrix(true, false);
+  // standing, the feet stay where they are while the soldier looks around: the hips lag behind, the chest does not
+  const lag = r.legYaw === null ? 0 : Math.atan2(Math.sin(r.legYaw - yaw), Math.cos(r.legYaw - yaw)) * (1 - r.moveK);
+  if (Math.abs(lag) > 0.01) {
+    B.Hips.parent.getWorldQuaternion(pq);
+    B.Hips.quaternion.premultiply(pq).premultiply(fq.setFromAxisAngle(UP, lag)).premultiply(q.copy(pq).invert());
+    const top = B.Spine || B.Spine01;
+    if (top) {
+      B.Hips.updateWorldMatrix(false, true);
+      top.parent.getWorldQuaternion(pq);
+      top.quaternion.premultiply(pq).premultiply(fq.setFromAxisAngle(UP, -lag)).premultiply(q.copy(pq).invert());
+    }
+  }
+  if (r.landK > 0.01 || r.flinchQ) {
+    if (r.landK > 0.01) { // the knees take a landing
+      B.Hips.parent.localToWorld(v.copy(B.Hips.position)); v.y -= r.landK * 0.16;
+      B.Hips.position.copy(B.Hips.parent.worldToLocal(v));
+    }
+    if (r.flinchQ) { // a hit knocks the whole body
+      r.rig.getWorldQuaternion(pq);
+      fq.copy(pq).multiply(r.flinchQ).multiply(q.copy(pq).invert());
+      B.Hips.parent.getWorldQuaternion(pq);
+      B.Hips.quaternion.premultiply(pq).premultiply(fq).premultiply(q.copy(pq).invert());
+    }
+  }
+  B.Hips.updateWorldMatrix(false, true);
+  // the weapon rides on the shoulders of the recorded body
+  (B.neck || B.Head).getWorldPosition(neck);
+  r.torso.localToWorld(was.copy(S.neckAt));
+  r.aim.parent.worldToLocal(neck); r.aim.parent.worldToLocal(was);
+  r.aim.position.add(neck.sub(was));
+  r.aim.updateWorldMatrix(false, true);
+  return true;
+}
+
+export function driveSkin(r, dt = 0.016) {
   const S = r.skinned;
   if (!S) return;
   const { B, rest } = S;
@@ -112,11 +166,12 @@ export function driveSkin(r) {
   follow(B.Hips, r.torso, rest.Hips);
   r.torso.localToWorld(v.copy(S.hipsOff));
   B.Hips.position.copy(B.Hips.parent.worldToLocal(v));
+  const clips = locoReady() && walkFromClips(r, S, dt);
   applyReact(S, false); // a hit bends the spine before the arms and head are placed
   B.Hips.updateWorldMatrix(false, true);
   if (r.head) follow(B.Head, r.head, rest.Head);
   applyReact(S, true);
-  r.legs.forEach((l, i) => {
+  if (!clips) r.legs.forEach((l, i) => {
     const L = S.legs[i];
     l.knee.getWorldPosition(E);
     l.foot.getWorldPosition(T); T.y += L.ankle;
