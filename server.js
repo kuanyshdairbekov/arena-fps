@@ -586,6 +586,29 @@ function smallerTeam() {
   for (const p of players.values()) n[p.team]++;
   return n[0] <= n[1] ? 0 : 1;
 }
+// Change sides mid-round: the player drops out and comes back at the new base after the usual delay.
+// Not a death in the score, but no quick escape from a fight either.
+const SWITCH_MS = 5000;
+function moveTeam(p, team) {
+  p.team = team;
+  if (!p.alive) return; // already waiting: the pending respawn uses the new side
+  p.alive = false;
+  const seq = p.seq;
+  setTimeout(() => { if (players.has(p.id) && p.seq === seq && !p.alive) spawn(p); }, RESPAWN_MS);
+}
+function handleTeam(p, team, now) {
+  if (!teams || (team !== 0 && team !== 1) || team === p.team) return;
+  const wait = SWITCH_MS - (now - (p.lastSwitch || 0));
+  if (wait > 0) { send(p.ws, { t: 'chat', text: `Сменить команду можно через ${Math.ceil(wait / 1000)} сек` }); return; }
+  p.lastSwitch = now;
+  moveTeam(p, team);
+  send(p.ws, { t: 'team', team });
+  broadcast({ t: 'chat', text: `${p.name} теперь в команде «${TEAM_NAMES[team]}»` });
+  // keep the sides even: a bot goes the other way if the new team became too big
+  const count = (t) => [...players.values()].filter((q) => q.team === t).length;
+  const bot = count(team) - count(1 - team) > 1 && bots().find((b) => b.team === team);
+  if (bot) moveTeam(bot, 1 - team);
+}
 const DIFF_NAME = { easy: 'лёгкий', normal: 'обычный', hard: 'сложный' };
 
 function addBot(diff) {
@@ -870,6 +893,7 @@ function connect(ws) {
       case 'melee': handleMelee(me, msg, now); break;
       case 'nade': handleNade(me, msg, now); break;
       case 'door': handleDoor(me, msg, now); break;
+      case 'team': handleTeam(me, msg.team, now); break;
       case 'bots': {
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));

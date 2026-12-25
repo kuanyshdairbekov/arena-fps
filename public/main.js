@@ -40,45 +40,77 @@ const ui = {
   scoreBtn: $('open-score'), sbClose: $('sb-close'),
 };
 // Match choices made in the menu before joining
+let teamMode = false;
 const choice = {
   mode: localStorage.getItem('arena-mode') === 'tdm' ? 'tdm' : 'ffa',
   team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
   skin: localStorage.getItem('arena-skin') === 'f' ? 'f' : 'm',
 };
+// The same rows work before joining (choices are remembered) and in the pause menu, where nothing
+// happens until the player confirms with the button below them
+const SIDES_OF = { villa: ['🏠 Дом (банда)', '🚓 Улица (полиция)'], desert: ['⬆ Север (банда)', '⬇ Юг (полиция)'] };
+const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня' };
+const segs = [];
+let pickedMap = MAP.id;
+function syncSetup() {
+  for (const f of segs) f();
+  ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
+  const tb = $('team-seg').querySelectorAll('button');
+  SIDES_OF[pickedMap].forEach((label, i) => { tb[i].textContent = label; });
+  const inGame = !!me.id, moving = inGame && (pickedMap !== MAP.id || (choice.mode === 'tdm') !== teamMode);
+  const changed = moving || (inGame && teamMode && choice.team !== me.team);
+  ui.setup.classList.toggle('ingame', inGame);
+  ui.setup.classList.toggle('changed', changed);
+  if (changed) $('apply').textContent = moving
+    ? `Перейти: ${MAP_LABEL[pickedMap]} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
+}
 function bindSeg(id, key, store, parse = (v) => v) {
   const seg = $(id);
-  const sync = () => {
-    for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', parse(b.dataset.v) === choice[key]);
-    ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
-  };
+  segs.push(() => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', parse(b.dataset.v) === choice[key]); });
   seg.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     choice[key] = parse(b.dataset.v);
-    localStorage.setItem(store, b.dataset.v);
-    sync();
+    if (key === 'mode' && me.id && choice.team < 0) choice.team = 0;
+    if (!me.id) localStorage.setItem(store, b.dataset.v);
+    syncSetup();
   });
-  sync();
 }
-// Map: the page is built for one map, so picking another reloads it with that map
+// The page is built for one map, so another map (or mode) means loading the page again
+function openMap(id) {
+  localStorage.setItem('arena-map', id);
+  localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
+  const u = new URL(location.href);
+  u.searchParams.set('map', id);
+  location.href = u.toString();
+}
 {
   const seg = $('map-seg');
-  for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === MAP.id);
+  segs.push(() => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === pickedMap); });
   seg.addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (!b || b.dataset.v === MAP.id || me.id) return;
-    localStorage.setItem('arena-map', b.dataset.v);
-    localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
-    const u = new URL(location.href);
-    u.searchParams.set('map', b.dataset.v);
-    location.href = u.toString();
+    if (!b || b.dataset.v === pickedMap) return;
+    if (!me.id) { openMap(b.dataset.v); return; }
+    pickedMap = b.dataset.v;
+    syncSetup();
   });
   ui.sub.textContent = `Карта: ${MAP.name}`;
-  if (MAP.id !== 'villa') {
-    const tb = $('team-seg').querySelectorAll('button');
-    tb[0].textContent = `⬆ ${MAP.teamNames[0]} (банда)`; tb[1].textContent = `⬇ ${MAP.teamNames[1]} (полиция)`;
-  }
 }
+$('apply').onclick = () => {
+  if (pickedMap === MAP.id && (choice.mode === 'tdm') === teamMode) {
+    sendMsg({ t: 'team', team: choice.team });
+    ui.play.click(); // back into the match
+    return;
+  }
+  localStorage.setItem('arena-mode', choice.mode);
+  if (choice.mode === 'tdm') localStorage.setItem('arena-team', choice.team);
+  // someone who played with bots and nobody else gets the same number of bots over there
+  const nb = lastSnap.filter((p) => p.b).length;
+  if (nb && lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
+  if (ws) { ws.onclose = null; ws.close(); }
+  openMap(pickedMap);
+};
 bindSeg('mode-seg', 'mode', 'arena-mode');
 bindSeg('team-seg', 'team', 'arena-team', Number);
 bindSeg('skin-seg', 'skin', 'arena-skin');
@@ -871,7 +903,7 @@ function removeRemote(id) {
   r.tag.material.map.dispose(); r.tag.material.dispose();
 }
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
-let teamMode = false, teamScore = [0, 0];
+let teamScore = [0, 0];
 let timeLeft = null;         // seconds left in the round; negative during the results break
 let endShown = false;
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1200,6 +1232,8 @@ const posOf = (id) => {
 };
 
 // ================= Networking =================
+let movedBots = null;
+try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
 
 function connect() {
@@ -1223,6 +1257,17 @@ function connect() {
   ws.onerror = () => { ui.status.textContent = 'Не удалось подключиться к серверу'; };
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
 }
+// Which side I play for: hands, menu line and the goal on screen
+function joinSide(team, note = '') {
+  me.team = team;
+  choice.team = team ?? choice.team;
+  applyHands(me.id, choice.skin, sideOf(me.id, team ?? undefined));
+  ui.sub.textContent = `${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
+  if (!teamMode) return;
+  const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
+  ui.center.innerHTML = html;
+  setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 4000);
+}
 const sendMsg = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 function onMessage(m) {
@@ -1230,18 +1275,17 @@ function onMessage(m) {
     case 'welcome':
       me.id = m.id;
       teamMode = m.mode === 'tdm';
-      me.team = teamMode ? m.team : null;
-      applyHands(me.id, choice.skin, sideOf(me.id, me.team ?? undefined));
+      joinSide(teamMode ? m.team : null);
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       (m.dr || []).forEach((o, i) => setDoor(i, !!o, false));
       for (const b of pendingBots.splice(0)) sendMsg(b);
-      ui.setup.style.display = 'none';
-      ui.sub.textContent = teamMode ? `Команда на команду · вы играете за «${TEAM_NAME[me.team]}»` : 'Все против всех';
-      if (teamMode) {
-        ui.center.innerHTML = `<span style="color:${TEAM_CSS[me.team]}">Команда «${TEAM_NAME[me.team]}»</span>`
-          + `<br><span style="font-size:17px;opacity:.85">${MAP.teamGoals[me.team]}</span>`;
-        setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 4000);
-      }
+      syncSetup();
+      break;
+    case 'team': // the server moved me to the other side; I come back at its base
+      if (me.alive) { me.alive = false; aiming = false; me.nadeAiming = false; }
+      localStorage.setItem('arena-team', m.team);
+      joinSide(m.team, 'Появитесь на своей базе через 3 сек…');
+      syncSetup();
       break;
     case 'door': setDoor(m.i, !!m.o); break;
     case 'end': showEndScreen(m); break;
@@ -1308,6 +1352,7 @@ function onMessage(m) {
       for (const p of m.players) {
         seen.add(p.id);
         if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; continue; }
+        if (teamMode && remotes.has(p.id) && remotes.get(p.id).team !== p.tm) removeRemote(p.id); // changed sides: new clothes and tag
         const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.s || 'm', p.tm);
         if (!p.a && r.alive) r.deadT = 0; // a new death starts a new fall
         if (p.a && !r.alive) r.buf.length = 0; // appear at the spawn point, don't slide there from the body
@@ -1321,6 +1366,11 @@ function onMessage(m) {
       }
       for (const id of remotes.keys()) if (!seen.has(id)) removeRemote(id);
       syncNades(m.nades || []);
+      if (movedBots) { // bots that came along from the previous map
+        let need = movedBots.n - m.players.filter((p) => p.b).length;
+        for (; need > 0; need -= 5) sendMsg({ t: 'bots', action: 'add', n: Math.min(5, need), difficulty: movedBots.diff });
+        movedBots = null;
+      }
       break;
     }
 
@@ -1707,6 +1757,7 @@ function showMenu() {
   keys.clear(); mouseDown = false; releaseAllTouches();
   cancelNade(); nadeKeyHeld = false;
   if (!settings.toggleAim) aiming = false;
+  if (me.id) { pickedMap = MAP.id; choice.mode = teamMode ? 'tdm' : 'ffa'; choice.team = me.team ?? choice.team; syncSetup(); }
   if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; }
 }
 function hideMenu() {
@@ -2092,4 +2143,5 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
+syncSetup();
 frame();

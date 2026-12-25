@@ -79,6 +79,9 @@
   #setup { display: flex; flex-direction: column; gap: 8px; background: #141821; border-radius: 12px; padding: 12px 16px; width: min(520px, 94vw); }
   #setup .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
   #setup .lbl { font-size: 13px; opacity: .7; min-width: 64px; }
+  #apply { display: none; min-width: 0; background: #14532d; border-color: #22c55e; font-weight: 700; }
+  #setup.changed #apply { display: block; }
+  #setup.ingame #skin-row, #setup.ingame [data-v="-1"] { display: none; }
   .seg { display: flex; gap: 4px; flex-wrap: wrap; }
   .seg button { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
   .seg button.on { background: #e11d48; border-color: #e11d48; font-weight: 700; }
@@ -232,8 +235,9 @@
           <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button></div></div>
         <div class="row" id="team-row"><span class="lbl">Сторона</span>
           <div class="seg" id="team-seg"><button data-v="0">🏠 Дом (банда)</button><button data-v="1">🚓 Улица (полиция)</button><button data-v="-1">Авто</button></div></div>
-        <div class="row"><span class="lbl">Скин</span>
+        <div class="row" id="skin-row"><span class="lbl">Скин</span>
           <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
+        <button class="btn-secondary" id="apply"></button>
       </div>
       <button class="btn" id="play">ИГРАТЬ</button>
       <div id="bots">
