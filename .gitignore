@@ -3,3 +3,4 @@ public/vendor/
 .claude/*
 !.claude/skills/
 .vercel/
+.nav-cache/

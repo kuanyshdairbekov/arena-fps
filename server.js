@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox, POWERUPS, BOOST, fxBits, liftTop, liftTrip, liftBox } from './public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, hitBody, bulletDamage, MAX_HEAT } from './public/ballistics.js';
 import { CROUCH, stepPlayer, stepNade, hitWorld, touchPad } from './public/physics.js';
-import { buildNav } from './nav.js';
+import { navFor } from './nav-cache.js';
 import { SKINS, SKIN, skinsOf, skinFor } from './public/skins.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -108,30 +108,6 @@ function sendFile(req, res, file, longCache) {
 // ---------- shared ----------
 const wss = new WebSocketServer({ server, perMessageDeflate: false });
 let nextId = 1;
-// Bot navigation graph, one per map (shared by that map's matches).
-// Closed doors don't count (bots open them on the way), but an open leaf sticks out into the
-// room, so steps through the place where it ends up are left out.
-const navs = {};
-function navFor(id) {
-  if (!navs[id]) {
-    const M = MAPS[id];
-    const nav = buildNav(M.boxes.concat((M.lifts || []).map(liftBox)), M.bounds, { pads: M.pads, lifts: M.lifts });
-    const leaves = M.doors.flatMap((d) => d.leaves.map((l) => leafBox(l, true))), R = PLAYER.radius + 0.03;
-    const hitsLeaf = (a, b) => leaves.some((l) => {
-      if (Math.min(a.y, b.y) > l.maxY) return false;
-      for (let k = 0; k <= 1; k += 0.1) {
-        const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
-        if (x + R > l.minX && x - R < l.maxX && z + R > l.minZ && z - R < l.maxZ) return true;
-      }
-      return false;
-    });
-    if (leaves.length) for (const n of nav.nodes) n.edges = n.edges.filter((e) => !hitsLeaf(n, nav.nodes[e.to]));
-    const ROAM = nav.reachableFrom(nav.nearest(M.spawns[0]));
-    console.log(`Nav graph [${id}]: ${nav.nodes.length} points, ${ROAM.length} reachable`);
-    navs[id] = { nav, ROAM };
-  }
-  return navs[id];
-}
 const PICKUP_RESPAWN_MS = 20000;
 // Rounds: 20 minutes of play, then a results screen and a short break before the next one
 const ROUND_MS = (Number(process.env.ROUND_MIN) || 20) * 60 * 1000;
@@ -147,7 +123,8 @@ const ROOM_IDLE_MS = (Number(process.env.ROOM_IDLE_MIN) || 10) * 60 * 1000;
 // (team against team). Each has its own players, doors and pickups.
 function createGame(mode, mapId, room = null) {
 const MAP = MAPS[mapId];
-const { nav, ROAM } = navFor(mapId);
+// The bots' navigation graph is shared by the map's matches and read when the first bot appears
+let nav = null, ROAM = null;
 const TEAM_NAMES = MAP.teamNames;
 const teams = mode === 'tdm';
 const players = new Map(); // id -> player (humans and bots)
@@ -743,6 +720,7 @@ function handleTeam(p, team, now) {
 const DIFF_NAME = { easy: 'лёгкий', normal: 'обычный', hard: 'сложный' };
 
 function addBot(diff) {
+  if (!nav) ({ nav, ROAM } = navFor(mapId));
   const used = new Set(bots().map((b) => b.name));
   const name = BOT_NAMES.find((n) => !used.has(n)) || `Бот${nextId}`;
   const b = {
@@ -1018,6 +996,7 @@ function connect(ws) {
         const old = me.ws;
         me.ws = ws;
         if (old && old !== ws) old.close();
+        me.full = true; me.sent = null; me.sentAt = ''; // both sides are told everything again
         players.set(me.id, me);
         send(ws, welcome(me, now, true));
         if (gone) broadcast({ t: 'chat', text: `${me.name} вернулся` });
@@ -1043,6 +1022,7 @@ function connect(ws) {
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
         team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0, key,
+        full: true, // the first snapshot tells him everything about everybody
       };
       players.set(me.id, me);
       send(ws, welcome(me, now, false));
@@ -1073,6 +1053,7 @@ function connect(ws) {
         if (WEAPONS[msg.w] && (!me.has || me.has[msg.w])) me.w = msg.w;
         me.na = !!msg.na;
         break;
+      case 'resync': me.full = true; break; // the client met a player it knows nothing about
       case 'shoot': handleShoot(me, msg, now); break;
       case 'melee': handleMelee(me, msg, now); break;
       case 'nade': handleNade(me, msg, now); break;
@@ -1123,6 +1104,15 @@ function connect(ws) {
 }
 
 // ---------- simulation loop ----------
+// What the others need to know about a player besides where he is; sent only when it changes
+function infoOf(p, now) {
+  const ch = charOf(p);
+  return {
+    n: p.name, w: p.w, hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, r: Math.round(p.rtt),
+    c: p.c ? 1 : 0, b: p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
+  };
+}
+let sentTl = null, sentSc = null; // the round clock and team score as last sent
 let lastTick = Date.now();
 const loop = setInterval(() => {
   const now = Date.now();
@@ -1143,30 +1133,45 @@ const loop = setInterval(() => {
   for (const b of bots()) botTick(b, now, dt);
   pickupTick(now);
 
-  const list = [];
+  // The snapshot. What changes all the time (where everybody is and looks) goes out every tick as
+  // bare numbers. Everything else about a player (name, score, weapon, health, ping, clothes...)
+  // goes out only when it changes, and only the fields that did. Somebody who has just come in
+  // (or asked again with 'resync') gets all of it once.
+  const ps = [], changed = [];
+  let all = null; // everything about everybody, made only when somebody needs it
   for (const p of players.values()) {
-    const s = {
-      id: p.id, n: p.name,
-      p: p.p.map(r2), y: r2(p.yaw), pi: r2(p.pitch), w: p.w,
-      hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, r: Math.round(p.rtt),
-    };
-    if (p.c) s.c = 1;
-    if (p.isBot) s.b = 1;
-    const ch = charOf(p);
-    s.ch = ch.id;
-    if (ch.f) s.s = 'f';
-    if (teams) s.tm = p.team;
-    const f = fxBits(p.fx, now);
-    if (f) s.f = f;
-    list.push(s);
+    // a dead player, or one who has not moved or turned since the last tick, is only named
+    const at = p.alive ? [p.id, r2(p.p[0]), r2(p.p[1]), r2(p.p[2]), r2(p.yaw), r2(p.pitch)] : [p.id];
+    const key = at.join();
+    ps.push(key === p.sentAt ? [p.id] : at);
+    p.sentAt = key;
+    p.at = at;
+    const cur = infoOf(p, now), old = p.sent;
+    let d = null;
+    for (const k in cur) if (!old || old[k] !== cur[k]) (d ||= { id: p.id })[k] = cur[k];
+    if (d) changed.push(d);
+    p.sent = cur;
   }
-  const nl = [];
-  for (const n of nades.values()) nl.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2) });
-  const snap = { t: 'snap', ts: now, players: list, nades: nl };
+  const snap = { t: 'snap', ts: now, ps };
+  if (changed.length) snap.m = changed;
+  if (nades.size) {
+    snap.nades = [];
+    for (const n of nades.values()) snap.nades.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2) });
+  }
   // seconds left in the round, or in the break (negative)
-  snap.tl = breakUntil ? -Math.ceil((breakUntil - now) / 1000) : Math.max(0, Math.ceil((roundEnd - now) / 1000));
-  if (teams) snap.sc = teamScore;
-  broadcast(snap);
+  const tl = breakUntil ? -Math.ceil((breakUntil - now) / 1000) : Math.max(0, Math.ceil((roundEnd - now) / 1000));
+  const sc = teams ? teamScore.join() : '';
+  if (tl !== sentTl) snap.tl = sentTl = tl;
+  if (sc !== sentSc) { sentSc = sc; snap.sc = teamScore; }
+  let data = null;
+  for (const p of players.values()) {
+    if (p.ws?.readyState !== 1) continue;
+    if (p.full) {
+      p.full = false;
+      all ||= [...players.values()].map((q) => ({ id: q.id, ...q.sent }));
+      p.ws.send(JSON.stringify({ ...snap, ps: [...players.values()].map((q) => q.at), m: all, tl, sc: teams ? teamScore : undefined }));
+    } else p.ws.send(data ||= JSON.stringify(snap));
+  }
 }, NET.tickMs);
 
 return {
