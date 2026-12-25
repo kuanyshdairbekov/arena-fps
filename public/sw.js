@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
-  if (url.pathname.startsWith('/vendor/') || url.pathname.startsWith('/sounds/') || url.pathname.startsWith('/textures/') || (url.pathname.startsWith('/light/') && url.pathname.endsWith('.png'))) {
+  if (url.pathname.startsWith('/vendor/') || url.pathname.startsWith('/sounds/') || url.pathname.startsWith('/textures/') || url.pathname.startsWith('/fonts/') || (url.pathname.startsWith('/light/') && url.pathname.endsWith('.png'))) {
     e.respondWith((async () => {
       const cache = await caches.open(STATIC);
       const hit = await cache.match(req);

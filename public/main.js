@@ -25,6 +25,10 @@ import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, end
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
+
+// Loading screen (menu.js): report a finished stage, then give the page a moment to draw it
+const stage = (k) => { window.__load?.step(k); return new Promise((r) => setTimeout(r, 20)); };
+await stage('code');
 import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from './look.js';
 import { sunPosition } from './light/sun.js';
 
@@ -50,7 +54,7 @@ const choice = {
 };
 // The same rows work before joining (choices are remembered) and in the pause menu, where nothing
 // happens until the player confirms with the button below them
-const SIDES_OF = { villa: ['🏠 Дом (банда)', '🚓 Улица (полиция)'], desert: ['⬆ Север (банда)', '⬇ Юг (полиция)'], fort: ['⬆ Север (банда)', '⬇ Юг (полиция)'] };
+const SIDES_OF = { villa: ['Дом (банда)', 'Улица (полиция)'], desert: ['Север (банда)', 'Юг (полиция)'], fort: ['Север (банда)', 'Юг (полиция)'] };
 const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт' };
 const segs = [];
 let pickedMap = MAP.id;
@@ -261,7 +265,9 @@ if (PHOTO) {
   scene.environmentRotation.y = Math.atan2(sun.position.z, sun.position.x) - PHOTO.sunAz;
 }
 
+await stage('textures');
 await gfx.load().catch((e) => console.warn('baked light', e));
+await stage('light');
 
 // Post-processing: ground-truth ambient occlusion, soft bloom on bright lights, MSAA
 let composer = null;
@@ -620,7 +626,7 @@ const villa = MAP.id !== 'villa' ? null : buildVillaProps(scene, MAP, { surfaceM
 if (villa) for (const w of waterMeshes) { const uv = w.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 2); w.material = villa.waterMat(0x2f93ad, 0.62); }
 waterMeshes.forEach((w, i) => gfx.setWaterLevel(i, MAP.id === 'villa' ? -0.45 : w.userData.y)); // for the light patterns under water
 const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
-loadModelProps(scene, MAP.models, { low: IS_TOUCH || LOW }); // not awaited: furniture appears when it has loaded
+loadModelProps(scene, MAP.models, { low: IS_TOUCH || LOW }).finally(() => stage('props')); // not awaited: furniture appears when it has loaded
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {
@@ -929,7 +935,9 @@ function flashLightAt(pos, color, power, dist, life) {
 // ================= Weapon viewmodels (built in models.js) =================
 const M = MAT;
 const boxM = box;
+await stage('map');
 await loadGunModels({ low: IS_TOUCH || LOW });
+await stage('weapons');
 const viewmodels = {};
 for (const w of WEAPON_ORDER) {
   viewmodels[w] = buildViewmodel(w);
@@ -1020,7 +1028,7 @@ function physics(dt, controls) {
 const remotes = new Map();
 // modelled bodies arrive a moment after the game starts; players already here put them on then
 loadClips();
-loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); });
+loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); }).finally(() => stage('soldiers'));
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
@@ -1602,7 +1610,8 @@ let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
 function connect() {
   myName = ui.name.value.trim().slice(0, 16) || 'Player';
   localStorage.setItem('arena-name', myName);
-  ui.status.textContent = 'Подключение… (бесплатный сервер может просыпаться до минуты)';
+  ui.status.textContent = '';
+  window.__load?.wait('Подключаемся к серверу', 'Входим в матч');
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const url = new URL(new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`);
   url.searchParams.set('mode', choice.mode);
@@ -1613,11 +1622,12 @@ function connect() {
     ui.status.textContent = '';
   };
   ws.onclose = () => {
+    window.__load?.wait(null);
     ui.status.textContent = 'Соединение потеряно. Обновите страницу.';
     showMenu();
     ui.play.style.display = 'none';
   };
-  ws.onerror = () => { ui.status.textContent = 'Не удалось подключиться к серверу'; };
+  ws.onerror = () => { window.__load?.wait(null); ui.status.textContent = 'Не удалось подключиться к серверу'; };
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
 }
 // Which side I play for: hands, menu line and the goal on screen
@@ -1636,6 +1646,7 @@ const sendMsg = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
 function onMessage(m) {
   switch (m.t) {
     case 'welcome':
+      window.__load?.wait(null);
       me.id = m.id;
       teamMode = m.mode === 'tdm';
       joinSide(teamMode ? m.team : null);
@@ -2176,7 +2187,6 @@ function hideMenu() {
   playing = true;
   document.body.classList.add('playing');
   ui.overlay.style.display = 'none';
-  ui.settings.classList.remove('open');
 }
 
 // Sound stays locked until the first tap or key press. From then on the menu has its music and
@@ -2222,8 +2232,7 @@ ui.sbClose.onclick = () => { scoreboardOpen = false; };
 ui.sb.addEventListener('pointerdown', (e) => { if (IS_TOUCH || !playing) { e.stopPropagation(); scoreboardOpen = false; } });
 
 ui.settingsBtn.onclick = () => {
-  ui.settings.classList.toggle('open');
-  if (ui.settings.classList.contains('open')) buildSettingsForm(ui.settings);
+  buildSettingsForm(ui.settings); // the menu (menu.js) shows the section itself
 };
 
 document.addEventListener('pointerlockchange', () => {
@@ -2573,6 +2582,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__arena = { MAP, a
     scene.remove(warm);
     hidden.forEach((o) => { o.visible = false; });
     for (const w of WEAPON_ORDER) viewmodels[w].visible = false;
+    stage('shaders');
   };
   // Shaders differ by output: straight to the screen, or into the post-processing buffer
   // (high quality). Compile both, since dynamic resolution may switch post-processing off.
