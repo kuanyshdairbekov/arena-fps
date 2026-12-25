@@ -6,34 +6,37 @@
 import { captureRest, applyReact, locoReady, applyLoco } from './soldier-anim.js';
 import * as THREE from 'three';
 
-const FILE = { m0: 'gang', m1: 'police', f0: 'gang-f', f1: 'police-f' };
 const SOLE = 0.047; // height of the built-in figure's ankle (gait.js)
-const models = new Map();
-let cloneSkinned = null;
+const models = new Map(), loading = new Map();
+let cloneSkinned = null, loader = null, lowFiles = false;
 
-export async function loadSoldiers({ low = false } = {}) {
-  let loader;
+// Gets the loader ready and fetches the characters named (the rest arrive when someone wears them)
+export async function loadSoldiers({ low = false, ids = [] } = {}) {
+  lowFiles = low;
   try {
     const [{ GLTFLoader }, utils] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
     loader = new GLTFLoader(); cloneSkinned = utils.clone;
   } catch (e) { console.warn('soldier models', e); return; }
-  await Promise.all(Object.entries(FILE).map(async ([key, name]) => {
-    try {
-      const { scene } = await loader.loadAsync(`/models/soldiers/${name}${low ? '-low' : ''}.glb`);
-      scene.traverse((o) => { if (o.isMesh) { o.castShadow = !low; o.receiveShadow = true; o.frustumCulled = false; } });
-      models.set(key, scene);
-    } catch (e) { console.warn('soldier model', name, e.message || e); }
-  }));
+  await Promise.all(ids.map(needSoldier));
 }
-export const soldierReady = (skin, side) => models.has(skin + side);
+// Resolves once the character's model is here (or could not be loaded)
+export function needSoldier(id) {
+  if (!loader || models.has(id)) return Promise.resolve();
+  if (!loading.has(id)) loading.set(id, loader.loadAsync(`/models/soldiers/${id}${lowFiles ? '-low' : ''}.glb`).then(({ scene }) => {
+    scene.traverse((o) => { if (o.isMesh) { o.castShadow = !lowFiles; o.receiveShadow = true; o.frustumCulled = false; } });
+    models.set(id, scene);
+  }).catch((e) => console.warn('soldier model', id, e.message || e)));
+  return loading.get(id);
+}
+export const soldierReady = (id) => models.has(id);
 
 const q = new THREE.Quaternion(), pq = new THREE.Quaternion(), v = new THREE.Vector3(), v2 = new THREE.Vector3();
 const A = new THREE.Vector3(), E = new THREE.Vector3(), T = new THREE.Vector3(), N = new THREE.Vector3(), P = new THREE.Vector3(), D = new THREE.Vector3();
 const bodyQ = new THREE.Quaternion();
 
 // Puts the skin on a player's figure. r: { rig, torso, head, legs, arms, aim }
-export function wearSkin(r, skin, side) {
-  const src = models.get(skin + side);
+export function wearSkin(r, id) {
+  const src = models.get(id);
   if (!src || r.skinned) return !!r.skinned;
   const body = cloneSkinned(src);
   r.rig.add(body);
@@ -62,7 +65,7 @@ export function wearSkin(r, skin, side) {
   const arms = [['RightArm', 'RightForeArm', 'RightHand'], ['LeftArm', 'LeftForeArm', 'LeftHand']].map(limb);
   for (const l of r.legs) l.hip.visible = false;
   r.torso.visible = false; r.arms.out.visible = false;
-  r.skinned = { body, B, rest, hipsOff: at.Hips.clone().sub(mid), legs, arms, key: skin + side, R: captureRest(body, B) };
+  r.skinned = { body, B, rest, hipsOff: at.Hips.clone().sub(mid), legs, arms, key: id, R: captureRest(body, B) };
   return true;
 }
 
