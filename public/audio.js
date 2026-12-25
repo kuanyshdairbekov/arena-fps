@@ -7,6 +7,7 @@ import { settings, onChange } from './settings.js';
 const NAMES = [
   'rifle', 'pistol', 'shotgun', 'sniper', 'knife_swing', 'knife_hit',
   'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot', 'bounce', 'pickup', 'door',
+  'pad', 'lift', 'power', 'gunpick', // generated with Higgsfield for the Fort
 ];
 
 // Max clip length in seconds: generated clips have long tails, and rapid fire
@@ -15,6 +16,7 @@ const MAX_LEN = {
   rifle: 0.7, pistol: 0.6, shotgun: 1.4, sniper: 2.2, knife_swing: 0.45, knife_hit: 0.5,
   explosion: 3, pin: 0.8, reload: 2.2, empty: 0.3, step: 0.35, hit: 0.35, headshot: 0.5,
   bounce: 0.35, pickup: 0.9, door: 1.2,
+  pad: 1, lift: 3, power: 2, gunpick: 0.6,
 };
 
 function trim(buf, maxLen) {
@@ -44,7 +46,7 @@ export function initAudio() {
   master = ctx.createGain();
   master.gain.value = settings.volume;
   master.connect(ctx.destination);
-  onChange((s) => { master.gain.value = s.volume; });
+  onChange((s) => { master.gain.value = s.volume; if (music) music.volume = s.volume * s.music; });
   for (const n of NAMES) {
     fetch(`/sounds/${n}.mp3`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
@@ -52,6 +54,16 @@ export function initAudio() {
       .then((buf) => buffers.set(n, trim(buf, MAX_LEN[n] ?? 1)))
       .catch(() => {});
   }
+}
+
+// Background music: one looping track per map (MAP.music), with its own volume in the settings
+let music = null;
+export function startMusic(url) {
+  if (music) { if (music.paused) music.play().catch(() => {}); return; }
+  music = new Audio(url);
+  music.loop = true;
+  music.volume = settings.volume * settings.music;
+  music.play().catch(() => {});
 }
 
 // listener: { pos: THREE.Vector3, yaw }

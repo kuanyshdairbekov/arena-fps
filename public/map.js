@@ -514,8 +514,9 @@ export const POWERUPS = {
   haste: { name: 'Скорость', hint: 'бег в полтора раза быстрее', ms: 20000, back: 45000, color: 0xffc928, bit: 2 },
   jump: { name: 'Прыжок', hint: 'прыжки втрое выше', ms: 25000, back: 45000, color: 0x4ade80, bit: 4 },
   invis: { name: 'Невидимость', hint: 'вас почти не видно', ms: 20000, back: 60000, color: 0x9fd8ff, bit: 8 },
+  shield: { name: 'Щит', hint: 'урон по вам вдвое меньше', ms: 25000, back: 60000, color: 0x5b8cff, bit: 16 },
 };
-export const BOOST = { damage: 2, speed: 1.5, jump: 13.5, megaHp: 100, megaMax: 200, megaBack: 45000, gunBack: 12000 };
+export const BOOST = { damage: 2, shield: 0.5, speed: 1.5, jump: 13.5, megaHp: 100, megaMax: 200, megaBack: 45000, gunBack: 12000 };
 // Bit mask of the boosts a player has right now. fx: { quad: until, ... } in the clock of `now`.
 export const fxBits = (fx, now) => Object.keys(POWERUPS).reduce((m, k) => m | (fx[k] > now ? POWERUPS[k].bit : 0), 0);
 
