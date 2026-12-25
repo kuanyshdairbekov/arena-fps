@@ -102,3 +102,32 @@ test('the web manifest is valid and its icons exist', () => {
   for (const i of m.icons || []) assert.ok(fs.existsSync(path.join(ROOT, 'public', i.src)), `${i.src} is missing`);
   JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
 });
+
+// The game client (public/client) and a match on the server (server/) are each cut into parts.
+// Parts reach each other's later-loaded things through a shared object, which no tool checks:
+// a misspelt name there is `undefined` only when that line runs. So: every name read from such an
+// object must be put on it somewhere.
+test('shared objects of the client and the server: every name that is read is also set', () => {
+  const bad = [];
+  const check = (dir, obj, setters) => {
+    const files = listJs(dir).map((f) => [f, strip(fs.readFileSync(f, 'utf8'))]);
+    const all = files.map(([, s]) => s).join('\n');
+    const set = new Set();
+    for (const re of setters) for (const m of all.matchAll(re)) for (const n of (m[1] || '').split(',')) { const k = n.trim().split(/[:\s=]/)[0]; if (k) set.add(k); }
+    for (const m of all.matchAll(new RegExp(`\\b${obj}\\.([A-Za-z_$][\\w$]*)\\s*(?:=(?!=)|\\+\\+|--|[-+*/|&]=)`, 'g'))) set.add(m[1]);
+    for (const [f, s] of files) for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${obj}\\.([A-Za-z_$][\\w$]*)`, 'g'))) if (!set.has(m[1])) bad.push(`${rel(f)}: ${obj}.${m[1]} is never set`);
+    return set.size;
+  };
+  const brace = (obj) => new RegExp(`Object\\.assign\\(${obj},\\s*\\{([^}]*)\\}`, 'g');
+  assert.ok(check('public/client', 'late', [brace('late')]) > 3);
+  assert.ok(check('public/client', 'shared', []) > 10);
+  // a match: G starts with its parameters, parts add to it, and take from it by name
+  const n = check('server', 'G', [brace('G'), /const G = \{([^}]*)\}/g]);
+  assert.ok(n > 40);
+  const all = listJs('server').map((f) => strip(fs.readFileSync(f, 'utf8'))).join('\n');
+  const have = new Set();
+  for (const re of [brace('G'), /const G = \{([^}]*)\}/g]) for (const m of all.matchAll(re)) for (const k of m[1].split(',')) if (k.trim()) have.add(k.trim());
+  for (const m of all.matchAll(/\bG\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)) have.add(m[1]);
+  for (const f of listJs('server')) for (const m of strip(fs.readFileSync(f, 'utf8')).matchAll(/const \{([^}]*)\} = G;/g)) for (const k of m[1].split(',')) if (k.trim() && !have.has(k.trim())) bad.push(`${rel(f)}: takes ${k.trim()} from G, which nothing puts there`);
+  assert.deepEqual([...new Set(bad)], []);
+});
