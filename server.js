@@ -47,6 +47,32 @@ const server = http.createServer((req, res) => {
   }
   if (urlPath === '/health') { res.writeHead(200); return res.end('ok'); }
   if (urlPath === '/vendor/rapier.mjs') return sendFile(req, res, path.join(ROOTS[urlPath], 'rapier.mjs'), true);
+  // The games being played now, for the list in the menu. An open room shows its code and anyone
+  // may walk in; a closed one is listed without it, and the code is its password.
+  if (urlPath === '/rooms') {
+    const list = [];
+    for (const r of rooms.values()) {
+      const n = r.game.people();
+      if (!n) continue;
+      const row = { name: r.host, map: r.game.mapId, mode: r.game.mode, players: n, max: ROOM_MAX_PLAYERS, open: r.open };
+      if (r.open) row.code = r.code;
+      list.push(row);
+    }
+    for (const g of Object.values(games)) {
+      const n = g.people();
+      if (n) list.push({ pub: true, map: g.mapId, mode: g.mode, players: n, open: true });
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ list, rooms: rooms.size, maxRooms: MAX_ROOMS }));
+  }
+  // How busy the server is (no names, no codes)
+  if (urlPath === '/stats') {
+    let people = 0;
+    for (const g of Object.values(games)) people += g.people();
+    for (const r of rooms.values()) people += r.game.people();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ rooms: rooms.size, maxRooms: MAX_ROOMS, players: people }));
+  }
   const prefix = urlPath.startsWith('/vendor/jsm/') ? '/vendor/jsm/' : urlPath.startsWith('/vendor/') ? '/vendor/' : '/';
   const root = ROOTS[prefix];
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
@@ -109,11 +135,16 @@ const PICKUP_RESPAWN_MS = 20000;
 // Rounds: 20 minutes of play, then a results screen and a short break before the next one
 const ROUND_MS = (Number(process.env.ROUND_MIN) || 20) * 60 * 1000;
 const BREAK_MS = (Number(process.env.BREAK_SEC) || 15) * 1000;
+// Rooms for friends: how many at once, how many people in one, and how long an empty one keeps its code
+// (a room with four people and four bots takes about 2.5% of one processor core; the free server has a tenth of a core)
+const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 6;
+const ROOM_MAX_PLAYERS = Number(process.env.ROOM_MAX_PLAYERS) || 12;
+const ROOM_IDLE_MS = (Number(process.env.ROOM_IDLE_MIN) || 10) * 60 * 1000;
 
 // ---------- one match ----------
 // Every map runs two matches side by side: 'ffa' (everyone against everyone) and 'tdm'
 // (team against team). Each has its own players, doors and pickups.
-function createGame(mode, mapId) {
+function createGame(mode, mapId, room = null) {
 const MAP = MAPS[mapId];
 const { nav, ROAM } = navFor(mapId);
 const TEAM_NAMES = MAP.teamNames;
@@ -952,6 +983,11 @@ function connect(ws) {
     }
 
     if (msg.t === 'join' && !me) {
+      if (room && humans().length >= ROOM_MAX_PLAYERS) {
+        send(ws, { t: 'full', room: room.code, max: ROOM_MAX_PLAYERS });
+        ws.close();
+        return;
+      }
       const name = String(msg.name || '').replace(/[^\p{L}\p{N} _\-]/gu, '').trim().slice(0, 16) || `Player${nextId}`;
       const team = teams ? (msg.team === 0 || msg.team === 1 ? msg.team : smallerTeam()) : 0;
       me = {
@@ -963,10 +999,12 @@ function connect(ws) {
       };
       players.set(me.id, me);
       send(ws, {
-        t: 'welcome', id: me.id, ts: now, mode, team,
+        t: 'welcome', id: me.id, ts: now, mode, team, room: room?.code, open: room?.open,
         pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
       });
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
+      if (room && !room.host) room.host = name;
+      room?.touch();
       if (!roundEnd) startRound(now); // first player starts the round (and spawns)
       else {
         spawn(me);
@@ -996,6 +1034,12 @@ function connect(ws) {
       case 'nade': handleNade(me, msg, now); break;
       case 'door': handleDoor(me, msg, now); break;
       case 'team': handleTeam(me, msg.team, now); break;
+      // Friends in a room move to another map or mode together and keep their code
+      case 'roomset':
+        if (room && MAPS[msg.map] && (msg.map !== mapId || (msg.mode === 'tdm') !== teams)) {
+          room.move(msg.map, msg.mode === 'tdm' ? 'tdm' : 'ffa', me.name);
+        }
+        break;
       case 'bots': {
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));
@@ -1026,13 +1070,14 @@ function connect(ws) {
       roundEnd = breakUntil = 0;
       lastResult = null;
     }
+    room?.touch();
     console.log(`- ${me.name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
   });
 }
 
 // ---------- simulation loop ----------
 let lastTick = Date.now();
-setInterval(() => {
+const loop = setInterval(() => {
   const now = Date.now();
   const dt = Math.min(0.1, (now - lastTick) / 1000);
   lastTick = now;
@@ -1075,20 +1120,106 @@ setInterval(() => {
   broadcast(snap);
 }, NET.tickMs);
 
-return { connect };
+return {
+  connect, mapId, mode,
+  people: () => humans().length,
+  // Everyone is sent away with a last message, and the match stops for good
+  close(msg) {
+    clearInterval(loop);
+    for (const p of humans()) { if (msg) send(p.ws, msg); p.ws.close(); }
+    players.clear();
+  },
+};
 }
 
 const r2 = (v) => Math.round(v * 100) / 100;
+// Public matches: one per map and mode, always there
 const games = {};
 for (const id of Object.keys(MAPS)) for (const mode of ['ffa', 'tdm']) games[`${id}/${mode}`] = createGame(mode, id);
+
+// ---------- rooms for friends ----------
+// A room is a private match behind a four-digit code. Whoever creates it gets the code, friends
+// type it in (or open the link). The code lives while somebody plays and for ROOM_IDLE_MS after
+// the last player left, so a dropped connection or a change of map does not lose it.
+const rooms = new Map(); // code -> room
+function newCode() {
+  for (let i = 0; i < 50; i++) {
+    const code = String(1000 + Math.floor(Math.random() * 9000));
+    if (!rooms.has(code)) return code;
+  }
+  return null;
+}
+function createRoom(mapId, mode, open) {
+  if (rooms.size >= MAX_ROOMS) return null;
+  const code = newCode();
+  if (!code) return null;
+  const room = {
+    code, open, host: '', game: null, timer: null,
+    // called whenever somebody joins or leaves: an empty room starts counting down
+    touch() {
+      clearTimeout(room.timer);
+      room.timer = null;
+      if (rooms.get(code) === room && !room.game.people()) room.timer = setTimeout(() => closeRoom(room, 'idle'), ROOM_IDLE_MS);
+    },
+    move(map, mode2, by) {
+      const old = room.game;
+      room.game = createGame(mode2, map, room);
+      old.close({ t: 'move', room: code, map, mode: mode2, by });
+      room.touch();
+      console.log(`room ${code}: ${by} moved it to ${map}/${mode2}`);
+    },
+  };
+  room.game = createGame(mode, mapId, room);
+  rooms.set(code, room);
+  room.touch();
+  console.log(`room ${code} (${open ? 'open' : 'closed'}) started [${mapId}/${mode}] — rooms: ${rooms.size}`);
+  return room;
+}
+function closeRoom(room, why) {
+  clearTimeout(room.timer);
+  rooms.delete(room.code);
+  room.game.close({ t: 'noroom', room: room.code });
+  console.log(`room ${room.code} closed (${why}) — rooms: ${rooms.size}`);
+}
+// Guessing codes: a handful of wrong ones a minute per address, then a pause
+const misses = new Map(); // address -> [count, window start]
+function missed(ip, now) {
+  const m = misses.get(ip);
+  if (!m || now - m[1] > 60000) { misses.set(ip, [1, now]); return; }
+  m[0]++;
+}
+const blocked = (ip, now) => { const m = misses.get(ip); return !!m && now - m[1] <= 60000 && m[0] >= 10; };
+setInterval(() => { const now = Date.now(); for (const [ip, m] of misses) if (now - m[1] > 60000) misses.delete(ip); }, 60000).unref();
+
+function refuse(ws, msg) {
+  ws.send(JSON.stringify(msg));
+  ws.close();
+}
 wss.on('connection', (ws, req) => {
-  let mode = 'ffa', map = 'villa';
+  let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false;
   try {
     const q = new URL(req.url, 'http://x').searchParams;
     if (q.get('mode') === 'tdm') mode = 'tdm';
-    if (MAPS[q.get('map')]) map = q.get('map');
+    if (MAPS[q.get('map')]) { map = q.get('map'); hasMap = true; }
+    code = q.get('room');
+    open = q.get('open') === '1';
   } catch { /* defaults */ }
-  games[`${map}/${mode}`].connect(ws);
+  if (!code) { games[`${map}/${mode}`].connect(ws); return; }
+
+  if (code === 'new') {
+    const room = createRoom(map, mode, open);
+    if (!room) { refuse(ws, { t: 'busy', max: MAX_ROOMS }); return; }
+    room.game.connect(ws);
+    return;
+  }
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const now = Date.now();
+  if (blocked(ip, now)) { refuse(ws, { t: 'noroom', room: code, wait: true }); return; }
+  const room = rooms.get(code);
+  if (!room) { missed(ip, now); refuse(ws, { t: 'noroom', room: code }); return; }
+  // The page is built for one map: a guest who opened another one is told where the room plays
+  if (!hasMap || room.game.mapId !== map) { refuse(ws, { t: 'move', room: code, map: room.game.mapId, mode: room.game.mode }); return; }
+  room.game.connect(ws);
 });
 
 server.listen(PORT, () => {
