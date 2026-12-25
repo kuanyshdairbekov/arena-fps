@@ -24,7 +24,7 @@ export const BANK = {
   rifle: [takes('rifle', 3), 0.6], pistol: [takes('pistol', 3), 0.55], shotgun: [takes('shotgun', 2), 1],
   sniper: [takes('sniper', 1), 1.6], rpg: [one('rpg'), 1.5], explosion: [takes('explosion', 2), 2.4],
   empty: [old('empty'), 0.3], knife_swing: [old('knife_swing'), 0.45], knife_hit: [old('knife_hit'), 0.5],
-  step_stone: [takes('step_stone', 4), 0.3], step_sand: [takes('step_sand', 4), 0.3], land: [takes('land', 2), 0.45],
+  step_stone: [takes('step_stone', 4), 0.3], step_sand: [takes('step_sand', 4), 0.3], step_snow: [takes('step_snow', 4), 0.34], land: [takes('land', 2), 0.45],
   hit: [old('hit'), 0.35], headshot: [old('headshot'), 0.5], flesh: [takes('flesh', 2), 0.2],
   impact: [takes('impact', 3), 0.45], rico: [takes('rico', 3), 0.35], whiz: [takes('whiz', 3), 0.3],
   reload_rifle: [one('reload_rifle'), 2.2], reload_pistol: [one('reload_pistol'), 1.5], reload: [old('reload'), 2.2],
@@ -56,9 +56,10 @@ export const TRACKS = {
   fort: { url: '/music/fort.mp3', gain: 1 },
   office: { url: '/music/office.mp3', gain: 0.75 },
   baikonur: { url: '/music/baikonur.mp3', gain: 0.75 },
+  ski: { url: '/music/ski.mp3', gain: 0.75 },
 };
 export const STINGS = { intro: { url: '/music/intro.mp3', gain: 0.9 }, victory: { url: '/music/victory.mp3', gain: 0.9 }, defeat: { url: '/music/defeat.mp3', gain: 1.8 } };
-export const AMBIENCE = { villa: 0.5, desert: 0.55, fort: 0.4, office: 0.35, baikonur: 0.5 }; // map id: level of /sounds/v2/amb_<id>.mp3
+export const AMBIENCE = { villa: 0.5, desert: 0.55, fort: 0.4, office: 0.35, ski: 0.6, baikonur: 0.5 }; // map id: level of /sounds/v2/amb_<id>.mp3
 
 // Loud sounds carry: they get the distance filter and the room echo
 const LOUD = new Set(['rifle', 'pistol', 'shotgun', 'sniper', 'rpg', 'explosion']);
@@ -437,7 +438,7 @@ export function sting(key) {
 }
 
 // ---------- Ambience ----------
-let amb = null, wantedAmb = null;
+let amb = null, wantedAmb = null, ambGain = null, ambAt = 1;
 /** The map's own air (wind, birds, drips), looping quietly under everything. */
 export function startAmbience(mapId) {
   wantedAmb = mapId;
@@ -454,8 +455,14 @@ export function startAmbience(mapId) {
     src.connect(g).connect(sfxBus);
     src.start();
     ramp(g.gain, AMBIENCE[mapId], 3);
-    amb = src;
+    amb = src; ambGain = g; ambAt = 1;
   });
+}
+/** The weather gets louder or quieter: k times the map's usual level (the wind in a snowstorm). */
+export function ambienceLevel(k) {
+  if (!ctx || !ambGain || !AMBIENCE[wantedAmb] || Math.abs(k - ambAt) < 0.03) return;
+  ambAt = k;
+  ambGain.gain.setTargetAtTime(AMBIENCE[wantedAmb] * k, ctx.currentTime, 0.4);
 }
 
 function fallback(name, dest) {

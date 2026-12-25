@@ -11,7 +11,7 @@ const VILLA = {
 };
 // Crates, sandbags, the hedge and the garage shutter were pictures generated for this game (Higgsfield);
 // their relief maps are worked out from the picture, and they have no ARM map.
-const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags', 'hf_fortstone', 'hf_flagstone', 'hf_steel', 'hf_polished', 'hf_concrete', 'hf_ceiling', 'hf_walnut', 'hf_carpet']); // matte all over: a plain roughness is enough
+const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags', 'hf_fortstone', 'hf_flagstone', 'hf_steel', 'hf_polished', 'hf_concrete', 'hf_ceiling', 'hf_walnut', 'hf_carpet', 'hf_snow', 'hf_logs']); // matte all over: a plain roughness is enough
 const MIRROR = { hf_sandbags: [true, false], hf_shutter: [true, true] }; // not made to repeat: flipped at each repeat instead
 const ONCE = new Set(['hf_crate']); // one picture per face
 const DESERT = {
@@ -30,6 +30,13 @@ const OFFICE = {
   paving: 'hf_polished', stone: 'hf_concrete', tiles: 'hf_ceiling', parquet: 'hf_walnut', asphalt: 'hf_carpet',
   plaster: 'white_plaster_rough_01', metal: 'hf_steel', crate: 'hf_crate',
 };
+// The ski base: snow, log walls, plank floors, grey stone, concrete and steel at the cable car stations
+const SKI = {
+  snow: 'hf_snow', log: 'hf_logs', planks: 'weathered_planks', stone: 'hf_fortstone', concrete: 'hf_concrete', metal: 'hf_steel',
+  parquet: 'wood_floor', crate: 'hf_crate', plaster: 'white_plaster_rough_01',
+};
+const SKI_TINT = { snow: 1, log: 0.2, planks: 0.35, stone: 0.4, concrete: 0.25, metal: 0.55, parquet: 0.3, plaster: 0.45 };
+const SKI_GAIN = { snow: 1.0, log: 1.25, planks: 1.5, stone: 1.3, concrete: 1.05, metal: 1.2, parquet: 1.2 };
 const OFFICE_TINT = { paving: 0.2, stone: 0.25, tiles: 0.15, parquet: 0.2, asphalt: 0.55, plaster: 0.7, metal: 0.5 };
 const OFFICE_GAIN = { paving: 1.05, stone: 1.1, tiles: 1.0, parquet: 1.15, asphalt: 2.4, plaster: 1.1, metal: 1.2 };
 const OFFICE_SCALE = { paving: 3, stone: 2.4, tiles: 1.2, parquet: 1.6, asphalt: 2 }; // metres per repeat
@@ -44,7 +51,7 @@ const TINT = { sand: 0.25, sandstone: 0.3, stone: 0.45, plaster: 0.45, facadeDes
 const GAIN = { crate: 1.5, sandbag: 1.15, leaf: 1.1, metal: 1.05, parquet: 1.25, facade: 1.1, planks: 1.7, plaster: 1.12, facadeDesert: 1.12 };
 const VILLA_GAIN = { plaster: 1.12, facade: 1.12, paving: 1.5, stone: 1.35, grass: 1.25, rooftile: 1.25, parquet: 1.3, brick: 1.1 };
 // metres covered by one repeat of each photo
-export const PHOTO_SCALE = { sand: 3.5, sandstone: 2.4, stone: 2.4, plaster: 2.5, facadeDesert: 3.2, paving: 2.6, planks: 2, grass: 3.2, rooftile: 2.6, asphalt: 3.5, brick: 2, parquet: 2.4, tiles: 1.6, facade: 3.2, sandbag: 1.1, leaf: 1.3, metal: 2.4 };
+export const PHOTO_SCALE = { sand: 3.5, sandstone: 2.4, stone: 2.4, plaster: 2.5, facadeDesert: 3.2, paving: 2.6, planks: 2, grass: 3.2, rooftile: 2.6, asphalt: 3.5, brick: 2, parquet: 2.4, tiles: 1.6, facade: 3.2, sandbag: 1.1, leaf: 1.3, metal: 2.4, snow: 4, log: 4, concrete: 2.4 };
 
 const img = (url) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
 
@@ -84,8 +91,8 @@ function drawCasement(g, s, normal) {
 }
 
 // set: a map's own surfaces, { kinds, tint, gain, scale } (MAP.photo, see map-baikonur.js)
-export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false, set = null } = {}) {
-  const SETS = set ? set.kinds : office ? OFFICE : fort ? FORT : villa ? VILLA : DESERT;
+export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false, ski = false, set = null } = {}) {
+  const SETS = set ? set.kinds : ski ? SKI : office ? OFFICE : fort ? FORT : villa ? VILLA : DESERT;
   if (office) Object.assign(PHOTO_SCALE, OFFICE_SCALE);
   if (set?.scale) Object.assign(PHOTO_SCALE, set.scale);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -131,7 +138,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
     if (!cache.has(key)) {
       const m = maps[kind];
       cache.set(key, new THREE.MeshStandardMaterial({
-        color: white.clone().lerp(new THREE.Color(color), set?.tint?.[kind] || (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar(set?.gain?.[kind] || (office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
+        color: white.clone().lerp(new THREE.Color(color), set?.tint?.[kind] || (ski && SKI_TINT[kind]) || (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar(set?.gain?.[kind] || (ski && SKI_GAIN[kind]) || (office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
         roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world' }, ...extra,
       }));

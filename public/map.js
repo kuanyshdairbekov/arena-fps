@@ -9,6 +9,7 @@ import { DESERT } from './map-desert.js';
 import { FORT } from './map-fort.js';
 import { OFFICE } from './map-office.js';
 import { BAIKONUR } from './map-baikonur.js';
+import { SKI } from './map-ski.js';
 import { modelPlacer } from './map-models.js';
 
 export const C = {
@@ -404,7 +405,7 @@ const VILLA = {
 
 // All maps. The server runs every map at once; the page builds the one picked in the menu
 // (?map=… in the address, or the last choice saved on this device).
-export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT, office: OFFICE, baikonur: BAIKONUR };
+export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT, office: OFFICE, ski: SKI, baikonur: BAIKONUR };
 const wanted = typeof location !== 'undefined'
   ? new URLSearchParams(location.search).get('map') || globalThis.localStorage?.getItem('arena-map')
   : null;
@@ -542,6 +543,18 @@ export function liftTop(l, ms) {
 }
 // The lift as a solid: a column from the ground up to the platform, so nobody can get underneath
 export const liftBox = (l) => ({ minX: l.x - l.half, maxX: l.x + l.half, minY: 0, maxY: l.y0, minZ: l.z - l.half, maxZ: l.z + l.half, lift: true });
+
+// Snowstorms (MAP.storm): { every, len, ramp, lead, sight }. For `len` ms out of every `every` the air is
+// full of snow; it thickens and clears over `ramp` ms. `ms` is the server's clock, so everybody is in
+// the same weather. Returns 0 (clear) to 1 (the worst of it).
+export function stormAt(storm, ms) {
+  if (!storm || !(ms > 0)) return 0;
+  const t = (ms + storm.every - storm.lead) % storm.every;
+  if (t > storm.len) return 0;
+  return Math.min(1, t / storm.ramp, (storm.len - t) / storm.ramp);
+}
+// How far one sees through it, in metres (Infinity in clear air)
+export const stormSight = (storm, ms) => { const k = stormAt(storm, ms); return k > 0.02 ? storm.sight / k : Infinity; };
 
 // Grenade physics, shared so client prediction and server agree
 export const NADE = { gravity: 20, bounce: 0.55, friction: 0.8, radius: 0.12 };
