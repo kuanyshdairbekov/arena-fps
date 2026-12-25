@@ -11,7 +11,7 @@ const VILLA = {
 };
 // Crates, sandbags, the hedge and the garage shutter were pictures generated for this game (Higgsfield);
 // their relief maps are worked out from the picture, and they have no ARM map.
-const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags', 'hf_fortstone', 'hf_flagstone', 'hf_steel']); // matte all over: a plain roughness is enough
+const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags', 'hf_fortstone', 'hf_flagstone', 'hf_steel', 'hf_polished', 'hf_concrete', 'hf_ceiling', 'hf_walnut', 'hf_carpet']); // matte all over: a plain roughness is enough
 const MIRROR = { hf_sandbags: [true, false], hf_shutter: [true, true] }; // not made to repeat: flipped at each repeat instead
 const ONCE = new Set(['hf_crate']); // one picture per face
 const DESERT = {
@@ -24,6 +24,15 @@ const FORT = {
   paving: 'hf_flagstone', brick: 'brick_wall_001', stone: 'hf_fortstone', plaster: 'white_plaster_rough_01',
   planks: 'weathered_planks', crate: 'hf_crate', metal: 'hf_steel', grass: 'leafy_grass', tiles: 'floor_tiles_06', asphalt: 'asphalt_02', sandbag: 'hf_sandbags',
 };
+// The Tower (an office): the usual names stand for office surfaces. paving = polished concrete floor,
+// stone = wall concrete, tiles = ceiling tiles, parquet = walnut slats, asphalt = carpet
+const OFFICE = {
+  paving: 'hf_polished', stone: 'hf_concrete', tiles: 'hf_ceiling', parquet: 'hf_walnut', asphalt: 'hf_carpet',
+  plaster: 'white_plaster_rough_01', metal: 'hf_steel', crate: 'hf_crate',
+};
+const OFFICE_TINT = { paving: 0.2, stone: 0.25, tiles: 0.15, parquet: 0.2, asphalt: 0.55, plaster: 0.7, metal: 0.5 };
+const OFFICE_GAIN = { paving: 1.05, stone: 1.1, tiles: 1.0, parquet: 1.15, asphalt: 2.4, plaster: 1.1, metal: 1.2 };
+const OFFICE_SCALE = { paving: 3, stone: 2.4, tiles: 1.2, parquet: 1.6, asphalt: 2 }; // metres per repeat
 // the fort is grey stone, not sandstone: its own colours count for more
 const FORT_TINT = { stone: 0.5, paving: 0.25, tiles: 0.5, brick: 0.35, metal: 0.3, plaster: 0.6 };
 const FORT_GAIN = { stone: 1.45, paving: 1.5, brick: 1.08, tiles: 1.1, metal: 1.5 };
@@ -74,8 +83,9 @@ function drawCasement(g, s, normal) {
   g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x0, y0 + s * 0.018, w, s * 0.02); g.fillStyle = '#cfc7b5'; g.fillRect(x0 - s * 0.075, y1, w + s * 0.15, s * 0.035); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x0 - s * 0.07, y1 + s * 0.035, w + s * 0.14, s * 0.03);
 }
 
-export async function loadPhoto(renderer, { low = false, villa = false, fort = false } = {}) {
-  const SETS = fort ? FORT : villa ? VILLA : DESERT;
+export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false } = {}) {
+  const SETS = office ? OFFICE : fort ? FORT : villa ? VILLA : DESERT;
+  if (office) Object.assign(PHOTO_SCALE, OFFICE_SCALE);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tex = (src, srgb) => {
     const t = src instanceof HTMLCanvasElement ? new THREE.CanvasTexture(src) : new THREE.Texture(src);
@@ -119,7 +129,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
     if (!cache.has(key)) {
       const m = maps[kind];
       cache.set(key, new THREE.MeshStandardMaterial({
-        color: white.clone().lerp(new THREE.Color(color), (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar((fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
+        color: white.clone().lerp(new THREE.Color(color), (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar((office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
         roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world' }, ...extra,
       }));

@@ -42,6 +42,7 @@ export function buildNav(solids, bounds, { pads = [], lifts = [] } = {}) {
         .filter((b) => b.minX < x + 0.35 && x - 0.35 < b.maxX && b.minZ < z + 0.35 && z - 0.35 < b.maxZ)
         .map((b) => b.maxY))];
       for (const y of tops) {
+        if (y > (bounds.maxY ?? Infinity)) continue;          // a roof nobody can get onto
         if (hitWorld(local, x, y, z)) continue;               // no room to stand
         if (!hitWorld(local, x, y - 0.05, z, 0.05)) continue;  // nothing underfoot
         const id = nodes.length;

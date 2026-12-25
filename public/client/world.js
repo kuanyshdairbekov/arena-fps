@@ -417,6 +417,8 @@ function nearDoor() {
 // Thousands of separate boxes, car parts and leaves were thousands of draw calls per pass
 // (main, shadow and AO). The originals stay in worldMeshes for shot raycasts.
 bakeNode(scene, [scene.userData.sky, camera, ...waterMeshes, ...trees.keep, ...doorPivots.flat()], { skipTransparent: true });
+// the Tower's glass, lamps and the city behind the windows (office-look.js)
+if (MAP.theme === 'office') await import('../office-look.js').then((m) => m.buildOffice(scene, MAP, { sun: scene.userData.sun, look: gfx, horizon: scene.userData.horizon, low: IS_TOUCH || LOW, mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k] })).catch((e) => console.warn('office look', e));
 
 // ---- Lifts and jump pads (added after the merge: they move or glow) ----
 const glowMat = (color, k = 2.2) => new THREE.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: k, roughness: 0.4 });
