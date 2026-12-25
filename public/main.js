@@ -1986,6 +1986,10 @@ function onMessage(m) {
       rtt = rtt ? rtt * 0.8 + sample * 0.2 : sample;
       break;
     }
+    case 'fix':
+      // The server did not accept where we say we are (a long network stall, usually) and puts us back
+      if (m.seq === me.seq && Array.isArray(m.p)) { me.pos.fromArray(m.p); me.vel.set(0, 0, 0); me.fly = false; }
+      break;
     case 'spawn':
       if (m.id === me.id) {
         hideEndScreen();
