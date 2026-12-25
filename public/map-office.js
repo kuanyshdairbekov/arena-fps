@@ -21,7 +21,7 @@ const FL = { kind: 'paving' }, CO = { kind: 'stone' }, WH = { kind: 'plaster' },
 const GL = { hidden: true, sky: true, glass: true }; // solid, not drawn by the game, no shadow
 const X = 24, Z = 16, L1 = 4, CEIL = 3.6, TOP = 8;
 
-const boxes = [], deco = [], models = [], lamps = [];
+const boxes = [], deco = [], models = [], lamps = [], doorways = []; // doorways: every opening in a wall, for the test that keeps furniture out of them
 function box(x0, x1, y0, y1, z0, z1, color, extra = {}) {
   boxes.push({
     minX: Math.min(x0, x1), maxX: Math.max(x0, x1),
@@ -38,6 +38,7 @@ function pair(x0, x1, y0, y1, z0, z1, color, extra) {
 const cpair = (x, z, w, d, h, y0, color, extra) => pair(x - w / 2, x + w / 2, y0, y0 + h, z - d / 2, z + d / 2, color, extra);
 // A wall along x (at depth z) or along z (at x), `t` thick, with openings [{ a, b, lo, hi }]
 function wall(axis, at, from, to, y0, y1, holes, color = C.white, extra = WH, t = 0.2) {
+  for (const h of holes) doorways.push({ axis, at, a: h.a, b: h.b, y: h.lo }, { axis, at: -at, a: -h.b, b: -h.a, y: h.lo });
   const cuts = [...new Set([from, to, ...holes.flatMap((h) => [h.a, h.b])])].filter((v) => v >= from && v <= to).sort((p, q) => p - q);
   const put = (a, b, lo, hi) => (axis === 'x' ? pair(a, b, lo, hi, at - t / 2, at + t / 2, color, extra) : pair(at - t / 2, at + t / 2, lo, hi, a, b, color, extra));
   for (let i = 0; i < cuts.length - 1; i++) {
@@ -159,15 +160,15 @@ function desk(x, z, turn = 0, y = 0) {
 // north desk hall: a row along the glass, and a block of four east of the stairs
 for (const x of [-10.6, -8.8, -2.7, -0.9, 0.9, 2.7, 8.8, 10.6]) desk(x, -14.6);
 for (const x of [6, 7.8]) { desk(x, -12, 2); desk(x, -11.15, 0); }
-place('copier', 12.2, -12.2, { turn: 3 }); place('cabinet', 12.4, -10.8, { turn: 3 }); place('planter', 0, -12.4);
+place('copier', 12.3, -15, { turn: 3 }); place('cabinet', 12.4, -9.6, { turn: 3 }); // their twins stand south, clear of the server room door place('planter', 0, -12.4);
 place('cabinet', -2.6, -10.5, { turn: 2 }); place('cabinet', -1.75, -10.5, { turn: 2 });
 // atrium
 placeOne('reception', 0, 0, { turn: 0 });
 place('planter', -5.2, -3.4); place('planter', 5.8, -3.6, { turn: 1 }); place('sofa', -6.8, -1.9, { turn: 1, ...TAN });
 place('planter', 10.9, -6.2, { turn: 1 });
 // lift hall
-place('sofa', -17.5, -5.2, { turn: 0, ...TEAL }); place('vending', -14.2, 5.35, { turn: 2 }); place('cooler', -15.4, 5.5, { turn: 2 });
-place('planter', -13.8, -4.7, { turn: 1 }); place('plant', -23.2, -5.2);
+place('sofa', -19.5, -5.2, { turn: 0, ...TEAL }); place('vending', -14.2, 5.35, { turn: 2 }); place('cooler', -15.4, 5.5, { turn: 2 });
+place('plant', -13.7, -5.3); place('plant', -23.2, -5.2);
 // meeting room
 place('meetingtable', -18.5, -11, { turn: 1 });
 for (const x of [-19.9, -18.5, -17.1]) { place('officechair', x, -12.1, { turn: 0, skew: (rnd() - 0.5) * 0.6, ...SOFT }); place('officechair', x, -9.9, { turn: 2, skew: (rnd() - 0.5) * 0.6, ...SOFT }); }
@@ -180,7 +181,7 @@ place('desk', -20.5, -12.5, { turn: 1, y: L1 }); place('armchair', -22, -12.5, {
 place('shelf', -21, -6.45, { turn: 2, y: L1 }); place('shelf', -19.6, -6.45, { turn: 2, y: L1 });
 place('sofa', -16.5, -15, { turn: 0, y: L1 }); place('coffee', -16.5, -13.7, { y: L1, ...SOFT }); place('plant', -23, -15, { y: L1 });
 // lounge
-place('sofa', -16.5, 5.2, { turn: 2, y: L1, ...SAND }); place('sofa', -18.6, -5.2, { turn: 0, y: L1, ...SAND }); place('coffee', -16.5, 3.8, { y: L1, ...SOFT });
+place('sofa', -20.8, 5.2, { turn: 2, y: L1, ...SAND }); place('sofa', -18.6, -5.2, { turn: 0, y: L1, ...SAND }); place('coffee', -20.8, 3.8, { y: L1, ...SOFT });
 place('planter', -13.6, 3.2, { turn: 1, y: L1 }); place('planter', -13.6, -3.2, { turn: 1, y: L1 });
 // kitchen
 place('kitchen', -21.5, 6.55, { turn: 0, y: L1 }); place('fridge', -23.2, 9.3, { turn: 1, y: L1 }); place('vending', -23.4, 14.5, { turn: 1, y: L1 });
@@ -209,7 +210,7 @@ export const OFFICE = {
   boxes,
   deco,
   models,
-  lamps, flights,
+  lamps, flights, doorways,
   lightTop: 9,
   spawns: both([
     [-18, 0, -2.5], [-15.2, 0, 0], [-16, 0, -8.5], [-19, 0, 8], [-11, 0, -13], [5, 0, -15.6],
