@@ -14,7 +14,8 @@ the bones itself (public/soldier-skin.js); no animation is kept.
 import argparse, math, sys
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 ap = argparse.ArgumentParser()
@@ -24,6 +25,9 @@ ap.add_argument('--tex', type=int, default=1024, help='colour texture; relief an
 ap.add_argument('--rough', type=float, default=0.35, help='lifts the roughness: generated finishes are too glossy')
 ap.add_argument('--low', type=float, default=0.4, help='share of the triangles kept in <name>-low.glb')
 ap.add_argument('--hips', type=float, default=0.9)
+ap.add_argument('--flag', help='picture of a flag (tools/blender/flags/*.png): a patch of it goes on each upper arm')
+ap.add_argument('--flag-size', type=float, default=0.125, help='width of the patch, m')
+ap.add_argument('--flag-at', type=float, default=0.5, help='where on the upper arm, 0 shoulder .. 1 elbow')
 a = ap.parse_args(argv)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -69,9 +73,45 @@ simplify(a.tris)
 for p in body.data.polygons: p.use_smooth = True
 body.name = body.data.name = 'soldier'
 
+patches = []
+if a.flag:
+    # a flag patch on each upper arm: a small grid laid on the sleeve, moving with the arm bone
+    tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    img = bpy.data.images.load(a.flag); img.name = 'flag'; img.pack()
+    mat = bpy.data.materials.new('flag'); mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    tex = mat.node_tree.nodes.new('ShaderNodeTexImage'); tex.image = img
+    mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    bsdf.inputs['Roughness'].default_value = 0.85; bsdf.inputs['Metallic'].default_value = 0
+    W, H, NX, NY = a.flag_size, a.flag_size * img.size[1] / img.size[0], 6, 4
+    for side, name in ((1, 'LeftArm'), (-1, 'RightArm')):
+        b = arm.data.bones[name]; elbow = arm.data.bones[name.replace('Arm', 'ForeArm')].head_local # imported tails mean nothing
+        d = (elbow - b.head_local).normalized()
+        out = Vector((1 if b.head_local.x > 0 else -1, 0, 0)); out = (out - d * out.dot(d)).normalized() # away from the body, square to the arm
+        # players hold a gun, arms forward: the flag is upright in that pose, so its top is the arm's front side here
+        up = out.cross(d); up = up if up.y > 0 else -up; right = up.cross(out) # as seen from outside
+        c = b.head_local.lerp(elbow, a.flag_at)
+        vs, uv = [], []
+        for j in range(NY + 1):
+            for i in range(NX + 1):
+                p = c + right * ((i / NX - 0.5) * W) + up * ((j / NY - 0.5) * H)
+                hit = tree.ray_cast(p + out * 0.3, -out)[0]
+                vs.append((hit if hit else p) + out * 0.006); uv.append((i / NX, j / NY))
+        fs = [(j * (NX + 1) + i, j * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i) for j in range(NY) for i in range(NX)]
+        me = bpy.data.meshes.new('flag' + name); me.from_pydata(vs, [], fs)
+        if me.polygons[0].normal.dot(out) < 0: me.flip_normals()
+        layer = me.uv_layers.new(name='UVMap')
+        for l in me.loops: layer.data[l.index].uv = uv[l.vertex_index]
+        me.materials.append(mat)
+        for p in me.polygons: p.use_smooth = True
+        o = bpy.data.objects.new('flag' + name, me); bpy.context.scene.collection.objects.link(o)
+        o.parent = arm; o.vertex_groups.new(name=name).add(list(range(len(vs))), 1, 'REPLACE')
+        o.modifiers.new('a', 'ARMATURE').object = arm
+        patches.append(o)
+
 def export(path):
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_image_format='JPEG', export_image_quality=85,
-                              export_animations=False, export_skins=True, export_def_bones=False)
+                              export_animations=False, export_skins=True, export_def_bones=False, export_texcoords=True)
     print(path, sum(len(p.vertices) - 2 for p in body.data.polygons), 'tris')
 export(a.out)
 if a.low:

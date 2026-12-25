@@ -367,8 +367,8 @@ const VILLA = {
   music: '/music/villa.mp3',
   steps: 'stone',           // which footstep sounds the map uses
   groundKind: 'grass',
-  teamNames: ['Дом', 'Улица'],
-  teamGoals: ['Вы в банде: удержите виллу', 'Вы из полиции: прорвитесь за забор и захватите виллу'],
+  teamNames: ['Террористы', 'Спецназ'],
+  teamGoals: ['Вы террористы: удержите виллу', 'Вы спецназ: прорвитесь за забор и захватите виллу'],
   bounds: { minX: -42, maxX: 42, minZ: -50, maxZ: 46 },
   doors,
   boxes, // everything solid, including the ground pieces (flag `ground`)

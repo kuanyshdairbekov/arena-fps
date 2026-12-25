@@ -583,9 +583,11 @@ export function poseArms(arms, w, right) {
 }
 
 // First-person hands and sleeves match the player's own character
-export function applyHands(id, skin, side) {
+export function applyHands(id, skin, side, own) {
   const L = lookOf(id, skin, side);
-  MAT.glove.color.setHex(L.gloves ? 0x15161a : L.tone);
+  if (own) { L.top = own.sleeve; L.gloves = own.glove !== undefined; }
+  const glove = own?.glove ?? 0x15161a;
+  MAT.glove.color.setHex(L.gloves ? glove : L.tone);
   MAT.gloveDark.color.setHex(L.gloves ? 0x0e0f12 : L.tone);
   if (MAT.hand) { MAT.hand.color.copy(MAT.glove.color); MAT.hand.roughness = L.gloves ? 0.8 : 0.62; }
   MAT.sleeve.color.setHex(L.top);

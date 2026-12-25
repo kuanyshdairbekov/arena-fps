@@ -23,7 +23,8 @@ import { createDamage } from './damage.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
-import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
+import { loadSoldiers, needSoldier, wearSkin, driveSkin } from './soldier-skin.js';
+import { SKINS, SKIN, skinFor } from './skins.js';
 import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, startReact, tickReact } from './soldier-anim.js';
 import { loadRagdoll, ragdollDoors, ragdollReady, trackRagdoll, startRagdoll, stepRagdolls, endRagdoll } from './ragdoll.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
@@ -54,11 +55,21 @@ let teamMode = false;
 const choice = {
   mode: localStorage.getItem('arena-mode') === 'tdm' ? 'tdm' : 'ffa',
   team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
-  skin: localStorage.getItem('arena-skin') === 'f' ? 'f' : 'm',
+  // one chosen character per side, and which of the two I wear in a match without teams
+  // (with teams the team decides)
+  chs: (() => {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem('arena-chars')) || []; } catch { /* first visit */ }
+    const f = localStorage.getItem('arena-skin') === 'f'; // the choice made before there were skins
+    return [0, 1].map((s) => skinFor(saved[s] || (f ? ['gang-f', 'police-f'][s] : undefined), s).id);
+  })(),
+  look: ['0', '1'].includes(localStorage.getItem('arena-look')) ? Number(localStorage.getItem('arena-look')) : Math.random() < 0.5 ? 0 : 1,
 };
 // The same rows work before joining (choices are remembered) and in the pause menu, where nothing
 // happens until the player confirms with the button below them
-const SIDES_OF = { villa: ['Дом (банда)', 'Улица (полиция)'], desert: ['Север (банда)', 'Юг (полиция)'], fort: ['Север (банда)', 'Юг (полиция)'] };
+const SIDE_NAMES = ['Террористы', 'Спецназ'];
+// where each side starts, by map
+const SIDES_OF = { villa: ['дом', 'улица'], desert: ['север', 'юг'], fort: ['север', 'юг'] };
 const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт' };
 const segs = [];
 let pickedMap = MAP.id;
@@ -66,7 +77,15 @@ function syncSetup() {
   for (const f of segs) f();
   ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
   const tb = $('team-seg').querySelectorAll('button');
-  (SIDES_OF[pickedMap] || SIDES_OF.desert).forEach((label, i) => { tb[i].textContent = label; });
+  (SIDES_OF[pickedMap] || SIDES_OF.desert).forEach((where, i) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${where}`; });
+  // characters: any of the four without teams; with teams only those of the chosen side
+  const tdm = choice.mode === 'tdm', side = tdm ? choice.team : choice.look;
+  for (const b of $('char-seg').querySelectorAll('button')) {
+    const s = SKIN[b.dataset.v].side;
+    b.style.display = tdm && side >= 0 && s !== side ? 'none' : '';
+    b.classList.toggle('on', b.dataset.v === choice.chs[s] && (side < 0 || s === side));
+  }
+  $('char-note').textContent = tdm && side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте' : '';
   const inGame = !!me.id, moving = inGame && (pickedMap !== MAP.id || (choice.mode === 'tdm') !== teamMode);
   const changed = moving || (inGame && teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
@@ -126,7 +145,23 @@ $('apply').onclick = () => {
 };
 bindSeg('mode-seg', 'mode', 'arena-mode');
 bindSeg('team-seg', 'team', 'arena-team', Number);
-bindSeg('skin-seg', 'skin', 'arena-skin');
+// The character I wear right now, and first-person hands to match
+const myChar = () => SKIN[choice.chs[teamMode ? me.team ?? 0 : choice.look]];
+function myHands() { const c = myChar(); applyHands(me.id, c.f ? 'f' : 'm', c.side, c.hands); }
+$('char-seg').innerHTML = SKINS.map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b></button>`).join('');
+$('char-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const s = SKIN[b.dataset.v].side;
+  choice.chs[s] = b.dataset.v;
+  localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
+  if (choice.mode !== 'tdm') { choice.look = s; localStorage.setItem('arena-look', s); }
+  if (me.id) { // already in a match: the others see the new character at once
+    sendMsg({ t: 'skin', ch: choice.chs, look: choice.look });
+    myHands();
+  }
+  syncSetup();
+});
 ui.name.value = localStorage.getItem('arena-name') || '';
 
 // ================= Renderer / scene =================
@@ -1039,7 +1074,9 @@ const remotes = new Map();
 loadClips();
 // rag-doll physics is a large download and only matters once somebody dies: fetched when the game is already running
 setTimeout(() => loadRagdoll(MAP.boxes, { doors: doorBoxes.flat(),  max: IS_TOUCH || LOW ? 3 : 5 }), 2500);
-loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); }).finally(() => stage('soldiers'));
+loadSoldiers({ low: IS_TOUCH || LOW, ids: choice.chs }).then(() => { for (const r of remotes.values()) dress(r); }).finally(() => stage('soldiers'));
+// puts the modelled body on as soon as its file is here
+function dress(r) { needSoldier(r.ch).then(() => { if (!r.gone) wearSkin(r, r.ch); }); }
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
@@ -1065,11 +1102,13 @@ function nameSprite(text, isBot, team) {
   s.renderOrder = 10;
   return s;
 }
-function makeRemote(id, name, isBot, skin = 'm', team, lookId = id) {
+// ch: the character's id (skins.js); without one the side follows the team or the player's number
+function makeRemote(id, name, isBot, ch, team, lookId = id) {
   const group = new THREE.Group();
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
-  const side = sideOf(lookId, team), col = new THREE.Color(TEAM_COLOR[side]);
+  const C = skinFor(ch, team ?? (SKIN[ch] ? undefined : sideOf(lookId)));
+  const side = C.side, skin = C.f ? 'f' : 'm', col = new THREE.Color(TEAM_COLOR[side]);
   const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, lookId, side);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
@@ -1082,11 +1121,11 @@ function makeRemote(id, name, isBot, skin = 'm', team, lookId = id) {
   group.visible = false;
   scene.add(group);
   const r = {
-    group, rig, torso, head, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
+    group, rig, torso, head, aim, legs, arms, tag, guns, name, isBot, team, skin, ch: C.id, buf: [], w: null, alive: true, crouch: false,
     sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(), side, fx: 0, seenAt: 0,
   };
   initGait(r);
-  wearSkin(r, skin, side);
+  dress(r);
   remotes.set(id, r);
   return r;
 }
@@ -1162,16 +1201,16 @@ function deathCam(dt, now) {
   const K = me.killed;
   if (!K.on) {
     K.on = true;
-    const key = `${choice.skin}|${me.team}`;
+    const key = `${myChar().id}|${me.team}`;
     if (selfBody && selfBody.key !== key) { scene.remove(selfBody.group); selfBody = null; }
     if (!selfBody) {
-      selfBody = makeRemote(`self-${key}`, '', false, choice.skin, teamMode ? me.team ?? undefined : undefined, me.id);
+      selfBody = makeRemote(`self-${key}`, '', false, myChar().id, teamMode ? me.team ?? undefined : undefined, me.id);
       remotes.delete(`self-${key}`);
       selfBody.key = key;
       selfBody.group.remove(selfBody.tag);
     }
     const r = selfBody;
-    wearSkin(r, r.skin, r.side);
+    wearSkin(r, r.ch);
     r.group.position.copy(me.pos); r.group.rotation.y = me.yaw; r.group.visible = true;
     r.alive = true; r.crouch = me.crouch; r.pitch = me.pitch; r.w = me.w;
     for (const w of WEAPON_ORDER) r.guns[w].visible = w === me.w;
@@ -1326,7 +1365,7 @@ const handAt = new THREE.Vector3(), knifeRest = remoteGun('knife').position.clon
 function removeRemote(id) {
   const r = remotes.get(id);
   if (!r) return;
-  scene.remove(r.group); remotes.delete(id);
+  scene.remove(r.group); remotes.delete(id); r.gone = true;
   r.arms.out.geometry.dispose(); // the body and guns are shared between players
   r.tag.material.map.dispose(); r.tag.material.dispose();
 }
@@ -1705,7 +1744,7 @@ const posOf = (id) => {
 };
 
 // ---- Voices and the announcer: who speaks, and what a kill or the end of a round sounds like ----
-const whoOf = (id) => ({ id, skin: id === me.id ? choice.skin : remotes.get(id)?.skin || 'm' });
+const whoOf = (id) => ({ id, skin: id === me.id ? (myChar().f ? 'f' : 'm') : remotes.get(id)?.skin || 'm' });
 let firstBlood = false; // armed when a round starts in front of us
 function killSound(m) {
   const own = m.killer === m.victim, vp = posOf(m.victim);
@@ -1744,7 +1783,7 @@ function connect() {
   if (room.want === 'new' && room.open) url.searchParams.set('open', '1');
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
-    ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, team: choice.team }));
+    ws.send(JSON.stringify({ t: 'join', name: myName, ch: choice.chs, look: choice.look, team: choice.team }));
     ui.status.textContent = '';
   };
   ws.onclose = () => {
@@ -1768,8 +1807,8 @@ function leaveServer(text) {
 function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
-  applyHands(me.id, choice.skin, sideOf(me.id, team ?? undefined));
-  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
+  myHands();
+  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : 'все против всех'}`;
   if (!teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
@@ -1908,8 +1947,11 @@ function onMessage(m) {
       for (const p of m.players) {
         seen.add(p.id);
         if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; continue; }
-        if (teamMode && remotes.has(p.id) && remotes.get(p.id).team !== p.tm) removeRemote(p.id); // changed sides: new clothes and tag
-        const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.s || 'm', p.tm);
+        { // changed sides or character: new clothes and tag
+          const old = remotes.get(p.id);
+          if (old && (old.team !== p.tm || (p.ch && old.ch !== p.ch))) removeRemote(p.id);
+        }
+        const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.ch, p.tm);
         if (!p.a && r.alive) r.deadT = 0; // a new death starts a new fall
         if (p.a && !r.alive) r.buf.length = 0; // appear at the spawn point, don't slide there from the body
         r.alive = p.a;
