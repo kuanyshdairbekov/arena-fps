@@ -67,5 +67,22 @@ export const LIGHT = {
   "voxel": 0.5,
   "cols": 3,
   "max": 3
+ },
+ "metro": {
+  "file": "metro-e2aa78dc.png",
+  "hash": "e2aa78dc",
+  "min": [
+   -49,
+   -2,
+   -14.2
+  ],
+  "size": [
+   196,
+   25,
+   57
+  ],
+  "voxel": 0.5,
+  "cols": 2,
+  "max": 3
  }
 };

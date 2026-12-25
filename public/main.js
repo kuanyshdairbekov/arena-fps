@@ -20,7 +20,7 @@ import { me } from './client/player.js';
 import { syncSetup } from './client/ui.js';
 import { renderer, scene, camera, gfx, adaptQuality } from './client/scene.js';
 import {
-  doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin,
+  doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin, animateMetro,
   animatePads,
 } from './client/world.js';
 import { viewmodels, flash } from './client/viewmodel.js';
@@ -162,6 +162,7 @@ function frame(tick) {
   animatePickups(now);
   animatePads(now);
   animateRuin(now);
+  animateMetro(dt, now);
   for (const w of waterMeshes) w.position.y = (MAP.id === 'villa' ? -0.45 : w.userData.y) + Math.sin(now / 900) * 0.012;
   if (animateDust) animateDust(Math.min(dt, 0.05), now, camera.position);
 

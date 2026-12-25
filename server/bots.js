@@ -5,6 +5,7 @@ import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
 import { SKINS, SKIN, skinsOf, skinFor } from '../public/skins.js';
 import { RESPAWN_MS, ids } from './common.js';
+import { trackAt, trainEta } from '../public/train.js';
 
 export function installBots(G) {
 const {
@@ -13,6 +14,7 @@ const {
   liftUnder,
 } = G;
 Object.assign(G, { smallerTeam, handleTeam, addBot, removeBot, botRespawn, botTick });
+const TRAINS = G.MAP.trains || [];
 
 // ---------- bots ----------
 const BOT_NAMES = ['Жнец', 'Призрак', 'Ворон', 'Кошмар', 'Тень', 'Палач', 'Шакал', 'Демон', 'Чума', 'Мрак'];
@@ -185,6 +187,10 @@ function botTick(b, now, dt) {
       const on = liftUnder(b.p);
       if (on >= 0 && node.y > b.p[1] + 0.6) return true;                                     // riding: stand still until the top
       if (on < 0 && node.lift !== undefined && liftBoxes[node.lift].maxY > LIFTS[node.lift].y0 + 0.05) return true; // the lift is away: wait for it
+    }
+    if (TRAINS.length) { // nobody steps onto the rails in front of a train
+      const tr = trackAt(TRAINS, node.x, node.y, node.z);
+      if (tr && !trackAt(TRAINS, b.p[0], b.p[1], b.p[2]) && trainEta(tr, now, node.x) < 3500) return true;
     }
     const dx = node.x - b.p[0], dz = node.z - b.p[2], d = Math.hypot(dx, dz) || 1;
     mx = dx / d; mz = dz / d;

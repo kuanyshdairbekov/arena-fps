@@ -2,10 +2,11 @@
 import { PLAYER, WEAPONS, leafBox, POWERUPS, BOOST, liftTop, liftTrip } from '../public/map.js';
 import { CROUCH } from '../public/physics.js';
 import { PICKUP_RESPAWN_MS } from './common.js';
+import { trainHits, trainBox } from '../public/train.js';
 
 export function installWorld(G) {
-const { MAP, players, doorOpen, doorBoxes, LIFTS, liftBoxes, liftAt, doorCenter, pickups, send, broadcast } = G;
-Object.assign(G, { toggleDoor, handleDoor, pickupTick, liftTick });
+const { MAP, players, doorOpen, doorBoxes, LIFTS, liftBoxes, liftAt, trainBoxes, doorCenter, pickups, send, broadcast } = G;
+Object.assign(G, { toggleDoor, handleDoor, pickupTick, liftTick, trainTick });
 
 // ---------- doors ----------
 function doorBlocked(i, open) {
@@ -103,6 +104,17 @@ function liftTick(now) {
       liftAt[i] = now;
       broadcast({ t: 'lift', i, ts: now });
       break;
+    }
+  });
+}
+// ---------- trains ----------
+// A train kills whoever it reaches; it counts as the player's own mistake (see MAP.trains and train.js)
+const TRAINS = MAP.trains || [];
+function trainTick(now) {
+  TRAINS.forEach((tr, i) => {
+    Object.assign(trainBoxes[i], trainBox(tr, now) || { minY: -999, maxY: -998 }); // bullets and grenades stop on it
+    for (const p of players.values()) {
+      if (p.alive && trainHits(tr, now, p.p, p.c ? CROUCH.height : PLAYER.height)) G.runOver(p, tr);
     }
   });
 }

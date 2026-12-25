@@ -352,14 +352,14 @@ function onMessage(m) {
       break;
 
     case 'kill': {
-      const wn = WEAPONS[m.w]?.name ?? '';
+      const wn = m.w === 'train' ? 'поезд' : WEAPONS[m.w]?.name ?? '';
       killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
       const vr = remotes.get(m.victim);
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       killSound(m);
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; shared.aiming = false; me.nadeAiming = false; me.fx = {};
-        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
+        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
           + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);

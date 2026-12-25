@@ -36,6 +36,13 @@ export const MODEL_SIZE = {
   planter: [2.13, 1.1, 0.78],
   whiteboard: [1.64, 1.9, 0.78],
   shelf: [1.3, 2.0, 0.43],
+  // the metro
+  metrobench: [1.77, 0.85, 0.64],
+  turnstile: [0.86, 1.0, 1.23],
+  ticketmachine: [0.89, 1.8, 0.75],
+  bin: [0.41, 0.8, 0.41],
+  infostand: [1.02, 2.0, 0.54],
+  scrubber: [0.67, 1.1, 1.31],
 };
 // Part of the footprint that stops you, where the model is mostly air (leaves)
 const CORE = { plant: 0.42, lamp: 0.5 };

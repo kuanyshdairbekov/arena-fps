@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MAPS, PLAYER, leafBox, liftBox } from './public/map.js';
 import { buildNav, packNav, unpackNav } from './nav.js';
+import { trackAt } from './public/train.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIR = path.join(__dirname, '.nav-cache');
@@ -28,6 +29,8 @@ function sourceStamp() {
 function build(id) {
   const M = MAPS[id];
   const nav = buildNav(M.boxes.concat((M.lifts || []).map(liftBox)), M.bounds, { pads: M.pads, lifts: M.lifts });
+  // where trains run, bots would rather go round: a step onto the track costs three times its length
+  for (const n of nav.nodes) for (const e of n.edges) { const to = nav.nodes[e.to]; if (trackAt(M.trains, to.x, to.y, to.z)) e.cost *= 3; }
   // Closed doors don't count (bots open them on the way), but an open leaf sticks out into the
   // room, so steps through the place where it ends up are left out.
   const leaves = M.doors.flatMap((d) => d.leaves.map((l) => leafBox(l, true))), R = PLAYER.radius + 0.03;
