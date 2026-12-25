@@ -36,9 +36,17 @@ export const MODEL_SIZE = {
   planter: [2.13, 1.1, 0.78],
   whiteboard: [1.64, 1.9, 0.78],
   shelf: [1.3, 2.0, 0.43],
+  // Baikonur
+  tankwagon: [8.3, 4.0, 2.45],
+  flatcar: [7.8, 1.7, 2.4],
+  truck: [2.75, 3.1, 6.77],
+  dish: [5.35, 5.0, 3.4],
+  genset: [2.15, 1.9, 1.3],
+  floodlight: [2.0, 4.4, 3.8],
+  console: [1.58, 1.35, 1.11],
 };
 // Part of the footprint that stops you, where the model is mostly air (leaves)
-const CORE = { plant: 0.42, lamp: 0.5 };
+const CORE = { plant: 0.42, lamp: 0.5, floodlight: 0.6 };
 
 // Returns place(name, x, z, { turn, y, solid, size }) for one map.
 //   turn: quarter turns about the vertical (0 = front towards +z, 1 = towards +x, 2 = -z, 3 = -x)
