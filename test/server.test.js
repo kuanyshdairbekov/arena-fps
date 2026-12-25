@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
+import { readSnap } from '../public/snapshot.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,10 +35,10 @@ const alive = () => assert.equal(exited, null, `the server crashed:\n${log.slice
 // A player: connects, joins, keeps every message it was sent.
 function player(query, name = 'tester', { join = true } = {}) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/?${query}`);
-  const c = { ws, got: [], closed: false, id: 0, seq: 0, last: null };
+  const c = { ws, got: [], closed: false, id: 0, seq: 0, last: null, roster: new Map() };
   ws.on('message', (raw) => {
     const m = JSON.parse(raw);
-    if (m.t === 'snap') { c.last = m; return; }
+    if (m.t === 'snap') { m.players = readSnap(c.roster, m); c.last = m; return; }
     c.got.push(m);
     if (m.t === 'welcome') c.id = m.id;
     if (m.t === 'spawn' && m.id === c.id) { c.seq = m.seq; c.pos = m.p; }
@@ -172,4 +173,35 @@ test('rubbish from a client does not stop the server', async () => {
     assert.ok((await http('/health')).ok);
     silent.close();
   } finally { a.close(); }
+});
+
+// Snapshots carry names, scores and the like only when they change, so whoever comes later
+// must be told everything once, and may ask for it again.
+test('a late joiner gets the same picture of the match as the first player', async () => {
+  const a = player('map=desert&mode=tdm&room=new', 'early');
+  let b;
+  try {
+    const w = await a.wait(() => a.find('welcome'), 'welcome');
+    a.send({ t: 'bots', action: 'add', n: 3, difficulty: 'hard' });
+    await a.wait(() => a.last?.players.length === 4, 'three bots in snapshots');
+    await sleep(500);
+    b = player(`map=desert&mode=tdm&room=${w.room}`, 'late');
+    const view = (c) => JSON.stringify([...c.roster.values()].sort((x, y) => x.id - y.id));
+    const same = () => a.last && b.last && a.last.ts === b.last.ts && a.roster.size === 5 && view(a) === view(b);
+    await b.wait(same, 'both see the same five players', 5000);
+    for (const p of b.last.players) {
+      assert.ok(p.n && p.ch && (p.tm === 0 || p.tm === 1), `name, character and side of #${p.id}`);
+      if (p.a) assert.equal(p.p.length, 3, `position of #${p.id}`);
+    }
+    assert.equal(b.last.players.unknown, false);
+    assert.ok(Number.isFinite(b.last.tl) && b.last.sc, 'round clock and team score in the first snapshot');
+    // losing the roster is noticed, and asking again brings it back
+    b.roster.clear();
+    await b.wait(() => b.last.players.unknown, 'unknown players noticed');
+    b.send({ t: 'resync' });
+    await b.wait(same, 'the same picture again after a resync', 5000);
+    // a snapshot between changes is small: positions only
+    const quiet = await a.wait(() => (!a.last.m ? a.last : null), 'a snapshot without changes');
+    assert.ok(JSON.stringify({ ...quiet, players: undefined }).length < 400, 'a quiet snapshot of five players stays under 400 bytes');
+  } finally { a.close(); b?.close(); }
 });

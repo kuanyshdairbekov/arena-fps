@@ -39,6 +39,7 @@ const stage = (k) => { window.__load?.step(k); return new Promise((r) => setTime
 await stage('code');
 import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from './look.js';
 import { sunPosition } from './light/sun.js';
+import { readSnap } from './snapshot.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -1951,26 +1952,9 @@ function onMessage(m) {
     case 'snap': {
       const off = performance.now() - m.ts;
       clockOffset = clockOffset === null || off < clockOffset ? off : clockOffset + (off - clockOffset) * 0.02;
-      // Where everybody is comes every tick as bare numbers; the rest about a player (name, score,
-      // weapon, health...) comes only when it changes and is kept in the roster
-      for (const d of m.m || []) {
-        const o = roster.get(d.id);
-        if (o) Object.assign(o, d); else roster.set(d.id, { ...d });
-      }
-      m.players = [];
-      for (const a of m.ps) {
-        const o = roster.get(a[0]);
-        if (!o) { // should not happen: ask for everything again (at most once a second)
-          if (performance.now() - askedRoster > 1000) { askedRoster = performance.now(); sendMsg({ t: 'resync' }); }
-          continue;
-        }
-        if (a.length > 1) { o.p = [a[1], a[2], a[3]]; o.y = a[4]; o.pi = a[5]; }
-        m.players.push(o);
-      }
-      if (roster.size > m.ps.length) { // somebody left
-        const here = new Set(m.ps.map((a) => a[0]));
-        for (const id of roster.keys()) if (!here.has(id)) roster.delete(id);
-      }
+      // positions come every tick, the rest about a player only when it changes (see snapshot.js)
+      m.players = readSnap(roster, m);
+      if (m.players.unknown && performance.now() - askedRoster > 1000) { askedRoster = performance.now(); sendMsg({ t: 'resync' }); }
       lastSnap = m.players;
       if (m.sc) teamScore = m.sc;
       if (Number.isFinite(m.tl)) { if (m.tl <= 60 && m.tl > 50 && timeLeft > 60) announce('minute'); timeLeft = m.tl; }
