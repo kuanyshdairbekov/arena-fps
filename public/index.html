@@ -16,6 +16,9 @@
   #crosshair, #hitmarker { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
   #hitmarker { opacity: 0; transition: opacity .15s; }
   #hitmarker.head line { stroke: #ff3b3b; }
+  #crosshair { overflow: visible; }
+  #hitzone { position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); pointer-events: none; opacity: 0; color: #fff; font: 600 12px system-ui, sans-serif; letter-spacing: .04em; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+  #hitzone.head { color: #ff6b5e; }
   #scope { position: fixed; inset: 0; pointer-events: none; display: none;
     background: radial-gradient(circle at center, transparent 0, transparent 34vmin, #000 34.3vmin); }
   #scope::before, #scope::after { content: ''; position: absolute; background: #000; }
@@ -193,6 +196,7 @@
 </head>
 <body>
   <svg id="crosshair" width="24" height="24" viewBox="0 0 24 24" stroke="#fff" stroke-width="2" style="filter:drop-shadow(0 0 1px #000)"><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/><line x1="2" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="22" y2="12"/></svg>
+  <div id="hitzone"></div>
   <svg id="hitmarker" width="28" height="28" viewBox="0 0 28 28" stroke="#fff" stroke-width="2.5"><line x1="4" y1="4" x2="10" y2="10"/><line x1="24" y1="4" x2="18" y2="10"/><line x1="4" y1="24" x2="10" y2="18"/><line x1="24" y1="24" x2="18" y2="18"/></svg>
   <div id="scope"></div>
   <div id="damage"></div>
