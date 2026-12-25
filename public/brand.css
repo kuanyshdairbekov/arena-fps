@@ -105,6 +105,9 @@ html:not(.loading):not(.intro) #overlay { animation: menu-in .6s ease both; }
 .nav:hover, .nav.on { color: var(--bone); padding-left: 20px; }
 .nav.on { background: linear-gradient(90deg, rgba(255, 122, 26, .16), transparent); }
 .nav.on::before, .nav:hover::before { transform: scaleY(1); }
+#server-line { font-size: 12px; color: rgba(242, 234, 217, .6); min-height: 16px; }
+#server-line.ok { color: #86efac; }
+#server-line.bad { color: #fca5a5; }
 #status { font-size: 13px; color: #fca5a5; min-height: 18px; }
 
 .m-panel { min-height: 0; max-height: 100%; overflow-y: auto; background: rgba(11, 13, 18, .74); border: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: clamp(12px, 2.6vh, 22px) clamp(14px, 2vw, 24px); }

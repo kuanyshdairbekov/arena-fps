@@ -61,6 +61,8 @@ for (const [key, short] of STAGES) {
   li.textContent = short;
   stepsEl.append(li);
 }
+// the server starts at the same time (wake.js); the bar does not wait for it
+{ const li = document.createElement('li'); li.dataset.k = 'server'; li.textContent = 'Сервер'; stepsEl.append(li); }
 let tip = Math.floor(Math.random() * TIPS.length);
 const showTip = () => { $('l-tip').innerHTML = TIPS[tip++ % TIPS.length]; };
 showTip();
@@ -80,7 +82,7 @@ function drawLoad() {
   }
   for (const li of stepsEl.children) {
     li.classList.toggle('ok', load.done.has(li.dataset.k));
-    li.classList.toggle('now', current?.[0] === li.dataset.k);
+    li.classList.toggle('now', current?.[0] === li.dataset.k || (li.dataset.k === 'server' && !load.done.has('server')));
   }
   const part = current ? current[3] * 0.9 * (1 - Math.pow(0.9, files)) : 0;
   shown = Math.max(shown, Math.min(0.99, (base + part) / TOTAL));
@@ -131,6 +133,20 @@ const patience = setInterval(() => {
 let weaponsAt = Infinity;
 load.subs.push(() => { if (weaponsAt === Infinity && load.done.has('weapons')) weaponsAt = performance.now(); });
 drawLoad();
+
+// ---------- Server state in the menu ----------
+const serverEl = $('server-line');
+function drawServer() {
+  const s = load.server;
+  if (!s) return;
+  serverEl.className = s.up ? 'ok' : s.failed ? 'bad' : '';
+  const sec = Math.floor((Date.now() - s.at) / 1000);
+  serverEl.textContent = s.up ? '● Сервер готов' : s.failed ? 'Сервер не отвечает. Обновите страницу' : `Сервер запускается… ${sec} с`;
+  if (s.up || s.failed) clearInterval(serverTimer);
+}
+const serverTimer = setInterval(drawServer, 1000);
+load.subs.push(drawServer);
+drawServer();
 
 // ---------- Waiting for the server after "Play" ----------
 const netEl = $('netwait');
