@@ -10,6 +10,7 @@ import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, hitBod
 import { CROUCH, stepPlayer, stepNade, hitWorld, touchPad } from './public/physics.js';
 import { navFor } from './nav-cache.js';
 import { SKINS, SKIN, skinsOf, skinFor } from './public/skins.js';
+import { createMoveCheck, createGate } from './guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -38,8 +39,16 @@ const MIME = {
 };
 
 const server = http.createServer((req, res) => {
+  try { serve(req, res); } catch (err) {
+    console.error('request failed:', req.url, err);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  }
+});
+function serve(req, res) {
   let urlPath;
   try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+  if (urlPath.includes('\0')) { res.writeHead(400); return res.end(); }
   if (urlPath === '/') urlPath = '/index.html';
   // When the page is served by this server, the game server is the same host
   if (urlPath === '/config.js') {
@@ -79,7 +88,7 @@ const server = http.createServer((req, res) => {
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
   if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
   sendFile(req, res, file, prefix !== '/' || urlPath.startsWith('/sounds/') || urlPath.startsWith('/textures/') || urlPath.startsWith('/fonts/'));
-});
+}
 
 // Static files are compressed once and kept in memory; three.js and sounds are cached by the
 // browser for a week, the game's own files are revalidated on every load so updates show at once.
@@ -106,7 +115,20 @@ function sendFile(req, res, file, longCache) {
 
 
 // ---------- shared ----------
-const wss = new WebSocketServer({ server, perMessageDeflate: false });
+// The largest thing a game client sends is a few hundred bytes; anything much bigger is not a game client
+const wss = new WebSocketServer({ server, perMessageDeflate: false, maxPayload: 8 * 1024 });
+wss.on('error', (err) => console.error('socket server:', err));
+// One broken message or one bug in a match must not take every other match down with it
+let lastErrLog = 0;
+function logError(where, err) {
+  const now = Date.now();
+  if (now - lastErrLog < 1000) return; // an attacker should not be able to fill the log either
+  lastErrLog = now;
+  console.error(`${where}:`, err);
+}
+process.on('uncaughtException', (err) => logError('uncaught', err));
+process.on('unhandledRejection', (err) => logError('unhandled promise', err));
+const ownKey = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 let nextId = 1;
 const PICKUP_RESPAWN_MS = 20000;
 // Rounds: 20 minutes of play, then a results screen and a short break before the next one
@@ -139,6 +161,9 @@ const doorBoxes = MAP.doors.map((d) => d.leaves.map((l) => ({ ...leafBox(l, fals
 const PADS = MAP.pads || [], LIFTS = MAP.lifts || [];
 const liftBoxes = LIFTS.map(liftBox), liftAt = LIFTS.map(() => 0); // when each lift's trip started (0: at rest)
 const SOLIDS = MAP.boxes.concat(doorBoxes.flat(), liftBoxes);
+// What a player's device reports about its own movement is checked against what the game allows (guard.js)
+const moves = createMoveCheck(MAP, MAP.boxes.concat(doorBoxes.flat()), LIFTS);
+const TRUST_MOVES = process.env.TRUST_MOVES === '1'; // for test scripts that put a player where they need them
 // Maps with guns lying around: what a player holds after a respawn (null: everything)
 const LOADOUT = MAP.loadout || null;
 const doorCenter = MAP.doors.map((d) => {
@@ -232,6 +257,7 @@ function spawn(p) {
   p.fx = {};
   p.seq++;
   if (p.isBot) botRespawn(p);
+  else moves.reset(p, Date.now());
   broadcast({ t: 'spawn', id: p.id, p: p.p, yaw: p.yaw, seq: p.seq });
 }
 
@@ -358,7 +384,7 @@ function canFire(p, w, ms, now) {
 }
 
 function handleShoot(shooter, msg, now) {
-  const def = WEAPONS[msg.w];
+  const def = ownKey(WEAPONS, msg.w) ? WEAPONS[msg.w] : null;
   if (!shooter.alive || !def || def.type !== 'gun') return;
   if (shooter.has && !shooter.has[msg.w]) return; // a gun that has not been picked up yet
   if (!canFire(shooter, msg.w, def.fireMs, now)) return;
@@ -953,10 +979,16 @@ function botTick(b, now, dt) {
 // ---------- connections ----------
 function connect(ws) {
   let me = null;
+  const gate = createGate();
 
   ws.on('message', (raw) => {
+    if (!gate.take()) { if (gate.gone) ws.terminate(); return; } // flooding
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
+    try { handle(msg); } catch (err) { logError(`message '${msg.t.slice(0, 16)}' from #${me?.id}`, err); }
+  });
+  function handle(msg) {
     const now = Date.now();
 
     if (msg.t === 'ping') {
@@ -1004,14 +1036,25 @@ function connect(ws) {
       case 'state':
         // Ignore stale updates from before the latest respawn
         if (!me.alive || msg.seq !== me.seq) return;
-        if (Number.isFinite(msg.yaw)) me.yaw = msg.yaw;
+        if (Number.isFinite(msg.yaw) && Math.abs(msg.yaw) < 1e6) me.yaw = msg.yaw;
         if (isVec(msg.p)) {
-          me.p = msg.p;
-          me.c = !!msg.c;
-          recordHistory(me, now);
+          if (TRUST_MOVES || moves.accept(me, msg.p, !!msg.c, now)) {
+            me.p = msg.p;
+            me.c = !!msg.c;
+            recordHistory(me, now);
+          } else {
+            // Too fast, too high or through a wall: the player stays where they were. A device that
+            // keeps insisting is told where that is; if even that does not help, it starts from a spawn point.
+            const fix = moves.refused(me, now);
+            if (fix) {
+              if (fix.lost) { me.p = pickSpawn(me).slice(); me.hist = []; console.warn(`#${me.id} ${me.name} [${mapId}]: position kept being refused, moved to a spawn point`); }
+              fix.done();
+              send(ws, { t: 'fix', seq: me.seq, p: me.p });
+            }
+          }
         }
-        if (Number.isFinite(msg.pitch)) me.pitch = msg.pitch;
-        if (WEAPONS[msg.w] && (!me.has || me.has[msg.w])) me.w = msg.w;
+        if (Number.isFinite(msg.pitch)) me.pitch = Math.max(-1.6, Math.min(1.6, msg.pitch));
+        if (ownKey(WEAPONS, msg.w) && (!me.has || me.has[msg.w])) me.w = msg.w;
         me.na = !!msg.na;
         break;
       case 'resync': me.full = true; break; // the client met a player it knows nothing about
@@ -1026,11 +1069,13 @@ function connect(ws) {
         break;
       // Friends in a room move to another map or mode together and keep their code
       case 'roomset':
-        if (room && MAPS[msg.map] && (msg.map !== mapId || (msg.mode === 'tdm') !== teams)) {
+        if (room && ownKey(MAPS, msg.map) && (msg.map !== mapId || (msg.mode === 'tdm') !== teams)) {
           room.move(msg.map, msg.mode === 'tdm' ? 'tdm' : 'ffa', me.name);
         }
         break;
       case 'bots': {
+        if (now - (me.lastBots || 0) < 500) break;
+        me.lastBots = now;
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));
           const added = [];
@@ -1045,7 +1090,7 @@ function connect(ws) {
         break;
       }
     }
-  });
+  }
 
   ws.on('close', () => {
     if (!me) return;
@@ -1076,7 +1121,8 @@ function infoOf(p, now) {
 }
 let sentTl = null, sentSc = null; // the round clock and team score as last sent
 let lastTick = Date.now();
-const loop = setInterval(() => {
+const loop = setInterval(() => { try { tick(); } catch (err) { logError(`match ${mapId}/${mode}`, err); } }, NET.tickMs);
+function tick() {
   const now = Date.now();
   const dt = Math.min(0.1, (now - lastTick) / 1000);
   lastTick = now;
@@ -1134,7 +1180,7 @@ const loop = setInterval(() => {
       p.ws.send(JSON.stringify({ ...snap, ps: [...players.values()].map((q) => q.at), m: all, tl, sc: teams ? teamScore : undefined }));
     } else p.ws.send(data ||= JSON.stringify(snap));
   }
-}, NET.tickMs);
+}
 
 return {
   connect, mapId, mode,
@@ -1211,12 +1257,27 @@ function refuse(ws, msg) {
   ws.send(JSON.stringify(msg));
   ws.close();
 }
+// A connection that stopped answering (a phone put to sleep, a dropped network) is closed, so its
+// player does not stand in the match as a ghost. Browsers answer these pings by themselves.
+const HEARTBEAT_MS = 20000;
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.alive === false) { ws.terminate(); continue; }
+    ws.alive = false;
+    try { ws.ping(); } catch { /* closing */ }
+  }
+}, HEARTBEAT_MS).unref();
+
 wss.on('connection', (ws, req) => {
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('message', () => { ws.alive = true; });
+  ws.on('error', () => {}); // an oversized or malformed frame: the socket closes itself, 'close' does the rest
   let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false;
   try {
     const q = new URL(req.url, 'http://x').searchParams;
     if (q.get('mode') === 'tdm') mode = 'tdm';
-    if (MAPS[q.get('map')]) { map = q.get('map'); hasMap = true; }
+    if (ownKey(MAPS, q.get('map'))) { map = q.get('map'); hasMap = true; }
     code = q.get('room');
     open = q.get('open') === '1';
   } catch { /* defaults */ }

@@ -154,7 +154,7 @@ test('rubbish from a client does not stop the server', async () => {
   const a = player('map=villa', 'noise');
   try {
     await a.wait(() => a.seq, 'spawn');
-    for (const m of ['', 'not json', '{', '[]', '42', '"text"', '{}', '{"t":"no-such"}', '{"t":"state"}', '{"t":"shoot"}', '{"t":"melee"}', '{"t":"nade"}',
+    for (const m of ['', 'not json', '{', 'null', 'true', '[null]', '{"t":null}', '{"t":{}}', '[]', '42', '"text"', '{}', '{"t":"no-such"}', '{"t":"state"}', '{"t":"shoot"}', '{"t":"melee"}', '{"t":"nade"}',
       '{"t":"door"}', '{"t":"team"}', '{"t":"skin"}', '{"t":"bots"}', '{"t":"roomset"}', '{"t":"ping"}', '{"t":"join"}',
       JSON.stringify({ t: 'state', seq: a.seq, p: ['a', null, {}], yaw: 'x', pitch: 1e999, w: 'constructor' }),
       JSON.stringify({ t: 'shoot', w: 'rifle', o: [0, 0], d: 'up', n: -1 }),
@@ -162,6 +162,12 @@ test('rubbish from a client does not stop the server', async () => {
       JSON.stringify({ t: 'nade', o: [NaN, 0, 0], d: [0, 0, 0] }),
       JSON.stringify({ t: 'door', i: 9999 }), JSON.stringify({ t: 'bots', action: 'add', n: 1e9, difficulty: '__proto__' }),
       JSON.stringify({ t: 'skin', ch: { length: 1e9 } }), JSON.stringify({ t: 'team', team: 77 })]) a.send(m);
+    const rude = player('map=villa', 'rude');
+    await rude.wait(() => rude.seq, 'spawn');
+    rude.ws.send(Buffer.alloc(200000, 0x20)); // far bigger than anything the game sends
+    await rude.wait(() => rude.closed, 'an oversized message closes that connection only');
+    assert.notEqual((await http('/%00')).status, 200);
+    assert.notEqual((await http('/a%00b.js')).status, 200);
     const silent = player('map=villa', '', { join: false });
     await sleep(100);
     silent.send({ t: 'state', seq: 1, p: [0, 0, 0] }); silent.send({ t: 'shoot' }); // before joining
@@ -172,6 +178,26 @@ test('rubbish from a client does not stop the server', async () => {
     assert.equal(a.closed, false);
     assert.ok((await http('/health')).ok);
     silent.close();
+  } finally { a.close(); }
+});
+
+test('a player cannot put themselves anywhere they like', async () => {
+  const a = player('map=villa', 'jumper');
+  try {
+    await a.wait(() => a.seq, 'spawn');
+    const w = a.find('welcome'), from = a.pos;
+    // a step is taken
+    a.send({ t: 'state', seq: a.seq, p: [from[0], from[1], from[2] + 0.1], yaw: 0, pitch: 0, w: 'rifle' });
+    await a.wait(() => inSnap(a, w.id)?.p[2] === Math.round((from[2] + 0.1) * 100) / 100, 'an ordinary step is taken');
+    // a leap to the other end of the map and into the sky is not
+    const until = Date.now() + 1500;
+    while (Date.now() < until) { a.send({ t: 'state', seq: a.seq, p: [from[0] + 25, from[1] + 30, from[2] - 25], yaw: 0, pitch: 0, w: 'rifle' }); await sleep(33); }
+    const me = inSnap(a, w.id);
+    assert.ok(Math.hypot(me.p[0] - from[0], me.p[1] - from[1], me.p[2] - from[2]) < 0.5, `the server kept the player in place (${JSON.stringify(me.p)})`);
+    const fix = await a.wait(() => a.find('fix'), 'the device is told where the player really is');
+    assert.equal(fix.seq, a.seq);
+    assert.ok(Math.hypot(fix.p[0] - from[0], fix.p[2] - from[2]) < 0.5);
+    alive();
   } finally { a.close(); }
 });
 
