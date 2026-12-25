@@ -12,7 +12,7 @@ import { buildNav } from './nav.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const RESPAWN_MS = 3000;
+const RESPAWN_MS = NET.respawnMs;
 
 // ---------- static file server ----------
 const ROOTS = {

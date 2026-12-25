@@ -99,7 +99,7 @@ export function startDeath(S, name, speed = 1) {
   if (!pack || !pack.clips[name] || !S.R) return false;
   const from = {};
   for (const n of pack.bones) if (S.B[n]) from[n] = S.B[n].quaternion.clone();
-  S.death = { clip: fit(S.key, S.R)[name], t: 0, speed, from, hips: S.B.Hips.position.clone() };
+  S.death = { clip: fit(S.key, S.R)[name], t: 0, speed, from, hips: S.B.Hips.position.clone(), travel: 1 };
   return true;
 }
 export function stepDeath(S, dt) {
@@ -116,6 +116,10 @@ export function stepDeath(S, dt) {
     if (e < 1) bone.quaternion.copy(D.from[pack.bones[b]]).slerp(qa, e); else bone.quaternion.copy(qa);
   }
   va.fromArray(c.hip, f * 3); vb.fromArray(c.hip, (f + 1) * 3); va.lerp(vb, a);
+  if (D.travel < 1) { // not enough room: the body goes down closer to where it stood
+    const h = S.R.hips;
+    va.x = h.x + (va.x - h.x) * D.travel; va.z = h.z + (va.z - h.z) * D.travel;
+  }
   if (e < 1) S.B.Hips.position.copy(D.hips).lerp(va, e); else S.B.Hips.position.copy(va);
 }
 // Back on their feet: every bone the clip moved returns to rest, then the gait drives the body again.
