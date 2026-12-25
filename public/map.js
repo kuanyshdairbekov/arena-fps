@@ -364,6 +364,8 @@ const VILLA = {
   id: 'villa',
   name: 'Вилла',
   theme: 'villa',
+  music: '/music/villa.mp3',
+  steps: 'stone',           // which footstep sounds the map uses
   groundKind: 'grass',
   teamNames: ['Дом', 'Улица'],
   teamGoals: ['Вы в банде: удержите виллу', 'Вы из полиции: прорвитесь за забор и захватите виллу'],

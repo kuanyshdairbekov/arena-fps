@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Звук игры: прослушивание</title>
+<style>
+  :root { color-scheme: dark; --bg: #12100e; --card: #1d1a17; --line: #322c26; --ink: #efe7dc; --dim: #a39a8d; --hot: #e8743b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 18px 80px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: .02em; }
+  p.lead { color: var(--dim); margin: 0 0 26px; max-width: 70ch; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .14em; color: var(--hot); margin: 34px 0 10px; }
+  .note { color: var(--dim); font-size: 13px; margin: -4px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .row { display: flex; flex-direction: column; gap: 8px; }
+  button.snd { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--card); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; cursor: pointer; }
+  button.snd:hover { border-color: #55493d; }
+  button.snd.on { border-color: var(--hot); }
+  button.snd .ico { width: 18px; flex: none; color: var(--hot); }
+  button.snd small { display: block; color: var(--dim); font-size: 12px; }
+  .track { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .track b { display: block; margin-bottom: 2px; }
+  .track small { color: var(--dim); display: block; margin-bottom: 8px; }
+  audio { width: 100%; height: 36px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Звук игры</h1>
+  <p class="lead">Здесь можно прослушать всё, что звучит в игре: музыку, голоса, оружие и остальное. Нажмите на звук, чтобы
+    услышать его без обработки. Если что-то не нравится, назовите подпись под кнопкой, и этот звук заменим.</p>
+  <div id="out"></div>
+</main>
+<script type="module">
+import { BANK, VOICES, LINES, ANNOUNCER, TRACKS, STINGS, AMBIENCE } from './audio.js';
+
+const out = document.getElementById('out');
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+let playing = null;
+function button(label, file) {
+  const b = el('button', 'snd');
+  b.innerHTML = '<span class="ico">▶</span><span></span>';
+  b.lastChild.append(label, el('small', '', file.split('/').pop()));
+  b.onclick = () => {
+    if (playing) { playing.a.pause(); playing.b.classList.remove('on'); }
+    const a = new Audio(file);
+    playing = { a, b };
+    b.classList.add('on');
+    a.onended = () => b.classList.remove('on');
+    a.play();
+  };
+  return b;
+}
+function section(title, note) {
+  out.append(el('h2', '', title));
+  if (note) out.append(el('div', 'note', note));
+  const g = el('div', 'grid');
+  out.append(g);
+  return g;
+}
+function tracks(title, list) {
+  out.append(el('h2', '', title));
+  const r = el('div', 'row');
+  for (const [name, about, url] of list) {
+    const t = el('div', 'track');
+    t.append(el('b', '', name), el('small', '', about));
+    const a = el('audio'); a.controls = true; a.preload = 'none'; a.src = url;
+    t.append(a); r.append(t);
+  }
+  out.append(r);
+}
+const group = (g, name, label) => BANK[name][0].forEach((f, i, all) => g.append(button(all.length > 1 ? `${label} ${i + 1}` : label, f)));
+
+tracks('Музыка', [
+  ['Главное меню', 'Играет в меню до начала матча', TRACKS.menu.url],
+  ['Заставка', 'Короткая тема для логотипа студии', STINGS.intro.url],
+  ['Карта «Вилла»', 'Фон во время боя', TRACKS.villa.url],
+  ['Карта «Пустыня»', 'Фон во время боя', TRACKS.desert.url],
+  ['Карта «Форт»', 'Фон во время боя (была раньше)', TRACKS.fort.url],
+  ['Победа', 'В конце раунда', STINGS.victory.url],
+  ['Поражение', 'В конце раунда', STINGS.defeat.url],
+]);
+tracks('Фон карт', Object.keys(AMBIENCE).map((id) => [({ villa: 'Вилла: сад', desert: 'Пустыня: ветер', fort: 'Форт: руины' })[id], 'Тихо повторяется под всеми звуками', `/sounds/v2/amb_${id}.mp3`]));
+
+const ANN = { start: 'Бой начинается!', firstblood: 'Первая кровь!', double: 'Двойное убийство!', triple: 'Тройное убийство!', spree: 'Серия убийств!',
+  headshot: 'В голову!', quad: 'Ярость!', minute: 'Осталась одна минута!', victory: 'Победа!', defeat: 'Поражение', draw: 'Ничья' };
+let g = section('Диктор', 'Говорит о начале и конце раунда, первом убийстве, сериях и минуте до конца.');
+for (const k of ANNOUNCER) g.append(button(ANN[k], BANK[`ann_${k}`][0][0]));
+
+const LINE = { reload1: 'Перезаряжаюсь!', reload2: 'Меняю магазин!', nade1: 'Граната!', nade2: 'Бросаю гранату!', kill1: 'Готов!', kill2: 'Минус один!', kill3: 'Цель снята!', hurt: 'Я ранен(а)!', go: 'Пошли, пошли!' };
+const WHO = { vlad: 'Мужской голос 1', alexey: 'Мужской голос 2', elena: 'Женский голос 1', liza: 'Женский голос 2' };
+for (const v of [...VOICES.m, ...VOICES.f]) {
+  g = section(WHO[v], 'Голос бойца выбирается по скину и остаётся за ним на весь матч.');
+  for (const keys of Object.values(LINES)) for (const k of keys) g.append(button(LINE[k], BANK[`${v}_${k}`][0][0]));
+}
+g = section('Боль и смерть', 'Без слов: когда в бойца попали и когда он погиб.');
+group(g, 'pain_m', 'Мужчина: боль'); group(g, 'death_m', 'Мужчина: смерть'); group(g, 'pain_f', 'Женщина: боль'); group(g, 'death_f', 'Женщина: смерть');
+
+g = section('Оружие: новые звуки', 'Несколько вариантов одного выстрела чередуются, чтобы очередь не звучала как один и тот же файл.');
+group(g, 'rifle', 'Автомат'); group(g, 'pistol', 'Пистолет'); group(g, 'shotgun', 'Дробовик'); group(g, 'pump', 'Дробовик: цевьё');
+group(g, 'sniper', 'Снайперка'); group(g, 'bolt', 'Снайперка: затвор'); group(g, 'rpg', 'Гранатомёт'); group(g, 'explosion', 'Взрыв');
+group(g, 'reload_rifle', 'Перезарядка автомата'); group(g, 'reload_pistol', 'Перезарядка пистолета'); group(g, 'shellin', 'Патрон в дробовик');
+group(g, 'shell', 'Гильза'); group(g, 'draw', 'Смена оружия');
+g = section('Оружие: как было раньше', 'Для сравнения. Эти файлы остались в игре и легко возвращаются.');
+for (const [n, l] of [['rifle', 'Автомат'], ['pistol', 'Пистолет'], ['shotgun', 'Дробовик'], ['sniper', 'Снайперка'], ['explosion', 'Взрыв'], ['reload', 'Перезарядка'], ['step', 'Шаг']]) g.append(button(l, `/sounds/${n}.mp3`));
+
+g = section('Пули и попадания');
+group(g, 'impact', 'Пуля в стену'); group(g, 'rico', 'Рикошет'); group(g, 'whiz', 'Пуля мимо уха'); group(g, 'flesh', 'Попадание в тело');
+group(g, 'hit', 'Метка попадания'); group(g, 'headshot', 'Метка: в голову'); group(g, 'killding', 'Убийство засчитано');
+g = section('Движение');
+group(g, 'step_stone', 'Шаг: камень'); group(g, 'step_sand', 'Шаг: песок'); group(g, 'land', 'Приземление');
+g = section('Игра и меню');
+group(g, 'ui_click', 'Кнопка меню'); group(g, 'horn', 'Начало раунда'); group(g, 'respawn', 'Возрождение'); group(g, 'heart', 'Сердце (мало здоровья)');
+for (const [n, l] of [['knife_swing', 'Взмах ножа'], ['knife_hit', 'Удар ножа'], ['pin', 'Чека гранаты'], ['bounce', 'Отскок гранаты'], ['empty', 'Пустой магазин'],
+  ['pickup', 'Подбор'], ['gunpick', 'Подбор оружия'], ['power', 'Усиление'], ['door', 'Дверь'], ['pad', 'Прыжковая площадка'], ['lift', 'Лифт']]) group(g, n, l);
+</script>
+</body>
+</html>
