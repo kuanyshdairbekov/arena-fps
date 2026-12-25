@@ -7,6 +7,7 @@ import { settings, onChange } from './settings.js';
 const NAMES = [
   'rifle', 'pistol', 'shotgun', 'sniper', 'knife_swing', 'knife_hit',
   'explosion', 'pin', 'reload', 'empty', 'step', 'hit', 'headshot', 'bounce', 'pickup', 'door',
+  'pad', 'lift', 'power', 'gunpick', // generated with Higgsfield for the Fort
 ];
 
 // Max clip length in seconds: generated clips have long tails, and rapid fire
@@ -15,6 +16,7 @@ const MAX_LEN = {
   rifle: 0.7, pistol: 0.6, shotgun: 1.4, sniper: 2.2, knife_swing: 0.45, knife_hit: 0.5,
   explosion: 3, pin: 0.8, reload: 2.2, empty: 0.3, step: 0.35, hit: 0.35, headshot: 0.5,
   bounce: 0.35, pickup: 0.9, door: 1.2,
+  pad: 1, lift: 3, power: 2, gunpick: 0.6,
 };
 
 function trim(buf, maxLen) {
@@ -44,7 +46,7 @@ export function initAudio() {
   master = ctx.createGain();
   master.gain.value = settings.volume;
   master.connect(ctx.destination);
-  onChange((s) => { master.gain.value = s.volume; });
+  onChange((s) => { master.gain.value = s.volume; if (music) music.volume = s.volume * s.music; });
   for (const n of NAMES) {
     fetch(`/sounds/${n}.mp3`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
@@ -52,6 +54,16 @@ export function initAudio() {
       .then((buf) => buffers.set(n, trim(buf, MAX_LEN[n] ?? 1)))
       .catch(() => {});
   }
+}
+
+// Background music: one looping track per map (MAP.music), with its own volume in the settings
+let music = null;
+export function startMusic(url) {
+  if (music) { if (music.paused) music.play().catch(() => {}); return; }
+  music = new Audio(url);
+  music.loop = true;
+  music.volume = settings.volume * settings.music;
+  music.play().catch(() => {});
 }
 
 // listener: { pos: THREE.Vector3, yaw }
@@ -114,7 +126,19 @@ function fallback(name, dest) {
     g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g).connect(dest); o.start(); o.stop(t + dur);
   };
+  // a note that slides from one pitch to another
+  const sweep = (f0, f1, dur, type = 'sine', v = 0.2, at = 0) => {
+    const o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(v, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + at + dur);
+    o.connect(g).connect(dest); o.start(t + at); o.stop(t + at + dur + 0.02);
+  };
   switch (name) {
+    case 'pad': sweep(160, 900, 0.32, 'triangle', 0.3); sweep(90, 40, 0.18, 'sine', 0.35); noise(0.25, 1800); break;
+    case 'lift': sweep(70, 110, 1.3, 'sawtooth', 0.07); sweep(140, 220, 1.3, 'triangle', 0.05); break;
+    case 'power': [392, 523, 659, 784].forEach((f, i) => sweep(f, f * 1.01, 0.5, 'triangle', 0.16, i * 0.07)); sweep(98, 196, 0.6, 'sawtooth', 0.05); break;
+    case 'gunpick': sweep(300, 180, 0.09, 'square', 0.08); sweep(520, 760, 0.12, 'triangle', 0.14, 0.07); break;
     case 'rifle': case 'pistol': noise(0.12, 2200); break;
     case 'shotgun': case 'sniper': noise(0.3, 1200); break;
     case 'explosion': noise(0.8, 400); break;

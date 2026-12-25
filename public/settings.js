@@ -9,6 +9,7 @@ export const DEFAULTS = {
   rawInput: true,     // unadjusted mouse movement (no OS acceleration, fixes jumps)
   fov: 80,
   volume: 0.8,
+  music: 0.35,        // music volume, as a share of the main volume
   toggleAim: false,
   touchSens: 1.0,
   touchLayout: 'auto', // auto | android | ios
@@ -40,6 +41,7 @@ const FIELDS = [
   { key: 'toggleAim', label: 'Прицел по нажатию (а не удержанию)', type: 'check' },
   { key: 'fov', label: 'Поле зрения (FOV)', type: 'range', min: 60, max: 110, step: 1 },
   { key: 'volume', label: 'Громкость', type: 'range', min: 0, max: 1, step: 0.05 },
+  { key: 'music', label: 'Музыка', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'touchSens', label: 'Чувствительность на экране (телефон)', type: 'range', min: 0.2, max: 3, step: 0.05 },
   { key: 'touchLayout', label: 'Раскладка кнопок (телефон)', type: 'select', options: [['auto', 'Авто'], ['android', 'Android'], ['ios', 'iOS']] },
   { key: 'crosshair', label: 'Цвет прицела', type: 'color' },
@@ -61,7 +63,7 @@ export function buildSettingsForm(container) {
     const val = document.createElement('span');
     val.className = 'set-val';
     const show = () => {
-      if (f.type === 'range') val.textContent = f.key === 'volume' ? `${Math.round(settings[f.key] * 100)}%` : String(settings[f.key]);
+      if (f.type === 'range') val.textContent = f.key === 'volume' || f.key === 'music' ? `${Math.round(settings[f.key] * 100)}%` : String(settings[f.key]);
     };
 
     if (f.type === 'range') {

@@ -6,6 +6,7 @@
 // a garage, a gazebo, and a back garden with a sunken pool and a pool house.
 
 import { DESERT } from './map-desert.js';
+import { FORT } from './map-fort.js';
 import { modelPlacer } from './map-models.js';
 
 export const C = {
@@ -399,7 +400,7 @@ const VILLA = {
 
 // All maps. The server runs every map at once; the page builds the one picked in the menu
 // (?map=… in the address, or the last choice saved on this device).
-export const MAPS = { villa: VILLA, desert: DESERT };
+export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT };
 const wanted = typeof location !== 'undefined'
   ? new URLSearchParams(location.search).get('map') || globalThis.localStorage?.getItem('arena-map')
   : null;
@@ -493,6 +494,40 @@ export const NET = {
   interpMs: 100,    // remote players are rendered this far in the past
   maxRewindMs: 300, // lag compensation limit
 };
+
+// Things that lie on a map besides ammo crates and medkits (see MAP.pickups):
+//   { type: 'gun', w } — a weapon, on maps where you do not start with everything (MAP.loadout)
+//   one of POWERUPS    — a boost that lasts `ms` after you take it
+//   { type: 'mega' }   — health above the usual maximum
+// `back` is how long the thing is gone after somebody took it.
+export const POWERUPS = {
+  quad: { name: 'Ярость', hint: 'урон ×2', ms: 20000, back: 60000, color: 0xb45cff, bit: 1 },
+  haste: { name: 'Скорость', hint: 'бег в полтора раза быстрее', ms: 20000, back: 45000, color: 0xffc928, bit: 2 },
+  jump: { name: 'Прыжок', hint: 'прыжки втрое выше', ms: 25000, back: 45000, color: 0x4ade80, bit: 4 },
+  invis: { name: 'Невидимость', hint: 'вас почти не видно', ms: 20000, back: 60000, color: 0x9fd8ff, bit: 8 },
+  shield: { name: 'Щит', hint: 'урон по вам вдвое меньше', ms: 25000, back: 60000, color: 0x5b8cff, bit: 16 },
+};
+export const BOOST = { damage: 2, shield: 0.5, speed: 1.5, jump: 13.5, megaHp: 100, megaMax: 200, megaBack: 45000, gunBack: 12000 };
+// Bit mask of the boosts a player has right now. fx: { quad: until, ... } in the clock of `now`.
+export const fxBits = (fx, now) => Object.keys(POWERUPS).reduce((m, k) => m | (fx[k] > now ? POWERUPS[k].bit : 0), 0);
+
+// Lifts (MAP.lifts): { x, z, half, y0, y1, exit }. The platform waits at y0; somebody steps on it and
+// the server starts a trip at time t0: a short pause, up, a wait at the top, down again.
+export const LIFT = { delay: 400, speed: 3.2, hold: 2600 };
+export const liftTrip = (l) => LIFT.delay + LIFT.hold + 2 * ((l.y1 - l.y0) / LIFT.speed) * 1000;
+// Height of the platform's top, `ms` after its trip started (negative or past the end: at rest)
+export function liftTop(l, ms) {
+  const run = ((l.y1 - l.y0) / LIFT.speed) * 1000;
+  let t = ms - LIFT.delay;
+  if (!(ms >= 0) || t <= 0) return l.y0;
+  if (t < run) return l.y0 + (l.y1 - l.y0) * (t / run);
+  t -= run;
+  if (t < LIFT.hold) return l.y1;
+  t -= LIFT.hold;
+  return t < run ? l.y1 - (l.y1 - l.y0) * (t / run) : l.y0;
+}
+// The lift as a solid: a column from the ground up to the platform, so nobody can get underneath
+export const liftBox = (l) => ({ minX: l.x - l.half, maxX: l.x + l.half, minY: 0, maxY: l.y0, minZ: l.z - l.half, maxZ: l.z + l.half, lift: true });
 
 // Grenade physics, shared so client prediction and server agree
 export const NADE = { gravity: 20, bounce: 0.55, friction: 0.8, radius: 0.12 };

@@ -43,10 +43,10 @@ const albedoOf = (color, kind) => (KIND_ALBEDO[kind] ? lum(KIND_ALBEDO[kind]) : 
 // ---------- the scene as numbers ----------
 function setup(mapId) {
   const map = MAPS[mapId];
-  const boxes = map.boxes.filter((b) => !(b.tree && b.tree !== 'trunk')); // crowns let light through
+  const boxes = map.boxes.filter((b) => !(b.tree && b.tree !== 'trunk') && !b.sky); // crowns let light through
   const lo = [map.bounds.minX - 2, Math.min(...boxes.map((b) => b.minY)) - 0.5, map.bounds.minZ - 2];
   for (const b of boxes) { lo[0] = Math.min(lo[0], b.minX - 1); lo[2] = Math.min(lo[2], b.minZ - 1); }
-  const hi = [map.bounds.maxX + 2, TOP, map.bounds.maxZ + 2];
+  const hi = [map.bounds.maxX + 2, map.lightTop ?? TOP, map.bounds.maxZ + 2];
   for (const b of boxes) { hi[0] = Math.max(hi[0], b.maxX + 1); hi[2] = Math.max(hi[2], b.maxZ + 1); }
   lo[1] = Math.floor(lo[1] / VOXEL) * VOXEL;
   const n = [0, 1, 2].map((a) => Math.ceil((hi[a] - lo[a]) / VOXEL));
@@ -213,7 +213,7 @@ if (!isMainThread) {
     if (only && only !== id) continue;
     const t0 = Date.now(), S = setup(id), G = voxelise(S);
     const [nx, ny, nz] = S.n, total = nx * ny * nz;
-    const sun = sunDirection(S.map.theme === 'desert');
+    const sun = sunDirection(S.map.theme === 'desert', S.map.sunHeight);
     // open, flat ground: sky above (1), sunlit ground below, half of each to the sides
     const far = albedoOf(0, S.map.groundKind) * (SUN * sun[1] + 1);
     const open = [(1 + far) / 2, 1, (1 + far) / 2, (1 + far) / 2, far, (1 + far) / 2];

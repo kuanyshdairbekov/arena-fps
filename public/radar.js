@@ -7,6 +7,7 @@ const RANGE = 27;          // metres from the centre to the rim
 const PX = 6;              // map pixels per metre
 const FADE = 2600;         // ms a lost enemy stays marked
 const SIGHT = 70;
+const ITEM_COLOR = { gun: '#e5e7eb', quad: '#c084fc', haste: '#fde047', jump: '#4ade80', invis: '#bae6fd', mega: '#38bdf8', shield: '#5b8cff' };
 
 export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideColor, isTouch }) {
   const g = canvas.getContext('2d'), B = map.bounds, pad = 12;
@@ -57,6 +58,7 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
     for (const [, r] of remotes) if (r.alive && r.buf.length && mate(r)) { const q = r.group.position; eyes.push([q.x, q.y + (r.crouch ? 1 : 1.6), q.z, r.group.rotation.y]); }
     for (const [id, r] of remotes) {
       if (!r.alive || !r.buf.length || mate(r)) { known.delete(id); continue; }
+      if (r.fx & 8) continue; // invisible: only their shots give them away
       const q = r.group.position, to = [q.x, q.y + (r.crouch ? 0.8 : 1.35), q.z];
       for (const e of eyes) {
         const dx = to[0] - e[0], dz = to[2] - e[2], d = Math.hypot(dx, dz);
@@ -91,7 +93,7 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
       if (!pickupOn(i)) return;
       const [x, y] = at(p.p[0], p.p[2]); if (Math.hypot(x, y) > R) return;
       g.fillStyle = 'rgba(8,14,18,0.85)'; g.beginPath(); g.roundRect(x - 5 * u, y - 5 * u, 10 * u, 10 * u, 2.5 * u); g.fill();
-      if (p.type === 'med') { g.fillStyle = '#6ee7a0'; g.fillRect(x - 3.2 * u, y - 1 * u, 6.4 * u, 2 * u); g.fillRect(x - 1 * u, y - 3.2 * u, 2 * u, 6.4 * u); } else { g.fillStyle = '#f4c95d'; for (const k of [-2.4, 0, 2.4]) g.fillRect(x + (k - 0.75) * u, y - 2.8 * u, 1.5 * u, 5.6 * u); }
+      if (p.type !== 'med' && p.type !== 'ammo') { g.fillStyle = ITEM_COLOR[p.type] || '#fff'; g.beginPath(); g.moveTo(x, y - 3.6 * u); g.lineTo(x + 3.6 * u, y); g.lineTo(x, y + 3.6 * u); g.lineTo(x - 3.6 * u, y); g.fill(); } else if (p.type === 'med') { g.fillStyle = '#6ee7a0'; g.fillRect(x - 3.2 * u, y - 1 * u, 6.4 * u, 2 * u); g.fillRect(x - 1 * u, y - 3.2 * u, 2 * u, 6.4 * u); } else { g.fillStyle = '#f4c95d'; for (const k of [-2.4, 0, 2.4]) g.fillRect(x + (k - 0.75) * u, y - 2.8 * u, 1.5 * u, 5.6 * u); }
     });
     const arrow = (x, y, a, color, s, alpha = 1) => {
       g.save(); g.globalAlpha = alpha; g.translate(x, y); g.rotate(a);
