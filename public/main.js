@@ -821,7 +821,7 @@ function updateLifts() {
 const texLoader = new THREE.TextureLoader();
 const picture = (file, srgb = true) => { const t = texLoader.load(`/textures/${file}`); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 const padSide = new THREE.MeshStandardMaterial({ color: 0x23272d, roughness: 0.5, metalness: 0.7 });
-const padTop = PADS.length ? new THREE.MeshStandardMaterial({ map: picture('hf_pad_diff_1k.jpg'), normalMap: picture('hf_pad_nor_gl_1k.jpg', false), roughness: 0.55, metalness: 0.5 }) : padSide;
+const padTop = PADS.length ? new THREE.MeshStandardMaterial({ map: picture('hf_pad_diff_1k.webp'), normalMap: picture('hf_pad_nor_gl_1k.webp', false), roughness: 0.55, metalness: 0.5 }) : padSide;
 const padMats = [padSide, padSide, padTop, padSide, padSide, padSide];
 const padObjs = PADS.map((d) => {
   const g = new THREE.Group();

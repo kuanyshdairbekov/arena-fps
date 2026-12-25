@@ -14,8 +14,8 @@ let cloneSkinned = null, loader = null, lowFiles = false;
 export async function loadSoldiers({ low = false, ids = [] } = {}) {
   lowFiles = low;
   try {
-    const [{ GLTFLoader }, utils] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
-    loader = new GLTFLoader(); cloneSkinned = utils.clone;
+    const [assets, utils] = await Promise.all([import('./assets.js'), import('three/addons/utils/SkeletonUtils.js')]);
+    loader = await assets.glbLoader(); cloneSkinned = utils.clone;
   } catch (e) { console.warn('soldier models', e); return; }
   await Promise.all(ids.map(needSoldier));
 }

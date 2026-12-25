@@ -7,8 +7,7 @@ export async function loadModelProps(scene, models, { low = false } = {}) {
   if (!models?.length) return;
   let loader;
   try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    loader = new GLTFLoader();
+    loader = await (await import('./assets.js')).glbLoader();
   } catch (e) { console.warn('prop models', e); return; }
   const byName = new Map();
   for (const m of models) { if (!byName.has(m.name)) byName.set(m.name, []); byName.get(m.name).push(m); }

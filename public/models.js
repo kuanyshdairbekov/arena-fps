@@ -570,8 +570,7 @@ export async function loadGunModels({ low = false } = {}) {
   let loader;
   try {
     // imported here, not at the top: if the loader is missing, the game still starts
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    loader = new GLTFLoader();
+    loader = await (await import('./assets.js')).glbLoader();
   } catch (e) { console.warn('gun models', e); return; }
   try {
     const { scene } = await loader.loadAsync(`/models/hands${low ? '-low' : ''}.glb`);

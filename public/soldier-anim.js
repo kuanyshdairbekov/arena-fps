@@ -13,7 +13,7 @@ const TURN = new THREE.Quaternion(0, 1, 0, 0); // the source soldier faces the o
 
 export async function loadClips() {
   try {
-    const res = await fetch('/models/soldiers/clips.json');
+    const res = await fetch((await import('./assets.js')).asset('/models/soldiers/clips.json'));
     if (!res.ok) throw new Error(res.status);
     const p = await res.json();
     const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;

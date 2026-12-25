@@ -6,6 +6,6 @@ services:
     # Frankfurt is much closer to Central Asia / Europe than the default US region,
     # which cuts ping roughly in half.
     region: frankfurt
-    buildCommand: npm install
+    buildCommand: npm install && node scripts/asset-versions.js
     startCommand: node server.js
     healthCheckPath: /health

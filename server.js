@@ -30,6 +30,9 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.mp3': 'audio/mpeg',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
@@ -87,7 +90,7 @@ function serve(req, res) {
   const root = ROOTS[prefix];
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
   if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
-  sendFile(req, res, file, prefix !== '/' || urlPath.startsWith('/sounds/') || urlPath.startsWith('/textures/') || urlPath.startsWith('/fonts/'));
+  sendFile(req, res, file, prefix !== '/' || urlPath.startsWith('/sounds/') || urlPath.startsWith('/textures/') || urlPath.startsWith('/fonts/') || /[?&]v=/.test(req.url)); // ?v= is a stamp of the content (public/assets.js)
 }
 
 // Static files are compressed once and kept in memory; three.js and sounds are cached by the
