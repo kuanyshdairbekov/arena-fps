@@ -12,7 +12,7 @@ export const SKINS = [
   { id: 'jungle', side: 0, name: 'Партизан', hands: { sleeve: 0x5a6340, bare: true } },
   { id: 'police', side: 1, name: 'Полицейский' },
   { id: 'police-f', side: 1, name: 'Полицейская', f: true },
-  { id: 'spec-f', side: 1, name: 'Спецназ', f: true, hands: { sleeve: 0x5d6446, glove: 0x9a8662 } },
+  { id: 'spec-f', side: 1, name: 'Оперативница', f: true, hands: { sleeve: 0x5d6446, glove: 0x9a8662 } },
   { id: 'kz', side: 1, name: 'Казахстан', hands: { sleeve: 0x6f7350, glove: 0x15161a } },
   { id: 'us', side: 1, name: 'США', hands: { sleeve: 0x8a7d5e, glove: 0xa08a62 } },
   { id: 'fr', side: 1, name: 'Франция', hands: { sleeve: 0x1b2238, glove: 0x0e0f12 } },
