@@ -25,6 +25,7 @@ import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGu
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
 import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, startReact, tickReact } from './soldier-anim.js';
+import { loadRagdoll, ragdollDoors, ragdollReady, trackRagdoll, startRagdoll, stepRagdolls, endRagdoll } from './ragdoll.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -706,6 +707,7 @@ function setDoor(i, open, sound = true) {
   if (!MAP.doors[i]) return;
   doorOpen[i] = open;
   MAP.doors[i].leaves.forEach((l, j) => Object.assign(doorBoxes[i][j], leafBox(l, open)));
+  ragdollDoors(doorBoxes.flat()); // bodies do not fall through a closed door
   if (sound) {
     const c = doorCenter[i];
     play('door', { at: [c[0], 1.2, c[1]], vol: 0.8, maxDist: 35 });
@@ -1035,6 +1037,8 @@ function physics(dt, controls) {
 const remotes = new Map();
 // modelled bodies arrive a moment after the game starts; players already here put them on then
 loadClips();
+// rag-doll physics is a large download and only matters once somebody dies: fetched when the game is already running
+setTimeout(() => loadRagdoll(MAP.boxes, { doors: doorBoxes.flat(),  max: IS_TOUCH || LOW ? 3 : 5 }), 2500);
 loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); }).finally(() => stage('soldiers'));
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
@@ -1093,9 +1097,16 @@ function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
     if (!S.death || r.deadT === 0) beginDeath(r);
     if (S.death) {
       r.deadT += dt;
+      if (S.rag) return false; // the physics engine has the body now
       const D = S.death, k = Math.min(1, D.t / 0.25);
       r.rig.rotation.y = D.yaw * k * (2 - k);
       stepDeath(S, dt);
+      // the recorded fall only starts the death: after the first stagger the body really falls
+      if (ragdollReady()) {
+        r.rig.updateWorldMatrix(true, true);
+        trackRagdoll(S, dt);
+        if (D.t >= D.limp && !D.stiff && !startRagdoll(S, r.rig, D.push)) D.stiff = true; // no room for one more: the clip plays out
+      }
       return false;
     }
   } else if (S && S.death) finishDeath(r);
@@ -1181,7 +1192,7 @@ function deathCam(dt, now) {
   animateRemote(r, dt);
   // look at the body where it really is (a fall carries it a step or two)
   const hips = r.skinned && r.skinned.B.Hips;
-  if (hips) { hips.getWorldPosition(camLook); camLook.y = Math.max(camLook.y, me.pos.y + 0.25); } else camLook.set(me.pos.x, me.pos.y + 0.5, me.pos.z);
+  if (hips) { hips.getWorldPosition(camLook); camLook.y += 0.15; } else camLook.set(me.pos.x, me.pos.y + 0.5, me.pos.z);
   const t = (now - K.at) / 1000, out = Math.min(1, t / 0.9), ease = out * out * (3 - 2 * out);
   const dist = 1.0 + 2.3 * ease, up = 0.4 + 1.35 * ease;
   // drifts slowly around the body, but never towards a wall
@@ -1250,6 +1261,13 @@ function beginDeath(r) {
   if (!pick || !startDeath(S, pick, Math.max(1.15, clipSeconds(pick) / 2.3))) { S.death = null; return; }
   S.death.yaw = yaw;
   S.death.travel = Math.max(0.1, Math.min(1, (space - 0.45) / 1.45)); // how much of the clip's own travel fits
+  S.death.limp = blast ? 0.12 : 0.3; // seconds of the clip before the body goes limp
+  S.death.push = h.wx !== undefined ? { dir: new THREE.Vector3(h.wx, 0, h.wz), zone: h.zone, w: h.w } : null;
+  if (S.death.push) {
+    // shot towards a window sill, a railing or a parapet with open air above it: the body goes over
+    const p = r.group.position, low = traceWorld(solids, [p.x, p.y + 0.5, p.z], [h.wx, 0, h.wz], 1.0, 0).t, high = traceWorld(solids, [p.x, p.y + 1.5, p.z], [h.wx, 0, h.wz], 2.2, 0).t;
+    S.death.push.over = low < 0.95 && high > 2.1;
+  }
   r.deadT = 1e-4;
   r.tag.visible = false;
   // the weapon stays in the hand on the way down
@@ -1258,6 +1276,7 @@ function beginDeath(r) {
 }
 function finishDeath(r) {
   const S = r.skinned;
+  endRagdoll(S);
   endDeath(S);
   if (S.gun) { const { g, p, q, s } = S.gun; r.aim.add(g); g.position.copy(p); g.quaternion.copy(q); g.scale.copy(s); S.gun = null; }
   r.rig.rotation.set(0, 0, 0); r.tag.visible = true; r.deadT = 0;
@@ -1267,7 +1286,7 @@ function pushOn(r, from) {
   if (!from) return null;
   const dx = r.group.position.x - from[0], dz = r.group.position.z - from[2], len = Math.hypot(dx, dz) || 1;
   const s = Math.sin(r.group.rotation.y), c = Math.cos(r.group.rotation.y);
-  return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len };
+  return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len, wx: dx / len, wz: dz / len };
 }
 // Boosts on other players: a coloured glow for Rage and Speed; an invisible player is a faint
 // shimmer that shows up for a moment when they fire
@@ -2552,6 +2571,7 @@ function frame(tick) {
   // step by the display's own clock: the moment this callback happens to run jitters by milliseconds
   const at = tick ?? now, dt = Math.min(Math.max(0, at - lastFrame) / 1000, 0.05);
   lastFrame = at;
+  stepRagdolls(dt); // bodies that are falling
 
   // Touch look
   if (touch.lookDX || touch.lookDY) {
@@ -2663,7 +2683,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
