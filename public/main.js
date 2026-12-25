@@ -2488,7 +2488,6 @@ function updateHUD(now, dt) {
     hitTimer -= dt;
     if (hitTimer <= 0) { ui.hit.style.transition = 'opacity .15s'; ui.hit.style.opacity = 0; }
   }
-  damage.tick(dt);
   if (zoneTimer > 0) {
     zoneTimer -= dt;
     if (zoneTimer <= 0) { ui.zone.style.transition = 'opacity .3s'; ui.zone.style.opacity = 0; }
