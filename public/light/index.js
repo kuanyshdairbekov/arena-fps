@@ -67,5 +67,22 @@ export const LIGHT = {
   "voxel": 0.5,
   "cols": 3,
   "max": 3
+ },
+ "ski": {
+  "file": "ski-7522af42.png",
+  "hash": "7522af42",
+  "min": [
+   -41,
+   -2.5,
+   -35
+  ],
+  "size": [
+   164,
+   31,
+   140
+  ],
+  "voxel": 0.5,
+  "cols": 4,
+  "max": 3
  }
 };

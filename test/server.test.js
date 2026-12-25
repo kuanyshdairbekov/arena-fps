@@ -83,7 +83,7 @@ test('the page and the status addresses are served', async () => {
   assert.ok(Array.isArray((await (await http('/rooms')).json()).list));
 });
 
-for (const map of ['villa', 'desert', 'fort']) {
+for (const map of ['villa', 'desert', 'fort', 'ski']) {
   test(`public match on ${map}: join, spawn, snapshots, bots`, async () => {
     const a = player(`map=${map}&mode=ffa`, 'Тест <script>');
     try {

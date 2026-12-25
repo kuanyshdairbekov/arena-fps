@@ -36,6 +36,17 @@ export const MODEL_SIZE = {
   planter: [2.13, 1.1, 0.78],
   whiteboard: [1.64, 1.9, 0.78],
   shelf: [1.3, 2.0, 0.43],
+  // the ski base
+  gondola: [2.12, 3.5, 1.7],
+  snowcat: [2.91, 2.3, 5.87],
+  snowmobile: [1.28, 1.34, 2.8],
+  skirack: [1.88, 1.9, 1.04],
+  woodpile: [1.98, 1.4, 1.6],
+  snowman: [1.6, 1.8, 1.09],
+  picnic: [1.5, 0.9, 1.93],
+  fireplace: [2.55, 3.0, 1.59],
+  bar: [2.26, 1.4, 1.15],
+  snowcannon: [1.5, 2.0, 2.59],
 };
 // Part of the footprint that stops you, where the model is mostly air (leaves)
 const CORE = { plant: 0.42, lamp: 0.5 };
