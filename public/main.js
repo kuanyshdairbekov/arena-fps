@@ -4,6 +4,7 @@ import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HE
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
+import { binds, actionOf, keyName, buildKeybindForm } from './keybinds.js';
 import { initAudio, play, setListener, startMusic } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -17,6 +18,7 @@ import { loadModelProps } from './props-models.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
 import { createRadar } from './radar.js';
+import { createDamage } from './damage.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
@@ -982,7 +984,8 @@ function refillAmmo() {
 }
 refillAmmo();
 
-const keys = new Set();
+const keys = new Set(); // held keys and mouse buttons, by code ('KeyW', 'Mouse0')
+const held = (action) => keys.has(binds[action]);
 let mouseDown = false, aiming = false, scoreboardOpen = false, playing = false;
 let semiLatch = false; // semi-auto weapons fire once per click
 
@@ -990,12 +993,12 @@ let semiLatch = false; // semi-auto weapons fire once per click
 function physics(dt, controls) {
   const def = WEAPONS[me.w];
   let fwd = 0, side = 0, sprint = false, jump = false, gait = 1;
-  const wantCrouch = controls && (keys.has('KeyC') || me.crouchToggle);
+  const wantCrouch = controls && (held('crouch') || me.crouchToggle);
   if (controls) {
-    fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.move.y;
-    side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.move.x;
-    sprint = (keys.has('ShiftLeft') || touch.sprint) && !aiming && fwd > 0 && !me.crouch;
-    jump = keys.has('Space') || me.jumpQueued;
+    fwd = (held('forward') ? 1 : 0) - (held('back') ? 1 : 0) + touch.move.y;
+    side = (held('right') ? 1 : 0) - (held('left') ? 1 : 0) + touch.move.x;
+    sprint = (held('sprint') || touch.sprint) && !aiming && fwd > 0 && !me.crouch;
+    jump = held('jump') || me.jumpQueued;
     // people are slower sideways and slower still walking backwards
     const n = Math.hypot(fwd, side);
     if (n > 0) gait = fwd < 0 ? 1 - 0.2 * (-fwd / n) - 0.06 * Math.abs(side / n) : 1 - 0.08 * Math.abs(side / n);
@@ -1193,7 +1196,7 @@ function deathCam(dt, now) {
   const left = Math.max(1, Math.ceil(NET.respawnMs / 1000 - t));
   if (left !== K.left) {
     K.left = left;
-    ui.center.innerHTML = `${K.who}<br><span style="font-size:17px;opacity:.8">Возрождение через ${left} сек…</span>`;
+    ui.center.innerHTML = `${K.who}<br><span style="font-size:17px;opacity:.8">Возрождение через ${left} сек…</span><br>${K.tail || ''}`;
   }
 }
 // How far the camera can back away from a point at this angle before it meets a wall, floor or ceiling
@@ -1642,6 +1645,7 @@ function toast(text) {
   toastTimer = setTimeout(() => { ui.toast.style.opacity = 0; }, 1600);
 }
 
+const damage = createDamage($('dmg-out'), $('dmg-in'));
 let hitTimer = 0, zoneTimer = 0, spreadNow = 0, gapShown = -1;
 function showHitmarker(head, zone) {
   ui.hit.classList.toggle('head', head);
@@ -1808,8 +1812,10 @@ function onMessage(m) {
         me.fx = {}; me.fly = false;
         me.crouch = false; me.crouchToggle = false; me.nadeAiming = false; me.quickFrom = null;
         refillAmmo();
+        damage.reset();
         ui.center.textContent = '';
       } else {
+        damage.respawned(m.id);
         const r = remotes.get(m.id);
         if (r) r.buf = []; // teleport: don't interpolate across the map
       }
@@ -1885,10 +1891,12 @@ function onMessage(m) {
       { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
+        damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
       if (m.target === me.id) {
         me.hp = m.hp;
+        if (m.by !== me.id) damage.add('in', m.by, nameOf(m.by), m.d, m.head);
         flashScreen(ui.dmg, 1, 0.5);
         play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
       }
@@ -1901,11 +1909,12 @@ function onMessage(m) {
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
-        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1 };
+        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
-          + (m.w === 'rpg' ? ' 🚀' : '');
-        setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 1500);
+          + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);
+        const shown = ui.center.innerHTML;
+        setTimeout(() => { if (me.alive && ui.center.innerHTML === shown) ui.center.textContent = ''; }, 2500);
       }
       break;
     }
@@ -2286,6 +2295,7 @@ ui.sb.addEventListener('pointerdown', (e) => { if (IS_TOUCH || !playing) { e.sto
 ui.settingsBtn.onclick = () => {
   buildSettingsForm(ui.settings); // the menu (menu.js) shows the section itself
 };
+buildKeybindForm($('controls'));
 
 document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH) return;
@@ -2310,35 +2320,47 @@ document.addEventListener('mousemove', (e) => {
   avgMove = avgMove * 0.9 + Math.min(mag, 400) * 0.1;
   look(dx, dy, 0.0022 * settings.sens);
 });
+// Keys and mouse buttons go through the same bindings (keybinds.js)
+function pressInput(code, repeat) {
+  keys.add(code);
+  const a = actionOf(code);
+  if (!a) return false;
+  if (a === 'fire') mouseDown = true;
+  else if (a === 'aim') { if (!repeat) secondary(true); }
+  else if (a === 'reload') startReload();
+  else if (a === 'nade') { if (!repeat) quickNadeDown(); }
+  else if (a === 'use') { if (!repeat) useDoor(); }
+  else if (a === 'lastWeapon') switchTo(me.prevW);
+  else if (a === 'score') scoreboardOpen = true;
+  else if (a.startsWith('slot')) {
+    const n = Number(a.slice(4));
+    const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);
+    if (w) switchTo(w);
+  }
+  return true;
+}
+function releaseInput(code) {
+  if (!keys.delete(code)) return false;
+  const a = actionOf(code);
+  if (a === 'fire') mouseDown = false;
+  else if (a === 'aim') secondary(false);
+  else if (a === 'nade') quickNadeUp();
+  else if (a === 'score') scoreboardOpen = false;
+  return !!a;
+}
 document.addEventListener('mousedown', (e) => {
   if (!isLocked()) return;
-  if (e.button === 0) mouseDown = true;
-  if (e.button === 2) secondary(true);
+  if (pressInput(`Mouse${e.button}`, false) && e.button > 0) e.preventDefault(); // no autoscroll, no "back"
 });
-document.addEventListener('mouseup', (e) => {
-  if (e.button === 0) mouseDown = false;
-  if (e.button === 2) secondary(false);
-});
+document.addEventListener('mouseup', (e) => { releaseInput(`Mouse${e.button}`); });
 document.addEventListener('wheel', (e) => { if (isLocked()) cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (!isLocked()) return;
-  keys.add(e.code);
-  if (e.code === 'KeyR') startReload();
-  if (e.code === 'KeyG' && !e.repeat) quickNadeDown();
-  if (e.code === 'KeyE' && !e.repeat) useDoor();
-  if (e.code === 'KeyQ') switchTo(me.prevW);
-  if (e.code.startsWith('Digit')) {
-    const n = Number(e.code.slice(5));
-    const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);
-    if (w) switchTo(w);
-  }
-  if (e.code === 'Tab') { e.preventDefault(); scoreboardOpen = true; }
+  if (pressInput(e.code, e.repeat) || e.code === 'Tab') e.preventDefault();
 });
 document.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-  if (e.code === 'KeyG') quickNadeUp();
-  if (e.code === 'Tab') { e.preventDefault(); scoreboardOpen = false; }
+  if (releaseInput(e.code) || e.code === 'Tab') e.preventDefault();
 });
 
 setupTouch({
@@ -2440,7 +2462,7 @@ function updateHUD(now, dt) {
   // Door hint
   const dIdx = playing ? nearDoor() : -1;
   setStyle(ui.hint, 'display', dIdx >= 0 ? 'block' : 'none');
-  if (dIdx >= 0) setText(ui.hint, `${IS_TOUCH ? '🚪' : 'E'} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`);
+  if (dIdx >= 0) setText(ui.hint, `${IS_TOUCH ? '🚪' : keyName(binds.use)} — ${doorOpen[dIdx] ? 'закрыть' : 'открыть'} дверь`);
   document.body.classList.toggle('near-door', dIdx >= 0);
 
   // Scoreboard (Tab / 📊 / menu button): FPS and ping on top, bots marked
@@ -2466,6 +2488,7 @@ function updateHUD(now, dt) {
     hitTimer -= dt;
     if (hitTimer <= 0) { ui.hit.style.transition = 'opacity .15s'; ui.hit.style.opacity = 0; }
   }
+  damage.tick(dt);
   if (zoneTimer > 0) {
     zoneTimer -= dt;
     if (zoneTimer <= 0) { ui.zone.style.transition = 'opacity .3s'; ui.zone.style.opacity = 0; }
@@ -2602,7 +2625,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
