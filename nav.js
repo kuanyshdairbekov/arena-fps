@@ -83,7 +83,8 @@ export function buildNav(solids, bounds, { pads = [], lifts = [] } = {}) {
     for (let i = 0; i < 300 && !s.onGround; i++) stepPlayer(s, { wx: 0, wz: 0, speed: 0 }, dt, solids);
     return [s.pos.x, s.pos.y, s.pos.z];
   });
-  const addLinks = () => {
+  const { nearest } = queriesFor(nodes);
+  {
     pads.forEach((d, i) => {
       const to = nearest(landings[i]);
       if (to < 0) return;
@@ -95,9 +96,19 @@ export function buildNav(solids, bounds, { pads = [], lifts = [] } = {}) {
       if (to < 0) return;
       for (const n of nodes) if (Math.abs(n.x - l.x) < l.half && Math.abs(n.z - l.z) < l.half && Math.abs(n.y - l.y0) < 0.1) { n.lift = i; n.edges.push({ to, cost: 7 + (l.y1 - l.y0) }); }
     });
-  };
+  }
+  return navFrom(nodes, landings);
+}
 
-  // ---- queries ----
+// ---- queries ----
+function queriesFor(nodes) {
+  const key = (i, j) => `${i},${j}`;
+  const byCell = new Map(); // "x,z" -> [node index]
+  for (const n of nodes) {
+    const k = key(n.x, n.z);
+    if (!byCell.has(k)) byCell.set(k, []);
+    byCell.get(k).push(n.id);
+  }
   function nearest(p, maxDy = 1.5) {
     let best = -1, bestD = Infinity;
     const cx = Math.round(p[0]), cz = Math.round(p[2]);
@@ -179,6 +190,27 @@ export function buildNav(solids, bounds, { pads = [], lifts = [] } = {}) {
     return [...seen];
   }
 
-  addLinks();
-  return { nodes, nearest, path, reachableFrom, landings };
+  return { nearest, path, reachableFrom };
+}
+const navFrom = (nodes, landings) => ({ nodes, landings, ...queriesFor(nodes) });
+
+// A built graph as plain numbers for a file, and back. Building takes seconds, reading takes
+// milliseconds, so the server keeps the graphs in files (see nav-cache.js).
+export function packNav(nav) {
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return {
+    xyz: nav.nodes.flatMap((n) => [n.x, n.y, n.z]),
+    edges: nav.nodes.map((n) => n.edges.flatMap((e) => [e.to, r3(e.cost)])),
+    lifts: nav.nodes.filter((n) => n.lift !== undefined).flatMap((n) => [n.id, n.lift]),
+    landings: nav.landings,
+  };
+}
+export function unpackNav(d) {
+  const nodes = d.edges.map((e, id) => {
+    const edges = [];
+    for (let i = 0; i < e.length; i += 2) edges.push({ to: e[i], cost: e[i + 1] });
+    return { id, x: d.xyz[id * 3], y: d.xyz[id * 3 + 1], z: d.xyz[id * 3 + 2], edges };
+  });
+  for (let i = 0; i < d.lifts.length; i += 2) nodes[d.lifts[i]].lift = d.lifts[i + 1];
+  return navFrom(nodes, d.landings);
 }
