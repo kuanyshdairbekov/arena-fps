@@ -3,7 +3,7 @@
 // To rename the game, change `name` (and `mark` to pick another emblem from MARKS below).
 // The home-screen name in manifest.webmanifest and the icon files are the only other places.
 export const BRAND = {
-  name: 'QARSY',                      // working title, «қарсы» is Kazakh for "against"
+  name: 'QARSY',                      // «қарсы» is Kazakh for "against"; chosen by Talgat
   tagline: 'Арена. Все против всех.',
   mark: 'versus',                     // which emblem from MARKS goes with the name
   studio: 'MD GAMES',
