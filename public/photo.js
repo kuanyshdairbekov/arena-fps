@@ -87,7 +87,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
   const loaded = {};
   const hdr = new RGBELoader().loadAsync('/textures/qwantani_late_afternoon_puresky_1k.hdr');
   await Promise.all(names.map(async (n) => {
-    const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => (m === 'arm' && (low || NO_ARM.has(n)) ? null : img(`/textures/${n}_${m}_1k.jpg`))));
+    const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => (m === 'arm' && (low || NO_ARM.has(n)) ? null : img(`/textures/${n}_${m}_1k.webp`))));
     loaded[n] = { diff, nor, arm };
   }));
   if (villa) { // painted walls: the same plaster under a coat of warm white, so stains only show through

@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build": "node scripts/copy-three.js",
+    "build": "node scripts/copy-three.js && node scripts/asset-versions.js",
+    "pack": "node scripts/pack-assets.js",
     "bake": "node scripts/bake-light.js"
   },
   "dependencies": {

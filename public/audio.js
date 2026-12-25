@@ -10,6 +10,7 @@
 // Higgsfield; rebuilt from the raw downloads by tools/audio/build.py). Listen to them all at /sounds.html.
 
 import { settings, onChange } from './settings.js';
+import { asset } from './assets.js';
 
 const V2 = '/sounds/v2/';
 const takes = (base, n) => Array.from({ length: n }, (_, i) => `${V2}${base}_${i + 1}.mp3`);
@@ -109,7 +110,7 @@ function makeEcho() {
 }
 
 function loadFile(url, maxLen) {
-  return fetch(url)
+  return fetch(asset(url))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
     .then((b) => ctx.decodeAudioData(b))
     .then((buf) => buffers.set(url, trim(buf, maxLen)))
@@ -378,7 +379,7 @@ function ramp(param, to, sec) {
   param.linearRampToValueAtTime(to, t + sec);
 }
 function openDeck(tr, fadeIn) {
-  const el = new Audio(tr.url);
+  const el = new Audio(asset(tr.url));
   el.preload = 'auto';
   const gain = ctx.createGain();
   gain.gain.value = 0;

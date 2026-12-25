@@ -196,11 +196,19 @@ if (!isMainThread) {
   const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type), data]); const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body)); return Buffer.concat([len, body, sum]); };
   function png(w, h, rgb) {
     const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
-    const raw = Buffer.alloc((w * 3 + 1) * h), n = w * 3;
-    for (let y = 0; y < h; y++) { // each row stored as differences from the row above: packs far smaller
-      const o = y * (n + 1);
-      raw[o] = y ? 2 : 0;
-      for (let x = 0; x < n; x++) raw[o + 1 + x] = y ? (rgb[y * n + x] - rgb[(y - 1) * n + x]) & 255 : rgb[x];
+    const n = w * 3, raw = Buffer.alloc((n + 1) * h), tries = [0, 1, 2, 3, 4].map(() => Buffer.alloc(n));
+    // Each row is stored as differences from its neighbours, in whichever of PNG's five ways
+    // leaves the smallest numbers: the file packs to less than half of plain "row above".
+    const paeth = (a, b, c) => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; };
+    for (let y = 0; y < h; y++) {
+      const r = y * n, sums = [0, 0, 0, 0, 0];
+      for (let x = 0; x < n; x++) {
+        const v = rgb[r + x], a = x >= 3 ? rgb[r + x - 3] : 0, b = y ? rgb[r - n + x] : 0, c = x >= 3 && y ? rgb[r - n + x - 3] : 0;
+        const d = [v, v - a, v - b, v - ((a + b) >> 1), v - paeth(a, b, c)];
+        for (let f = 0; f < 5; f++) { const q = d[f] & 255; tries[f][x] = q; sums[f] += q < 128 ? q : 256 - q; }
+      }
+      const f = sums.indexOf(Math.min(...sums)), o = y * (n + 1);
+      raw[o] = f; tries[f].copy(raw, o + 1);
     }
     return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
   }
