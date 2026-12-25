@@ -955,7 +955,7 @@ function connect(ws) {
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-        team, skin: msg.skin === 'f' ? 'f' : 'm',
+        team, skin: msg.skin === 'f' ? 'f' : 'm', look: msg.look === 0 || msg.look === 1 ? msg.look : undefined,
       };
       players.set(me.id, me);
       send(ws, {
@@ -992,6 +992,10 @@ function connect(ws) {
       case 'nade': handleNade(me, msg, now); break;
       case 'door': handleDoor(me, msg, now); break;
       case 'team': handleTeam(me, msg.team, now); break;
+      case 'skin': // another character, picked in the pause menu
+        me.skin = msg.skin === 'f' ? 'f' : 'm';
+        if (msg.look === 0 || msg.look === 1) me.look = msg.look;
+        break;
       case 'bots': {
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));
@@ -1058,6 +1062,7 @@ setInterval(() => {
     if (p.isBot) s.b = 1;
     if (p.skin === 'f') s.s = 'f';
     if (teams) s.tm = p.team;
+    else if (p.look !== undefined) s.lk = p.look; // the character picked for a match without teams
     const f = fxBits(p.fx, now);
     if (f) s.f = f;
     list.push(s);

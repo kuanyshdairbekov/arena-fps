@@ -51,10 +51,14 @@ const choice = {
   mode: localStorage.getItem('arena-mode') === 'tdm' ? 'tdm' : 'ffa',
   team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
   skin: localStorage.getItem('arena-skin') === 'f' ? 'f' : 'm',
+  // which side's character I wear in a match without teams (with teams the team decides)
+  look: ['0', '1'].includes(localStorage.getItem('arena-look')) ? Number(localStorage.getItem('arena-look')) : Math.random() < 0.5 ? 0 : 1,
 };
 // The same rows work before joining (choices are remembered) and in the pause menu, where nothing
 // happens until the player confirms with the button below them
-const SIDES_OF = { villa: ['Дом (банда)', 'Улица (полиция)'], desert: ['Север (банда)', 'Юг (полиция)'], fort: ['Север (банда)', 'Юг (полиция)'] };
+const SIDE_NAMES = ['Террористы', 'Спецназ'];
+// where each side starts, by map
+const SIDES_OF = { villa: ['дом', 'улица'], desert: ['север', 'юг'], fort: ['север', 'юг'] };
 const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт' };
 const segs = [];
 let pickedMap = MAP.id;
@@ -62,7 +66,15 @@ function syncSetup() {
   for (const f of segs) f();
   ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
   const tb = $('team-seg').querySelectorAll('button');
-  (SIDES_OF[pickedMap] || SIDES_OF.desert).forEach((label, i) => { tb[i].textContent = label; });
+  (SIDES_OF[pickedMap] || SIDES_OF.desert).forEach((where, i) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${where}`; });
+  // characters: any of the four without teams; with teams only those of the chosen side
+  const tdm = choice.mode === 'tdm', side = tdm ? choice.team : choice.look;
+  for (const b of $('char-seg').querySelectorAll('button')) {
+    const s = Number(b.dataset.v[1]);
+    b.style.display = tdm && side >= 0 && s !== side ? 'none' : '';
+    b.classList.toggle('on', b.dataset.v[0] === choice.skin && (side < 0 || s === side));
+  }
+  $('char-note').textContent = tdm && side < 0 ? 'Форма зависит от того, в какую команду вы попадёте' : '';
   const inGame = !!me.id, moving = inGame && (pickedMap !== MAP.id || (choice.mode === 'tdm') !== teamMode);
   const changed = moving || (inGame && teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
@@ -119,7 +131,18 @@ $('apply').onclick = () => {
 };
 bindSeg('mode-seg', 'mode', 'arena-mode');
 bindSeg('team-seg', 'team', 'arena-team', Number);
-bindSeg('skin-seg', 'skin', 'arena-skin');
+$('char-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  choice.skin = b.dataset.v[0];
+  localStorage.setItem('arena-skin', choice.skin);
+  if (choice.mode !== 'tdm') { choice.look = Number(b.dataset.v[1]); localStorage.setItem('arena-look', choice.look); }
+  if (me.id) { // already in a match: the others see the new character at once
+    sendMsg({ t: 'skin', skin: choice.skin, look: choice.look });
+    applyHands(me.id, choice.skin, teamMode ? me.team : choice.look);
+  }
+  syncSetup();
+});
 ui.name.value = localStorage.getItem('arena-name') || '';
 
 // ================= Renderer / scene =================
@@ -1054,11 +1077,11 @@ function nameSprite(text, isBot, team) {
   s.renderOrder = 10;
   return s;
 }
-function makeRemote(id, name, isBot, skin = 'm', team) {
+function makeRemote(id, name, isBot, skin = 'm', team, look) {
   const group = new THREE.Group();
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
-  const side = sideOf(id, team), col = new THREE.Color(TEAM_COLOR[side]);
+  const side = sideOf(id, team ?? look), col = new THREE.Color(TEAM_COLOR[side]);
   const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, id, side);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
@@ -1598,7 +1621,7 @@ function connect() {
   url.searchParams.set('map', MAP.id);
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
-    ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, team: choice.team }));
+    ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, look: choice.look, team: choice.team }));
     ui.status.textContent = '';
   };
   ws.onclose = () => {
@@ -1614,8 +1637,8 @@ function connect() {
 function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
-  applyHands(me.id, choice.skin, sideOf(me.id, team ?? undefined));
-  ui.sub.textContent = `${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
+  applyHands(me.id, choice.skin, team ?? choice.look);
+  ui.sub.textContent = `${MAP.name} · ${teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : 'все против всех'}`;
   if (!teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
@@ -1731,8 +1754,11 @@ function onMessage(m) {
       for (const p of m.players) {
         seen.add(p.id);
         if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; continue; }
-        if (teamMode && remotes.has(p.id) && remotes.get(p.id).team !== p.tm) removeRemote(p.id); // changed sides: new clothes and tag
-        const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.s || 'm', p.tm);
+        { // changed sides or character: new clothes and tag
+          const old = remotes.get(p.id);
+          if (old && (old.team !== p.tm || old.skin !== (p.s || 'm') || old.side !== sideOf(p.id, p.tm ?? p.lk))) removeRemote(p.id);
+        }
+        const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.s || 'm', p.tm, p.lk);
         if (!p.a && r.alive) r.deadT = 0; // a new death starts a new fall
         if (p.a && !r.alive) r.buf.length = 0; // appear at the spawn point, don't slide there from the body
         r.alive = p.a;

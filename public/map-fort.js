@@ -346,8 +346,8 @@ export const FORT = {
   groundKind: 'paving',
   menuCam: [30, 34, -0.82],
   sunHeight: 0.62, // the sun stands higher here, or the walls would keep the whole yard in shade
-  teamNames: ['Север', 'Юг'],
-  teamGoals: ['Вы в банде: ваш зал на севере форта', 'Вы из полиции: ваш зал на юге форта'],
+  teamNames: ['Террористы', 'Спецназ'],
+  teamGoals: ['Вы террористы: ваш зал на севере форта', 'Вы спецназ: ваш зал на юге форта'],
   bounds: { minX: -28, maxX: 28, minZ: -28, maxZ: 28 },
   doors: [],
   boxes,
