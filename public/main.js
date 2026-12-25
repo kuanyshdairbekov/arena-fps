@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, C, leafBox, DOOR, POWERUPS, BOOST, liftTop, liftBox } from './map.js';
+import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT, ZONE_NAME } from './ballistics.js';
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
@@ -20,6 +21,7 @@ import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
+import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, startReact, tickReact } from './soldier-anim.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -36,7 +38,7 @@ const ui = {
   overlay: $('overlay'), name: $('name'), play: $('play'), status: $('status'),
   settingsBtn: $('open-settings'), settings: $('settings'),
   hp: $('hp'), hpfill: $('hpfill'), ammo: $('ammo'), wname: $('wname'), slots: $('slots'),
-  hit: $('hitmarker'), dmg: $('damage'), flash: $('flashbang'), feed: $('killfeed'), center: $('center-msg'),
+  hit: $('hitmarker'), zone: $('hitzone'), dmg: $('damage'), flash: $('flashbang'), feed: $('killfeed'), center: $('center-msg'),
   sb: $('scoreboard'), sbBody: $('sb-body'), sbStats: $('sb-stats'), stats: $('stats'), scope: $('scope'), crosshair: $('crosshair'),
   toast: $('toast'), boosts: $('boosts'), fxglow: $('fxglow'), botDiff: $('bot-diff'), botAdd: $('bot-add'), botAdd3: $('bot-add3'), botClear: $('bot-clear'), botCount: $('bot-count'),
   setup: $('setup'), teamRow: $('team-row'), teamScore: $('teamscore'), hint: $('hint'), sub: $('sub'),
@@ -961,7 +963,7 @@ const me = {
   w: 'rifle', prevW: 'pistol',
   ammo: {}, reserve: {}, nades: 0,
   reloading: false, reloadEnd: 0, switchEnd: 0,
-  lastFire: 0, recoil: 0, sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
+  lastFire: 0, recoil: 0, heat: 0, heatAt: 0, heatW: null, shotN: 0, punch: [0, 0], sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
   jumpQueued: false,
   pace: 1, crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
   nadeAiming: false, quickFrom: null,
@@ -1025,6 +1027,7 @@ function physics(dt, controls) {
 // ================= Remote players =================
 const remotes = new Map();
 // modelled bodies arrive a moment after the game starts; players already here put them on then
+loadClips();
 loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); }).finally(() => stage('soldiers'));
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
@@ -1078,6 +1081,18 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
 }
 // Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
 function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
+  const S = r.skinned;
+  if (S && !r.alive && clipsReady()) { // a modelled soldier dies with a recorded fall
+    if (!S.death || r.deadT === 0) beginDeath(r);
+    if (S.death) {
+      r.deadT += dt;
+      const D = S.death, k = Math.min(1, D.t / 0.25);
+      r.rig.rotation.y = D.yaw * k * (2 - k);
+      stepDeath(S, dt);
+      return false;
+    }
+  } else if (S && S.death) finishDeath(r);
+  if (S) tickReact(S, dt);
   const strike = poseRemote(r, dt, vx, vz, air);
   driveSkin(r); // the modelled body follows the figure
   return strike;
@@ -1101,7 +1116,57 @@ function poseRemote(r, dt, vx, vz, air) {
       r.sw = null;
     }
   }
-  return animatePerson(r, dt, vx, vz, air);
+  const strike = animatePerson(r, dt, vx, vz, air);
+  if (r.flinch) { // a hit knocks the body the way the bullet was going, and it straightens up again at once
+    const f = r.flinch;
+    f.t += dt;
+    const k = f.t < 0.05 ? f.t / 0.05 : Math.max(0, 1 - (f.t - 0.05) / 0.3) ** 2;
+    if (f.t > 0.35) r.flinch = null;
+    else {
+      const a = (f.zone === 'head' ? 0.5 : 1) * (f.soft ? 0.5 : 1); // a recorded reaction already moves the modelled body
+      r.torso.rotation.x += f.z * 0.2 * k * a;
+      r.torso.rotation.z -= f.x * 0.16 * k * a;
+      if (f.zone === 'arm') r.torso.rotation.y += Math.sign(f.x || 1) * 0.28 * k;
+      if (f.zone === 'leg') r.torso.position.y -= 0.07 * k;
+      if (r.head) { r.head.rotation.x += f.z * (f.zone === 'head' ? 0.55 : 0.15) * k; r.head.rotation.z -= f.x * (f.zone === 'head' ? 0.4 : 0.1) * k; }
+    }
+  }
+  return strike;
+}
+// Which recorded fall fits: blown off the feet by a blast, onto the back when shot from the front, onto the
+// face when shot from behind or in the legs, doubled over when shot in the stomach. The body is also turned
+// so that it goes down along the bullet's path, not only straight back or forward.
+const pickOf = (list) => { const l = list.filter(hasClip); return l[Math.floor(Math.random() * l.length)]; };
+function beginDeath(r) {
+  const S = r.skinned, h = r.fallHint || {};
+  r.fallHint = null;
+  const px = Number.isFinite(h.x) ? h.x : 0, pz = Number.isFinite(h.z) ? h.z : (Math.random() < 0.65 ? 1 : -1);
+  const blast = h.w === 'rpg' || h.w === 'grenade';
+  const back = blast || (pz >= 0 && h.zone !== 'leg'); // falls backwards
+  const name = hasClip(h.clip) ? h.clip : blast ? pickOf(['blast', 'fall_back'])
+    : !back ? pickOf(h.zone === 'leg' ? ['fall_front'] : ['fall_front', 'shot_back'])
+      : h.zone === 'stomach' ? pickOf(['gut', 'slow_back']) : h.zone === 'head' ? pickOf(['fall_back', 'drop']) : pickOf(['fall_back', 'slow_back', 'drop']);
+  // every fall is on the ground well before the body is cleared away
+  if (!name || !startDeath(S, name, Math.max(1.15, clipSeconds(name) / 2.3))) { S.death = null; return; }
+  S.death.yaw = Math.max(-1.2, Math.min(1.2, back ? Math.atan2(px, Math.abs(pz) + 0.2) : Math.atan2(-px, Math.abs(pz) + 0.2)));
+  r.deadT = 1e-4;
+  r.tag.visible = false;
+  // the weapon stays in the hand on the way down
+  const g = r.guns[r.w];
+  if (g && g.visible && S.B.RightHand && !S.gun) { S.gun = { g, p: g.position.clone(), q: g.quaternion.clone(), s: g.scale.clone() }; S.B.RightHand.attach(g); }
+}
+function finishDeath(r) {
+  const S = r.skinned;
+  endDeath(S);
+  if (S.gun) { const { g, p, q, s } = S.gun; r.aim.add(g); g.position.copy(p); g.quaternion.copy(q); g.scale.copy(s); S.gun = null; }
+  r.rig.rotation.set(0, 0, 0); r.tag.visible = true; r.deadT = 0;
+}
+// Which way a bullet was travelling, seen from the player it hit: x to their right, z to their back
+function pushOn(r, from) {
+  if (!from) return null;
+  const dx = r.group.position.x - from[0], dz = r.group.position.z - from[2], len = Math.hypot(dx, dz) || 1;
+  const s = Math.sin(r.group.rotation.y), c = Math.cos(r.group.rotation.y);
+  return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len };
 }
 // Boosts on other players: a coloured glow for Rage and Speed; an invisible player is a faint
 // shimmer that shows up for a moment when they fire
@@ -1483,9 +1548,10 @@ function toast(text) {
   toastTimer = setTimeout(() => { ui.toast.style.opacity = 0; }, 1600);
 }
 
-let hitTimer = 0;
-function showHitmarker(head) {
+let hitTimer = 0, zoneTimer = 0, spreadNow = 0, gapShown = -1;
+function showHitmarker(head, zone) {
   ui.hit.classList.toggle('head', head);
+  if (ZONE_NAME[zone]) { ui.zone.textContent = ZONE_NAME[zone]; ui.zone.classList.toggle('head', !!head); ui.zone.style.transition = 'none'; ui.zone.style.opacity = 0.95; zoneTimer = 0.45; }
   ui.hit.style.transition = 'none';
   ui.hit.style.opacity = 1;
   hitTimer = 0.12;
@@ -1642,7 +1708,7 @@ function onMessage(m) {
         me.pos.fromArray(m.p);
         me.vel.set(0, 0, 0);
         me.yaw = m.yaw; me.pitch = 0;
-        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq;
+        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.punch[0] = me.punch[1] = 0;
         me.reloading = false; me.w = LOADOUT ? LOADOUT[0] : 'rifle'; me.prevW = LOADOUT ? 'knife' : 'pistol';
         me.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
         me.fx = {}; me.fly = false;
@@ -1721,8 +1787,10 @@ function onMessage(m) {
     }
 
     case 'hit':
+      if (m.at && m.target !== me.id) puff(new THREE.Vector3().fromArray(m.at), 0x8a1410, { t: 0.3, max: 0.3, base: 0.05, grow: 1.1, op: 0.7, off: new THREE.Vector3(0, -0.15, 0) });
+      { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
-        showHitmarker(m.head);
+        showHitmarker(m.head, m.z);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
       if (m.target === me.id) {
@@ -1736,7 +1804,7 @@ function onMessage(m) {
       const wn = WEAPONS[m.w]?.name ?? '';
       killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
       const vr = remotes.get(m.victim);
-      if (vr && vr.alive) { vr.alive = false; vr.deadT = 0; }
+      if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
         const who = m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`;
@@ -1803,6 +1871,12 @@ function aimDir() {
   return tmpV.clone();
 }
 
+// How far into a spray the gun in hand is, and how steady the shooter is
+function gunHeat(def, now) { return me.heatW === me.w ? heatNow(def, me.heat, me.heatAt, now) : 0; }
+function stance(def, now, ads) {
+  return { ads, speed: Math.hypot(me.vel.x, me.vel.z), air: !me.onGround, crouch: me.crouch, heat: gunHeat(def, now) };
+}
+
 function fireGun(def, now) {
   if (me.ammo[me.w] <= 0) {
     me.lastFire = now;
@@ -1816,40 +1890,47 @@ function fireGun(def, now) {
 
   camera.getWorldPosition(tmpO);
   const origin = tmpO.clone();
-  const base = aimDir();
-  const moving = Math.hypot(me.vel.x, me.vel.z) > 1;
   const scoped = aiming && camera.fov < def.adsFov + 5;
-  let spread = (scoped ? def.adsSpread : def.spread) + (moving ? def.moveSpread : 0) + (me.onGround ? 0 : 0.03);
-  if (def.auto) spread += me.recoil * 0.004;
-  if (me.crouch && me.onGround) spread *= 0.6;
+  // Where the bullets go is worked out by the same code the server uses (ballistics.js): the aim, plus how far
+  // the spray has climbed, plus the spread. Only the aim is sent, the server does the rest itself.
+  const heat = gunHeat(def, now);
+  const st = stance(def, now, scoped);
+  const cone = coneOf(def, st);
+  const n = ++me.shotN;
+  me.heat = Math.min(MAX_HEAT, heat + 1); me.heatAt = now; me.heatW = me.w;
 
-  if (def.proj) { fireRocket(def, origin, base, spread); return; }
+  if (def.proj) { fireRocket(def, origin, new THREE.Vector3(...dirOf(me.yaw + me.punch[0], me.pitch + me.punch[1])), cone); return; }
 
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+  const aim = dirOf(me.yaw, me.pitch).map(r4), o = origin.toArray().map(r4), h = Math.round(heat * 100) / 100, c = r4(cone);
   const targets = [...worldMeshes];
   for (const r of remotes.values()) if (r.group.visible && !(teamMode && r.team === me.team)) targets.push(r.group);
   const muzzle = new THREE.Vector3();
   viewmodels[me.w].userData.muzzle.getWorldPosition(muzzle);
 
-  const dirs = [];
-  for (let i = 0; i < (def.pellets || 1); i++) {
-    const d = base.clone();
-    d.x += (Math.random() - 0.5) * spread * 2;
-    d.y += (Math.random() - 0.5) * spread * 2;
-    d.z += (Math.random() - 0.5) * spread * 2;
-    d.normalize();
-    dirs.push(d.toArray().map((v) => Math.round(v * 10000) / 10000));
+  for (const dir of shotDirs(def, aim, punchOf(def, h, st), c, shotSeed(me.id, n))) {
+    const d = new THREE.Vector3(...dir);
     raycaster.set(origin, d);
     raycaster.far = def.range;
     const hit = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
-    const end = hit ? hit.point : origin.clone().addScaledVector(d, def.range);
+    let end = hit ? hit.point : origin.clone().addScaledVector(d, def.range);
+    if (def.pierce) { // through a door or a thin wall: the tracer carries on to where the bullet really stops
+      const w = traceWorld(solids, o, dir, def.range, def.pierce);
+      if (w.holes.length && (!hit || w.holes[0][0] < hit.distance + 0.3)) {
+        const far = origin.clone().addScaledVector(d, w.holes[0][1] + 0.02);
+        raycaster.set(far, d); raycaster.far = Math.max(0.01, w.t - w.holes[0][1]);
+        const hit2 = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
+        const out = origin.clone().addScaledVector(d, w.holes[0][1]);
+        puff(out, 0xcfc4b4, { t: 0.35, max: 0.35, base: 0.06, grow: 1.2, op: 0.45, off: new THREE.Vector3(0, 0.1, 0) });
+        end = hit2 ? hit2.point : origin.clone().addScaledVector(d, w.t);
+      }
+    }
     const from = scoped && me.w === 'sniper' ? origin.clone().addScaledVector(d, 1) : muzzle;
     tracer(from, end, me.w === 'sniper' ? 0xffffff : 0xffe08a, me.w === 'sniper' ? 0.25 : 0.06);
   }
-  sendMsg({ t: 'shoot', w: me.w, o: origin.toArray(), d: dirs });
+  sendMsg({ t: 'shoot', w: me.w, o, d: aim, n, h, c, a: scoped ? 1 : 0 });
 
-  // Recoil and effects
-  me.pitch = Math.min(Math.PI / 2 - 0.01, me.pitch + def.recoil * (aiming ? 0.6 : 1));
-  me.yaw += (Math.random() - 0.5) * def.recoil * 0.5;
+  // Effects. The view climbs with the spray and comes back by itself (see viewPunch in the frame loop).
   me.recoil = Math.min(me.recoil + 1, 6);
   viewmodels[me.w].userData.muzzle.add(flash);
   flash.visible = true;
@@ -1872,8 +1953,7 @@ function fireRocket(def, origin, base, spread) {
   const dir = d.toArray().map(r4);
   const k = rocketToken++;
   localRockets.set(k, addRocket(o, dir.map((c) => c * def.speed)));
-  sendMsg({ t: 'shoot', w: me.w, o, d: [dir], k });
-  me.pitch = Math.min(Math.PI / 2 - 0.01, me.pitch + def.recoil);
+  sendMsg({ t: 'shoot', w: me.w, o, d: dir, k });
   me.recoil = Math.min(me.recoil + 1, 6);
   shake = Math.max(shake, 0.35);
   // back-blast smoke behind the shooter
@@ -2195,6 +2275,7 @@ for (const w of WEAPON_ORDER) {
   ui.slots.append(el);
   slotEls[w] = el;
 }
+const crossArms = [...ui.crosshair.querySelectorAll('line')];
 const applyCrosshair = () => ui.crosshair.setAttribute('stroke', settings.crosshair);
 applyCrosshair();
 onChange(applyCrosshair);
@@ -2292,6 +2373,18 @@ function updateHUD(now, dt) {
     hitTimer -= dt;
     if (hitTimer <= 0) { ui.hit.style.transition = 'opacity .15s'; ui.hit.style.opacity = 0; }
   }
+  if (zoneTimer > 0) {
+    zoneTimer -= dt;
+    if (zoneTimer <= 0) { ui.zone.style.transition = 'opacity .3s'; ui.zone.style.opacity = 0; }
+  }
+  { // the crosshair opens up with the spread: tight when standing still, wide on the run, in the air or deep in a spray
+    const px = spreadNow / (camera.fov * Math.PI / 360) * innerHeight / 2; // the cone's radius on the screen
+    const gap = Math.round(Math.max(0, Math.min(40, px - 4)));
+    if (gap !== gapShown) {
+      gapShown = gap;
+      crossArms.forEach((l, i) => l.setAttribute('transform', `translate(${[0, 0, -gap, gap][i]} ${[-gap, gap, 0, 0][i]})`));
+    }
+  }
 }
 
 // ================= Main loop =================
@@ -2316,6 +2409,12 @@ function frame(tick) {
   if (me.alive) physics(dt, playing);
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
+  { // the view follows the recoil pattern: up quickly with each shot, back down as the gun settles
+    const gd = WEAPONS[me.w], on = me.alive && gd.type === 'gun';
+    const want = on ? punchOf(gd, gunHeat(gd, now), { ads: aiming, crouch: me.crouch }) : [0, 0];
+    for (let i = 0; i < 2; i++) me.punch[i] += (want[i] - me.punch[i]) * (1 - Math.exp(-(Math.abs(want[i]) > Math.abs(me.punch[i]) ? 34 : 13) * dt));
+    spreadNow = on ? coneOf(gd, stance(gd, now, false)) : 0;
+  }
 
   // Camera
   if (me.seq === 0) {
@@ -2332,7 +2431,7 @@ function frame(tick) {
     camera.position.y = Math.max(me.pos.y + 0.4, camera.position.y - dt * 2);
   }
   const sh = shake * 0.03;
-  camera.rotation.set(me.pitch + (Math.random() - 0.5) * sh, me.yaw + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
+  camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
   shake = Math.max(0, shake - dt * 2.5);
 
   const def = WEAPONS[me.w];

@@ -161,6 +161,16 @@ function solveLeg(l, x, y, z, yaw, pitch, toeOut) {
 export function animateDeath(r, dt) {
   if (r.deadT === 0) {
     r.fall = { x: Math.random() < 0.65 ? 1 : -1, z: (Math.random() - 0.5) * 0.7, yaw: (Math.random() - 0.5) * 0.5, bend: Math.random() };
+    // the body goes the way the bullet pushed it: shot from the front it falls on its back, from behind on its face,
+    // from the side it rolls that way; shot in the legs they give way and it drops forward
+    const h = r.fallHint;
+    if (h && Number.isFinite(h.z)) {
+      r.fall.x = h.zone === 'leg' ? -1 : Math.abs(h.z) > 0.25 ? Math.sign(h.z) : r.fall.x;
+      r.fall.z = -h.x * 0.9 + (Math.random() - 0.5) * 0.25;
+      r.fall.yaw = -h.x * r.fall.x * 0.45 + (Math.random() - 0.5) * 0.2;
+      if (h.zone === 'leg') r.fall.bend = 1;
+    }
+    r.fallHint = null;
     r.twist = 0;
   }
   r.deadT += dt;
