@@ -97,6 +97,20 @@ for (const [id, M] of Object.entries(MAPS)) {
   });
 }
 
+// A copier once stood in the server room door of the Tower. Maps that list their doorways get them checked:
+// nothing solid within a metre on either side of the opening, up to head height.
+for (const [id, M] of Object.entries(MAPS)) {
+  if (!M.doorways) continue;
+  test(`map ${id}: doorways are clear`, () => {
+    for (const d of M.doorways) {
+      const near = [d.at - 1.1, d.at + 1.1], wide = [d.a + 0.15, d.b - 0.15];
+      const [x0, x1] = d.axis === 'x' ? wide : near, [z0, z1] = d.axis === 'x' ? near : wide;
+      const hit = solidsOf(M).find((b) => b.minX < x1 && b.maxX > x0 && b.minZ < z1 && b.maxZ > z0 && b.minY < d.y + 1.8 && b.maxY > d.y + 0.45);
+      assert.ok(!hit, `doorway ${JSON.stringify(d)} is blocked by ${JSON.stringify(hit)}`);
+    }
+  });
+}
+
 test('weapons: every gun has the numbers the game reads', () => {
   const slots = new Set();
   for (const [id, d] of Object.entries(WEAPONS)) {

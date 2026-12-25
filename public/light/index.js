@@ -52,8 +52,8 @@ export const LIGHT = {
   "max": 3
  },
  "office": {
-  "file": "office-e8943cef.png",
-  "hash": "e8943cef",
+  "file": "office-95990a5a.png",
+  "hash": "95990a5a",
   "min": [
    -26,
    -1.5,
