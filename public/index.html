@@ -252,6 +252,31 @@
             <div class="row" id="skin-row"><span class="lbl">Боец</span>
               <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
             <button class="btn-secondary" id="apply"></button>
+            <div class="row" id="room-row"><span class="lbl">С друзьями</span>
+              <div class="room-line" id="room-idle">
+                <button class="btn-secondary" id="room-new">Создать комнату</button>
+                <div class="seg" id="room-open-seg"><button data-v="0">Закрытая, по коду</button><button data-v="1">Открытая для всех</button></div>
+              </div>
+              <div class="room-line" id="room-idle2">
+                <input id="room-code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Код" autocomplete="off" aria-label="Код комнаты">
+                <button class="btn-secondary" id="room-join">Войти по коду</button>
+                <span class="or">код из четырёх цифр даёт тот, кто создал комнату</span>
+              </div>
+              <div class="room-line" id="room-wait" hidden>
+                <span id="room-wait-t"></span>
+                <button class="btn-secondary" id="room-cancel">Отмена</button>
+              </div>
+              <div class="room-line" id="room-on" hidden>
+                <span class="room-code"><small id="room-kind">Код комнаты</small><b id="room-num"></b></span>
+                <button class="btn-secondary" id="room-copy">Скопировать ссылку</button>
+                <button class="btn-secondary" id="room-leave">Выйти из комнаты</button>
+              </div>
+              <div id="room-msg"></div>
+              <div id="room-list-box">
+                <span class="lbl">Сейчас играют</span>
+                <div id="room-list"></div>
+              </div>
+            </div>
           </div>
           <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
         </section>
