@@ -32,7 +32,7 @@ after(() => { proc?.kill(); });
 const alive = () => assert.equal(exited, null, `the server crashed:\n${log.slice(-3000)}`);
 
 // A player: connects, joins, keeps every message it was sent.
-function player(query, name = 'tester', { join = true } = {}) {
+function player(query, name = 'tester', { join = true, rk } = {}) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/?${query}`);
   const c = { ws, got: [], closed: false, id: 0, seq: 0, last: null };
   ws.on('message', (raw) => {
@@ -44,7 +44,7 @@ function player(query, name = 'tester', { join = true } = {}) {
   });
   ws.on('close', () => { c.closed = true; });
   ws.on('error', () => { c.closed = true; });
-  ws.on('open', () => { if (join) ws.send(JSON.stringify({ t: 'join', name })); });
+  ws.on('open', () => { if (join) ws.send(JSON.stringify({ t: 'join', name, rk })); });
   c.send = (m) => ws.send(typeof m === 'string' ? m : JSON.stringify(m));
   c.find = (t) => c.got.find((m) => m.t === t);
   // waits until `what()` gives something, or fails with what was received instead
@@ -146,6 +146,57 @@ test('friend rooms: made with a code, joined by it, refused without it', async (
     const list = (await (await http('/rooms')).json()).list;
     const row = list.find((r) => !r.pub && r.players === 2);
     assert.ok(row && row.map === 'fort' && !row.open && row.code === undefined, 'a closed room is listed without its code');
+  } finally { for (const c of made) c.close(); }
+});
+
+test('a dropped connection: the player comes back as the same one, and a lost room opens again', async () => {
+  const key = 'k'.repeat(24);
+  const host = player('room=new&map=villa&mode=tdm', 'host', { rk: key });
+  const made = [host];
+  try {
+    const w = await host.wait(() => host.find('welcome'), 'welcome');
+    const guest = player(`room=${w.room}&map=villa`, 'guest', { rk: 'g'.repeat(24) }); made.push(guest);
+    const wg = await guest.wait(() => guest.find('welcome'), 'guest welcome');
+    host.send({ t: 'bots', action: 'add', n: 2 });
+    await guest.wait(() => guest.last?.players.filter((p) => p.b).length === 2, 'two bots');
+
+    host.ws.terminate(); // the line is cut, nobody said goodbye
+    await guest.wait(() => guest.got.find((m) => m.t === 'leave' && m.id === w.id), 'the others see the player leave');
+    const back = player(`room=${w.room}&map=villa&back=1`, 'host', { rk: key }); made.push(back);
+    const wb = await back.wait(() => back.find('welcome'), 'welcome back');
+    assert.equal(wb.id, w.id, 'the same player');
+    assert.equal(wb.team, w.team, 'on the same side');
+    assert.equal(wb.back, 1);
+    await back.wait(() => back.seq, 'a fresh spawn');
+    await guest.wait(() => inSnap(guest, w.id), 'the others see the player again');
+
+    // the new connection arrives before the server noticed the old one is dead
+    const again = player(`room=${w.room}&map=villa&back=1`, 'host', { rk: key }); made.push(again);
+    assert.equal((await again.wait(() => again.find('welcome'), 'welcome again')).id, w.id);
+    await back.wait(() => back.closed, 'the old connection is closed');
+    await sleep(200);
+    assert.equal(guest.last.players.filter((p) => !p.b).length, 2, 'nobody is there twice');
+
+    // alone with bots: they wait for the one who dropped
+    guest.close(); again.ws.terminate();
+    await sleep(500);
+    const alone = player(`room=${w.room}&map=villa&back=1`, 'host', { rk: key }); made.push(alone);
+    await alone.wait(() => alone.last, 'a snapshot');
+    assert.equal(alone.last.players.filter((p) => p.b).length, 2, 'the bots are still there');
+    assert.equal(alone.find('welcome').id, w.id);
+
+    // somebody else's key is nobody's place
+    const other = player(`room=${w.room}&map=villa`, 'other', { rk: 'o'.repeat(24) }); made.push(other);
+    assert.notEqual((await other.wait(() => other.find('welcome'), 'welcome')).id, w.id);
+    assert.notEqual(wg.id, w.id);
+
+    // the server forgot a room (it restarted): a page that was playing opens it again under its code
+    const free = ['7001', '7002', '7003'].find((c) => c !== w.room);
+    const lost = player(`room=${free}&map=fort&mode=ffa&back=1`, 'lost', { rk: key }); made.push(lost);
+    assert.equal((await lost.wait(() => lost.find('welcome'), 'the room is there again')).room, free);
+    const friend = player(`room=${free}&map=fort`, 'friend'); made.push(friend);
+    const wf = await friend.wait(() => friend.find('welcome'), 'a friend finds it by the same code');
+    await lost.wait(() => inSnap(lost, wf.id), 'and they play together');
   } finally { for (const c of made) c.close(); }
 });
 
