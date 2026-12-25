@@ -39,6 +39,7 @@ const stage = (k) => { window.__load?.step(k); return new Promise((r) => setTime
 await stage('code');
 import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from './look.js';
 import { sunPosition } from './light/sun.js';
+import { readSnap } from './snapshot.js';
 
 // ================= DOM =================
 const $ = (id) => document.getElementById(id);
@@ -1774,6 +1775,8 @@ function endSound(m) {
 let movedBots = null;
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
+const roster = new Map(); // id -> what the server last said about a player (see 'snap')
+let askedRoster = 0;
 
 function serverUrl() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -1789,6 +1792,7 @@ function connect() {
   url.searchParams.set('map', MAP.id);
   if (room.want) url.searchParams.set('room', room.want);
   if (room.want === 'new' && room.open) url.searchParams.set('open', '1');
+  roster.clear(); // a new connection is told everything again
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: 'join', name: myName, ch: choice.chs, look: choice.look, team: choice.team }));
@@ -1948,6 +1952,9 @@ function onMessage(m) {
     case 'snap': {
       const off = performance.now() - m.ts;
       clockOffset = clockOffset === null || off < clockOffset ? off : clockOffset + (off - clockOffset) * 0.02;
+      // positions come every tick, the rest about a player only when it changes (see snapshot.js)
+      m.players = readSnap(roster, m);
+      if (m.players.unknown && performance.now() - askedRoster > 1000) { askedRoster = performance.now(); sendMsg({ t: 'resync' }); }
       lastSnap = m.players;
       if (m.sc) teamScore = m.sc;
       if (Number.isFinite(m.tl)) { if (m.tl <= 60 && m.tl > 50 && timeLeft > 60) announce('minute'); timeLeft = m.tl; }
