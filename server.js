@@ -315,6 +315,7 @@ function applyDamage(victim, attacker, dmg, w, head, from) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
   if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
+  if (victim.fx.shield > Date.now()) dmg *= BOOST.shield;
   victim.hp = Math.max(0, victim.hp - Math.round(dmg));
   if (victim.isBot && attacker !== victim) { victim.bot.lastHurtBy = attacker.id; victim.bot.hurtAt = Date.now(); }
   broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, head, w, from });

@@ -11,7 +11,7 @@ const VILLA = {
 };
 // Crates, sandbags, the hedge and the garage shutter were pictures generated for this game (Higgsfield);
 // their relief maps are worked out from the picture, and they have no ARM map.
-const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags']); // matte all over: a plain roughness is enough
+const NO_ARM = new Set(['leafy_grass', 'clay_roof_tiles_02', 'asphalt_02', 'hf_crate', 'hf_hedge', 'hf_shutter', 'hf_sandbags', 'hf_fortstone', 'hf_flagstone', 'hf_steel']); // matte all over: a plain roughness is enough
 const MIRROR = { hf_sandbags: [true, false], hf_shutter: [true, true] }; // not made to repeat: flipped at each repeat instead
 const ONCE = new Set(['hf_crate']); // one picture per face
 const DESERT = {
@@ -21,12 +21,12 @@ const DESERT = {
 };
 // The Fort: brick, stone and iron from the same shelves
 const FORT = {
-  paving: 'rectangular_paving', brick: 'brick_wall_001', stone: 'sandstone_blocks_08', plaster: 'white_plaster_rough_01',
-  planks: 'weathered_planks', crate: 'hf_crate', metal: 'hf_shutter', tiles: 'floor_tiles_06', asphalt: 'asphalt_02', sandbag: 'hf_sandbags',
+  paving: 'hf_flagstone', brick: 'brick_wall_001', stone: 'hf_fortstone', plaster: 'white_plaster_rough_01',
+  planks: 'weathered_planks', crate: 'hf_crate', metal: 'hf_steel', grass: 'leafy_grass', tiles: 'floor_tiles_06', asphalt: 'asphalt_02', sandbag: 'hf_sandbags',
 };
 // the fort is grey stone, not sandstone: its own colours count for more
-const FORT_TINT = { stone: 0.78, paving: 0.62, tiles: 0.5, brick: 0.35, metal: 0.5, plaster: 0.6 };
-const FORT_GAIN = { stone: 1.3, paving: 1.2, brick: 1.08, tiles: 1.1, metal: 1.1 };
+const FORT_TINT = { stone: 0.5, paving: 0.25, tiles: 0.5, brick: 0.35, metal: 0.3, plaster: 0.6 };
+const FORT_GAIN = { stone: 1.45, paving: 1.5, brick: 1.08, tiles: 1.1, metal: 1.5 };
 // how strongly each box's own colour tints the photo (plaster is white, so it takes the colour)
 const TINT = { sand: 0.25, sandstone: 0.3, stone: 0.45, plaster: 0.45, facadeDesert: 0.45, paving: 0.2, planks: 0.45,
   crate: 0.12, sandbag: 0.15, leaf: 0.12, metal: 0.25,
