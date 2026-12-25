@@ -213,7 +213,7 @@ if (!isMainThread) {
     if (only && only !== id) continue;
     const t0 = Date.now(), S = setup(id), G = voxelise(S);
     const [nx, ny, nz] = S.n, total = nx * ny * nz;
-    const sun = sunDirection(S.map.theme === 'desert');
+    const sun = sunDirection(S.map.theme === 'desert', S.map.sunHeight);
     // open, flat ground: sky above (1), sunlit ground below, half of each to the sides
     const far = albedoOf(0, S.map.groundKind) * (SUN * sun[1] + 1);
     const open = [(1 + far) / 2, 1, (1 + far) / 2, (1 + far) / 2, far, (1 + far) / 2];

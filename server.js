@@ -5,8 +5,8 @@ import os from 'node:os';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox } from './public/map.js';
-import { CROUCH, stepPlayer, stepNade, hitWorld } from './public/physics.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox, POWERUPS, BOOST, fxBits, liftTop, liftTrip, liftBox } from './public/map.js';
+import { CROUCH, stepPlayer, stepNade, hitWorld, touchPad } from './public/physics.js';
 import { buildNav } from './nav.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -81,7 +81,7 @@ const navs = {};
 function navFor(id) {
   if (!navs[id]) {
     const M = MAPS[id];
-    const nav = buildNav(M.boxes, M.bounds);
+    const nav = buildNav(M.boxes.concat((M.lifts || []).map(liftBox)), M.bounds, { pads: M.pads, lifts: M.lifts });
     const leaves = M.doors.flatMap((d) => d.leaves.map((l) => leafBox(l, true))), R = PLAYER.radius + 0.03;
     const hitsLeaf = (a, b) => leaves.some((l) => {
       if (Math.min(a.y, b.y) > l.maxY) return false;
@@ -119,14 +119,19 @@ const teamScore = [0, 0];
 
 const doorOpen = MAP.doors.map(() => false);
 const doorBoxes = MAP.doors.map((d) => d.leaves.map((l) => ({ ...leafBox(l, false), door: true })));
-const SOLIDS = MAP.boxes.concat(doorBoxes.flat());
+// Jump pads and lifts (the Fort has them); a lift is a solid that changes height
+const PADS = MAP.pads || [], LIFTS = MAP.lifts || [];
+const liftBoxes = LIFTS.map(liftBox), liftAt = LIFTS.map(() => 0); // when each lift's trip started (0: at rest)
+const SOLIDS = MAP.boxes.concat(doorBoxes.flat(), liftBoxes);
+// Maps with guns lying around: what a player holds after a respawn (null: everything)
+const LOADOUT = MAP.loadout || null;
 const doorCenter = MAP.doors.map((d) => {
   let x = 0, z = 0;
   for (const l of d.leaves) { x += l.h[0] + l.dir[0] * l.w / 2; z += l.h[1] + l.dir[1] * l.w / 2; }
   return [x / d.leaves.length, z / d.leaves.length];
 });
 
-const pickups = MAP.pickups.map((d, i) => ({ i, type: d.type, p: d.p, active: true, at: 0 }));
+const pickups = MAP.pickups.map((d, i) => ({ i, type: d.type, w: d.w, p: d.p, active: true, at: 0 }));
 const enemies = (a, b) => a !== b && (!teams || a.team !== b.team);
 
 function send(ws, msg) {
@@ -170,6 +175,7 @@ function startRound(now) {
   nades.clear(); rockets.clear();
   for (const pk of pickups) pk.active = true;
   for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
+  liftAt.fill(0);
   broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
   for (const p of players.values()) { p.kills = 0; p.deaths = 0; spawn(p); }
 }
@@ -205,7 +211,9 @@ function spawn(p) {
   p.hp = PLAYER.maxHp;
   p.alive = true;
   p.nades = WEAPONS.grenade.count;
-  p.w = 'rifle';
+  p.w = LOADOUT ? LOADOUT[0] : 'rifle';
+  p.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
+  p.fx = {};
   p.seq++;
   if (p.isBot) botRespawn(p);
   broadcast({ t: 'spawn', id: p.id, p: p.p, yaw: p.yaw, seq: p.seq });
@@ -306,6 +314,7 @@ function rewindTime(shooter, now) {
 function applyDamage(victim, attacker, dmg, w, head, from) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
+  if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
   victim.hp = Math.max(0, victim.hp - Math.round(dmg));
   if (victim.isBot && attacker !== victim) { victim.bot.lastHurtBy = attacker.id; victim.bot.hurtAt = Date.now(); }
   broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, head, w, from });
@@ -332,7 +341,9 @@ function canFire(p, w, ms, now) {
 function handleShoot(shooter, msg, now) {
   const def = WEAPONS[msg.w];
   if (!shooter.alive || !def || def.type !== 'gun') return;
+  if (shooter.has && !shooter.has[msg.w]) return; // a gun that has not been picked up yet
   if (!canFire(shooter, msg.w, def.fireMs, now)) return;
+  shooter.shotAt = now;
   const o = msg.o;
   if (!isVec(o)) return;
   const eye = eyeOf(shooter);
@@ -546,6 +557,37 @@ function blast(at, owner, def, w, direct) {
 }
 
 // ---------- pickups ----------
+const GUN_RANK = { pistol: 0, sniper: 1, shotgun: 2, rifle: 3, rpg: 4 };
+// Gives the thing to the player if they have a use for it. Returns how long it is gone for (0: not taken).
+function takePickup(p, pk, now) {
+  switch (pk.type) {
+    case 'ammo':
+      if (p.isBot || (!p.na && p.nades >= WEAPONS.grenade.max)) return 0;
+      p.nades = Math.min(WEAPONS.grenade.max, p.nades + 1);
+      return PICKUP_RESPAWN_MS;
+    case 'med':
+      if (p.isBot || p.hp >= PLAYER.maxHp) return 0;
+      p.hp = Math.min(PLAYER.maxHp, p.hp + 50);
+      return PICKUP_RESPAWN_MS;
+    case 'gun':
+      if (!p.has || !WEAPONS[pk.w]) return 0;
+      if (p.isBot) { // a bot carries one gun: it swaps for a better one
+        if (GUN_RANK[pk.w] <= (GUN_RANK[p.w] ?? 0)) return 0;
+        p.w = pk.w;
+        Object.assign(p.bot, { ammo: WEAPONS[pk.w].mag, reloadUntil: 0 });
+      } else if (p.has[pk.w] && !p.na) return 0;
+      p.has[pk.w] = true;
+      return BOOST.gunBack;
+    case 'mega':
+      if (p.hp >= BOOST.megaMax) return 0;
+      p.hp = Math.min(BOOST.megaMax, p.hp + BOOST.megaHp);
+      return BOOST.megaBack;
+    default:
+      if (!POWERUPS[pk.type]) return 0;
+      p.fx[pk.type] = now + POWERUPS[pk.type].ms;
+      return POWERUPS[pk.type].back;
+  }
+}
 function pickupTick(now) {
   for (const pk of pickups) {
     if (!pk.active) {
@@ -553,23 +595,37 @@ function pickupTick(now) {
       continue;
     }
     for (const p of players.values()) {
-      if (p.isBot || !p.alive) continue;
+      if (!p.alive) continue;
       if (Math.hypot(p.p[0] - pk.p[0], p.p[2] - pk.p[2]) > 1.3 || Math.abs(p.p[1] - pk.p[1]) > 1.2) continue;
-      if (pk.type === 'ammo') {
-        if (!p.na && p.nades >= WEAPONS.grenade.max) continue;
-        p.nades = Math.min(WEAPONS.grenade.max, p.nades + 1);
-      } else {
-        if (p.hp >= PLAYER.maxHp) continue;
-        p.hp = Math.min(PLAYER.maxHp, p.hp + 50);
-      }
+      const back = takePickup(p, pk, now);
+      if (!back) continue;
       pk.active = false;
-      pk.at = now + PICKUP_RESPAWN_MS;
-      send(p.ws, { t: 'pickup', kind: pk.type, hp: p.hp, g: p.nades });
+      pk.at = now + back;
+      send(p.ws, { t: 'pickup', kind: pk.type, w: pk.w, hp: p.hp, g: p.nades });
       broadcast({ t: 'pk', i: pk.i, a: 0, by: p.id });
+      const big = POWERUPS[pk.type]?.name || (pk.type === 'mega' ? 'Мегаздоровье' : pk.w === 'rpg' ? 'Гранатомёт' : null);
+      if (big) broadcast({ t: 'chat', text: `${p.name} взял «${big}»` });
       break;
     }
   }
 }
+
+// ---------- lifts ----------
+function liftTick(now) {
+  LIFTS.forEach((l, i) => {
+    if (liftAt[i] && now - liftAt[i] > liftTrip(l)) liftAt[i] = 0;
+    liftBoxes[i].maxY = liftTop(l, liftAt[i] ? now - liftAt[i] : -1);
+    if (liftAt[i]) return;
+    for (const p of players.values()) {
+      if (!p.alive || Math.abs(p.p[0] - l.x) > l.half - 0.1 || Math.abs(p.p[2] - l.z) > l.half - 0.1 || Math.abs(p.p[1] - l.y0) > 0.35) continue;
+      liftAt[i] = now;
+      broadcast({ t: 'lift', i, ts: now });
+      break;
+    }
+  });
+}
+// The lift a player is standing on (or riding), or -1
+const liftUnder = (p) => LIFTS.findIndex((l) => Math.abs(p[0] - l.x) < l.half && Math.abs(p[2] - l.z) < l.half && p[1] > l.y0 - 0.3 && p[1] < l.y1 + 0.1);
 
 // ---------- bots ----------
 const BOT_NAMES = ['Жнец', 'Призрак', 'Ворон', 'Кошмар', 'Тень', 'Палач', 'Шакал', 'Демон', 'Чума', 'Мрак'];
@@ -618,7 +674,7 @@ function addBot(diff) {
     id: nextId++, ws: null, isBot: true, name,
     p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
     hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
-    kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false,
+    kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
     team: teams ? smallerTeam() : 0, skin: Math.random() < 0.5 ? 'f' : 'm',
     bot: { diff: DIFF[diff] ? diff : 'normal' },
   };
@@ -634,6 +690,7 @@ function removeBot(b) {
 function botRespawn(b) {
   let r = Math.random(), w = 'rifle';
   for (const [name, chance] of BOT_GUNS) { if ((r -= chance) <= 0) { w = name; break; } }
+  if (LOADOUT) w = LOADOUT[0]; // starts like everybody else and looks for something better
   b.w = w;
   Object.assign(b.bot, {
     st: { pos: { x: b.p[0], y: b.p[1], z: b.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false },
@@ -694,6 +751,7 @@ function botTick(b, now, dt) {
       const dx = tp[0] - eye[0], dz = tp[2] - eye[2];
       const dist = Math.hypot(dx, tp[1] - eye[1], dz);
       if (dist > D.range) continue;
+      if (v.fx.invis > now && dist > 7 && now - (v.shotAt || 0) > 900) continue; // unseen until close or firing
       const hurt = B.lastHurtBy === v.id && now - B.hurtAt < 2500;
       const facing = (fx * dx + fz * dz) / Math.max(1e-6, Math.hypot(dx, dz));
       if (!hurt && dist > 6 && facing < D.fov) continue;
@@ -730,6 +788,11 @@ function botTick(b, now, dt) {
       node = nav.nodes[B.path[B.pi]];
     }
     if (!node) { B.path = null; return false; }
+    if (LIFTS.length) {
+      const on = liftUnder(b.p);
+      if (on >= 0 && node.y > b.p[1] + 0.6) return true;                                     // riding: stand still until the top
+      if (on < 0 && node.lift !== undefined && liftBoxes[node.lift].maxY > LIFTS[node.lift].y0 + 0.05) return true; // the lift is away: wait for it
+    }
     const dx = node.x - b.p[0], dz = node.z - b.p[2], d = Math.hypot(dx, dz) || 1;
     mx = dx / d; mz = dz / d;
     return true;
@@ -761,11 +824,16 @@ function botTick(b, now, dt) {
     if (!B.path) botPathTo(b, B.lastSeen, now);
     if (!followPath()) B.lastSeenAt = 0;
   } else {
-    // Roam between random reachable points
+    // Roam between random reachable points; where guns and boosts lie around, often go and get one
     if (!B.path && now >= B.idleUntil) {
+      const better = (pk) => pk.active && pk.type === 'gun' && GUN_RANK[pk.w] > (GUN_RANK[b.w] ?? 0);
+      const far = (pk) => Math.hypot(pk.p[0] - b.p[0], (pk.p[1] - b.p[1]) * 2, pk.p[2] - b.p[2]);
+      let wanted = [];
+      if (LOADOUT && b.w === LOADOUT[0] && Math.random() < 0.9) wanted = pickups.filter(better).sort((p, q) => far(p) - far(q)).slice(0, 1); // first of all, a real gun
+      else if (LOADOUT && Math.random() < 0.5) wanted = pickups.filter((pk) => better(pk) || (pk.active && (pk.type === 'mega' ? b.hp < BOOST.megaMax : !!POWERUPS[pk.type])));
       const goal = nav.nodes[ROAM[Math.floor(Math.random() * ROAM.length)]];
       B.nextPath = 0;
-      botPathTo(b, [goal.x, goal.y, goal.z], now);
+      botPathTo(b, wanted.length ? wanted[Math.floor(Math.random() * wanted.length)].p : [goal.x, goal.y, goal.z], now);
     }
     if (!followPath() && B.idleUntil < now) B.idleUntil = now + 300 + Math.random() * 1200;
   }
@@ -774,7 +842,7 @@ function botTick(b, now, dt) {
   let jump = false;
   if (now >= B.stuckAt) {
     const moved = Math.hypot(b.p[0] - B.stuckPos[0], b.p[2] - B.stuckPos[2]);
-    if (B.path && (mx || mz) && moved < 0.5) { // sidestepping in a fight is not being stuck
+    if (B.path && (mx || mz) && moved < 0.5 && B.st.onGround) { // sidestepping in a fight is not being stuck
       B.stuck++;
       if (B.stuck === 1) { B.path = null; B.nextPath = 0; } else jump = true;
       if (B.stuck >= 3) { B.path = null; B.stuck = 0; B.nextPath = 0; B.lastSeenAt = 0; }
@@ -826,7 +894,8 @@ function botTick(b, now, dt) {
   }
 
   // ---- physics (same code as the players' client)
-  const speed = PLAYER.speed * def.speedMul * speedMul;
+  const speed = PLAYER.speed * def.speedMul * speedMul * (b.fx.haste > now ? BOOST.speed : 1);
+  touchPad(B.st, PADS);
   stepPlayer(B.st, { wx: mx, wz: mz, speed, jump, crouch: false }, dt, SOLIDS);
   if (B.st.pos.y < -20) { spawn(b); return; }
   b.p = [B.st.pos.x, B.st.pos.y, B.st.pos.z];
@@ -856,13 +925,13 @@ function connect(ws) {
         id: nextId++, ws, name, isBot: false,
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
-        kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false,
+        kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
         team, skin: msg.skin === 'f' ? 'f' : 'm',
       };
       players.set(me.id, me);
       send(ws, {
         t: 'welcome', id: me.id, ts: now, mode, team,
-        pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)),
+        pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
       });
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       if (!roundEnd) startRound(now); // first player starts the round (and spawns)
@@ -886,7 +955,7 @@ function connect(ws) {
         }
         if (Number.isFinite(msg.yaw)) me.yaw = msg.yaw;
         if (Number.isFinite(msg.pitch)) me.pitch = msg.pitch;
-        if (WEAPONS[msg.w]) me.w = msg.w;
+        if (WEAPONS[msg.w] && (!me.has || me.has[msg.w])) me.w = msg.w;
         me.na = !!msg.na;
         break;
       case 'shoot': handleShoot(me, msg, now); break;
@@ -945,6 +1014,7 @@ setInterval(() => {
 
   if (!players.size) return;
   roundTick(now);
+  liftTick(now);
   for (const b of bots()) botTick(b, now, dt);
   pickupTick(now);
 
@@ -959,6 +1029,8 @@ setInterval(() => {
     if (p.isBot) s.b = 1;
     if (p.skin === 'f') s.s = 'f';
     if (teams) s.tm = p.team;
+    const f = fxBits(p.fx, now);
+    if (f) s.f = f;
     list.push(s);
   }
   const nl = [];

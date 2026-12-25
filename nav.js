@@ -3,11 +3,13 @@
 // two neighbouring points are linked only if walking between them with the real
 // movement code (steps, stairs, drops) actually gets there.
 
-import { hitWorld, stepPlayer } from './public/physics.js';
+import { hitWorld, stepPlayer, touchPad, PAD_R } from './public/physics.js';
 
 const CELL = 4;
 
-export function buildNav(solids, bounds) {
+// pads and lifts (see map.js) become extra links: a pad throws a bot to where it lands, a lift
+// carries it from the platform to the floor above. `solids` must hold the lifts at rest.
+export function buildNav(solids, bounds, { pads = [], lifts = [] } = {}) {
   // Spatial buckets so each test only looks at nearby boxes
   const buckets = new Map();
   const key = (i, j) => `${i},${j}`;
@@ -73,6 +75,27 @@ export function buildNav(solids, bounds) {
       }
     }
   }
+
+  // ---- jump pads and lifts ----
+  const landings = pads.map((d) => {
+    const s = { pos: { x: d.x, y: d.y, z: d.z }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false };
+    touchPad(s, [d]);
+    for (let i = 0; i < 300 && !s.onGround; i++) stepPlayer(s, { wx: 0, wz: 0, speed: 0 }, dt, solids);
+    return [s.pos.x, s.pos.y, s.pos.z];
+  });
+  const addLinks = () => {
+    pads.forEach((d, i) => {
+      const to = nearest(landings[i]);
+      if (to < 0) return;
+      // every way off a pad is the flight: nobody walks across one
+      for (const n of nodes) if (Math.abs(n.x - d.x) <= PAD_R && Math.abs(n.z - d.z) <= PAD_R && Math.abs(n.y - d.y) < 0.3) n.edges = [{ to, cost: Math.hypot(nodes[to].x - n.x, nodes[to].z - n.z) * 0.5 + 1 }];
+    });
+    lifts.forEach((l, i) => {
+      const to = nearest(l.exit);
+      if (to < 0) return;
+      for (const n of nodes) if (Math.abs(n.x - l.x) < l.half && Math.abs(n.z - l.z) < l.half && Math.abs(n.y - l.y0) < 0.1) { n.lift = i; n.edges.push({ to, cost: 7 + (l.y1 - l.y0) }); }
+    });
+  };
 
   // ---- queries ----
   function nearest(p, maxDy = 1.5) {
@@ -156,5 +179,6 @@ export function buildNav(solids, bounds) {
     return [...seen];
   }
 
-  return { nodes, nearest, path, reachableFrom };
+  addLinks();
+  return { nodes, nearest, path, reachableFrom, landings };
 }

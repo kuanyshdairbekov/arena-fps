@@ -41,8 +41,23 @@ export function unstick(s, solids, h = PLAYER.height) {
   return true;
 }
 
+// Jump pads (MAP.pads): { x, y, z, v }. Standing on one throws you with velocity v; until you land
+// the flight is left alone (s.fly), with only a little steering, so the pad always delivers you.
+export const PAD_R = 0.8;
+export function touchPad(s, pads) {
+  if (!pads || !s.onGround) return null;
+  const p = s.pos;
+  for (const d of pads) {
+    if (Math.abs(p.x - d.x) > PAD_R || Math.abs(p.z - d.z) > PAD_R || Math.abs(p.y - d.y) > 0.3) continue;
+    s.vel.x = d.v[0]; s.vel.y = d.v[1]; s.vel.z = d.v[2];
+    s.onGround = false; s.fly = true; s.crouch = false;
+    return d;
+  }
+  return null;
+}
+
 // s: { pos: {x,y,z}, vel: {x,y,z}, onGround, crouch }
-// inp: { wx, wz (unit direction or 0), speed, jump, crouch }
+// inp: { wx, wz (unit direction or 0), speed, jump, crouch, jumpV (optional: a stronger jump) }
 export function stepPlayer(s, inp, dt, solids) {
   if (inp.crouch) s.crouch = true;
   else if (s.crouch && !hitWorld(solids, s.pos.x, s.pos.y, s.pos.z, PLAYER.height)) s.crouch = false;
@@ -52,10 +67,15 @@ export function stepPlayer(s, inp, dt, solids) {
 
   // a person needs a couple of steps to get up to speed and stops a little quicker
   const faster = Math.hypot(inp.wx, inp.wz) * inp.speed > Math.hypot(v.x, v.z) + 0.1;
-  const accel = s.onGround ? (faster ? 7.5 : 10) : 3;
-  v.x += (inp.wx * inp.speed - v.x) * (1 - Math.exp(-accel * dt));
-  v.z += (inp.wz * inp.speed - v.z) * (1 - Math.exp(-accel * dt));
-  if (s.onGround && inp.jump && !s.crouch) { v.y = 8; s.onGround = false; }
+  if (s.fly && !s.onGround) { // thrown by a jump pad
+    v.x += inp.wx * 1.5 * dt; v.z += inp.wz * 1.5 * dt;
+  } else {
+    s.fly = false;
+    const accel = s.onGround ? (faster ? 7.5 : 10) : 3;
+    v.x += (inp.wx * inp.speed - v.x) * (1 - Math.exp(-accel * dt));
+    v.z += (inp.wz * inp.speed - v.z) * (1 - Math.exp(-accel * dt));
+  }
+  if (s.onGround && inp.jump && !s.crouch) { v.y = inp.jumpV || 8; s.onGround = false; }
   const walked = s.onGround;
   v.y = Math.max(v.y - 24 * dt, -40);
 
