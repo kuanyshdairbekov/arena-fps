@@ -8,8 +8,9 @@ import { WebSocketServer } from 'ws';
 import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox, POWERUPS, BOOST, fxBits, liftTop, liftTrip, liftBox } from './public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, hitBody, bulletDamage, MAX_HEAT } from './public/ballistics.js';
 import { CROUCH, stepPlayer, stepNade, hitWorld, touchPad } from './public/physics.js';
-import { buildNav } from './nav.js';
+import { navFor } from './nav-cache.js';
 import { SKINS, SKIN, skinsOf, skinFor } from './public/skins.js';
+import { createMoveCheck, createGate } from './guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -41,8 +42,16 @@ const MIME = {
 };
 
 const server = http.createServer((req, res) => {
+  try { serve(req, res); } catch (err) {
+    console.error('request failed:', req.url, err);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  }
+});
+function serve(req, res) {
   let urlPath;
   try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+  if (urlPath.includes('\0')) { res.writeHead(400); return res.end(); }
   if (urlPath === '/') urlPath = '/index.html';
   // When the page is served by this server, the game server is the same host
   if (urlPath === '/config.js') {
@@ -82,7 +91,7 @@ const server = http.createServer((req, res) => {
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
   if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
   sendFile(req, res, file, prefix !== '/' || urlPath.startsWith('/sounds/') || urlPath.startsWith('/textures/') || urlPath.startsWith('/fonts/') || /[?&]v=/.test(req.url)); // ?v= is a stamp of the content (public/assets.js)
-});
+}
 
 // Static files are compressed once and kept in memory; three.js and sounds are cached by the
 // browser for a week, the game's own files are revalidated on every load so updates show at once.
@@ -109,32 +118,21 @@ function sendFile(req, res, file, longCache) {
 
 
 // ---------- shared ----------
-const wss = new WebSocketServer({ server, perMessageDeflate: false });
-let nextId = 1;
-// Bot navigation graph, one per map (shared by that map's matches).
-// Closed doors don't count (bots open them on the way), but an open leaf sticks out into the
-// room, so steps through the place where it ends up are left out.
-const navs = {};
-function navFor(id) {
-  if (!navs[id]) {
-    const M = MAPS[id];
-    const nav = buildNav(M.boxes.concat((M.lifts || []).map(liftBox)), M.bounds, { pads: M.pads, lifts: M.lifts });
-    const leaves = M.doors.flatMap((d) => d.leaves.map((l) => leafBox(l, true))), R = PLAYER.radius + 0.03;
-    const hitsLeaf = (a, b) => leaves.some((l) => {
-      if (Math.min(a.y, b.y) > l.maxY) return false;
-      for (let k = 0; k <= 1; k += 0.1) {
-        const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
-        if (x + R > l.minX && x - R < l.maxX && z + R > l.minZ && z - R < l.maxZ) return true;
-      }
-      return false;
-    });
-    if (leaves.length) for (const n of nav.nodes) n.edges = n.edges.filter((e) => !hitsLeaf(n, nav.nodes[e.to]));
-    const ROAM = nav.reachableFrom(nav.nearest(M.spawns[0]));
-    console.log(`Nav graph [${id}]: ${nav.nodes.length} points, ${ROAM.length} reachable`);
-    navs[id] = { nav, ROAM };
-  }
-  return navs[id];
+// The largest thing a game client sends is a few hundred bytes; anything much bigger is not a game client
+const wss = new WebSocketServer({ server, perMessageDeflate: false, maxPayload: 8 * 1024 });
+wss.on('error', (err) => console.error('socket server:', err));
+// One broken message or one bug in a match must not take every other match down with it
+let lastErrLog = 0;
+function logError(where, err) {
+  const now = Date.now();
+  if (now - lastErrLog < 1000) return; // an attacker should not be able to fill the log either
+  lastErrLog = now;
+  console.error(`${where}:`, err);
 }
+process.on('uncaughtException', (err) => logError('uncaught', err));
+process.on('unhandledRejection', (err) => logError('unhandled promise', err));
+const ownKey = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
+let nextId = 1;
 const PICKUP_RESPAWN_MS = 20000;
 // Rounds: 20 minutes of play, then a results screen and a short break before the next one
 const ROUND_MS = (Number(process.env.ROUND_MIN) || 20) * 60 * 1000;
@@ -150,10 +148,14 @@ const ROOM_IDLE_MS = (Number(process.env.ROOM_IDLE_MIN) || 10) * 60 * 1000;
 // (team against team). Each has its own players, doors and pickups.
 function createGame(mode, mapId, room = null) {
 const MAP = MAPS[mapId];
-const { nav, ROAM } = navFor(mapId);
+// The bots' navigation graph is shared by the map's matches and read when the first bot appears
+let nav = null, ROAM = null;
 const TEAM_NAMES = MAP.teamNames;
 const teams = mode === 'tdm';
 const players = new Map(); // id -> player (humans and bots)
+// People whose connection dropped: for a minute their place, side and score wait for them
+const away = new Map();    // the player's own key -> { p: player, timer }
+const AWAY_MS = 60000;
 const nades = new Map();   // id -> grenade
 const rockets = new Map(); // id -> rocket fired by the launcher
 let nextNade = 1, nextRocket = 1;
@@ -165,6 +167,9 @@ const doorBoxes = MAP.doors.map((d) => d.leaves.map((l) => ({ ...leafBox(l, fals
 const PADS = MAP.pads || [], LIFTS = MAP.lifts || [];
 const liftBoxes = LIFTS.map(liftBox), liftAt = LIFTS.map(() => 0); // when each lift's trip started (0: at rest)
 const SOLIDS = MAP.boxes.concat(doorBoxes.flat(), liftBoxes);
+// What a player's device reports about its own movement is checked against what the game allows (guard.js)
+const moves = createMoveCheck(MAP, MAP.boxes.concat(doorBoxes.flat()), LIFTS);
+const TRUST_MOVES = process.env.TRUST_MOVES === '1'; // for test scripts that put a player where they need them
 // Maps with guns lying around: what a player holds after a respawn (null: everything)
 const LOADOUT = MAP.loadout || null;
 const doorCenter = MAP.doors.map((d) => {
@@ -220,6 +225,7 @@ function startRound(now) {
   liftAt.fill(0);
   broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
   for (const p of players.values()) { p.kills = 0; p.deaths = 0; spawn(p); }
+  for (const g of away.values()) g.p.kills = g.p.deaths = 0;
 }
 function endRound(now) {
   breakUntil = now + BREAK_MS;
@@ -258,6 +264,7 @@ function spawn(p) {
   p.fx = {};
   p.seq++;
   if (p.isBot) botRespawn(p);
+  else moves.reset(p, Date.now());
   broadcast({ t: 'spawn', id: p.id, p: p.p, yaw: p.yaw, seq: p.seq });
 }
 
@@ -384,7 +391,7 @@ function canFire(p, w, ms, now) {
 }
 
 function handleShoot(shooter, msg, now) {
-  const def = WEAPONS[msg.w];
+  const def = ownKey(WEAPONS, msg.w) ? WEAPONS[msg.w] : null;
   if (!shooter.alive || !def || def.type !== 'gun') return;
   if (shooter.has && !shooter.has[msg.w]) return; // a gun that has not been picked up yet
   if (!canFire(shooter, msg.w, def.fireMs, now)) return;
@@ -742,6 +749,7 @@ function handleTeam(p, team, now) {
 const DIFF_NAME = { easy: 'лёгкий', normal: 'обычный', hard: 'сложный' };
 
 function addBot(diff) {
+  if (!nav) ({ nav, ROAM } = navFor(mapId));
   const used = new Set(bots().map((b) => b.name));
   const name = BOT_NAMES.find((n) => !used.has(n)) || `Бот${nextId}`;
   const b = {
@@ -976,12 +984,32 @@ function botTick(b, now, dt) {
 }
 
 // ---------- connections ----------
+const welcome = (p, now, back) => ({
+  t: 'welcome', id: p.id, ts: now, mode, team: p.team, room: room?.code, open: room?.open, back: back ? 1 : undefined,
+  pk: pickups.map((k) => (k.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
+});
+// Bots only play while people are online; an empty match starts over.
+// It waits for those who may still come back after a dropped connection.
+function emptied() {
+  if (humans().length || away.size) return;
+  for (const b of bots()) removeBot(b);
+  teamScore[0] = teamScore[1] = 0;
+  for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
+  roundEnd = breakUntil = 0;
+  lastResult = null;
+}
 function connect(ws) {
   let me = null;
+  const gate = createGate();
 
   ws.on('message', (raw) => {
+    if (!gate.take()) { if (gate.gone) ws.terminate(); return; } // flooding
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
+    try { handle(msg); } catch (err) { logError(`message '${msg.t.slice(0, 16)}' from #${me?.id}`, err); }
+  });
+  function handle(msg) {
     const now = Date.now();
 
     if (msg.t === 'ping') {
@@ -992,6 +1020,30 @@ function connect(ws) {
     }
 
     if (msg.t === 'join' && !me) {
+      // Somebody whose connection dropped comes back under the key their page made up:
+      // the same player goes on, with the side and the score they had
+      const key = typeof msg.rk === 'string' && /^[\w-]{16,64}$/.test(msg.rk) ? msg.rk : null;
+      const gone = key && away.get(key);
+      const here = key && !gone && humans().find((p) => p.key === key); // the old connection has not noticed yet
+      if (gone || here) {
+        if (gone) { clearTimeout(gone.timer); away.delete(key); }
+        me = gone ? gone.p : here;
+        const old = me.ws;
+        me.ws = ws;
+        if (old && old !== ws) old.close();
+        me.full = true; me.sent = null; me.sentAt = ''; // both sides are told everything again
+        players.set(me.id, me);
+        send(ws, welcome(me, now, true));
+        if (gone) broadcast({ t: 'chat', text: `${me.name} вернулся` });
+        room?.touch();
+        if (!roundEnd) startRound(now);
+        else {
+          spawn(me); // whatever the page missed, both sides start from the same point
+          if (breakUntil && lastResult) send(ws, { ...lastResult, ms: breakUntil - now });
+        }
+        console.log(`~ ${me.name} (#${me.id}) is back [${mapId}/${mode}] — players: ${players.size}`);
+        return;
+      }
       if (room && humans().length >= ROOM_MAX_PLAYERS) {
         send(ws, { t: 'full', room: room.code, max: ROOM_MAX_PLAYERS });
         ws.close();
@@ -1004,13 +1056,11 @@ function connect(ws) {
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0,
+        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0, key,
+        full: true, // the first snapshot tells him everything about everybody
       };
       players.set(me.id, me);
-      send(ws, {
-        t: 'welcome', id: me.id, ts: now, mode, team, room: room?.code, open: room?.open,
-        pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
-      });
+      send(ws, welcome(me, now, false));
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       if (room && !room.host) room.host = name;
       room?.touch();
@@ -1022,22 +1072,34 @@ function connect(ws) {
       console.log(`+ ${name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
       return;
     }
-    if (!me) return;
+    if (!me || me.ws !== ws) return; // not in yet, or this player went on over a newer connection
 
     switch (msg.t) {
       case 'state':
         // Ignore stale updates from before the latest respawn
         if (!me.alive || msg.seq !== me.seq) return;
-        if (Number.isFinite(msg.yaw)) me.yaw = msg.yaw;
+        if (Number.isFinite(msg.yaw) && Math.abs(msg.yaw) < 1e6) me.yaw = msg.yaw;
         if (isVec(msg.p)) {
-          me.p = msg.p;
-          me.c = !!msg.c;
-          recordHistory(me, now);
+          if (TRUST_MOVES || moves.accept(me, msg.p, !!msg.c, now)) {
+            me.p = msg.p;
+            me.c = !!msg.c;
+            recordHistory(me, now);
+          } else {
+            // Too fast, too high or through a wall: the player stays where they were. A device that
+            // keeps insisting is told where that is; if even that does not help, it starts from a spawn point.
+            const fix = moves.refused(me, now);
+            if (fix) {
+              if (fix.lost) { me.p = pickSpawn(me).slice(); me.hist = []; console.warn(`#${me.id} ${me.name} [${mapId}]: position kept being refused, moved to a spawn point`); }
+              fix.done();
+              send(ws, { t: 'fix', seq: me.seq, p: me.p });
+            }
+          }
         }
-        if (Number.isFinite(msg.pitch)) me.pitch = msg.pitch;
-        if (WEAPONS[msg.w] && (!me.has || me.has[msg.w])) me.w = msg.w;
+        if (Number.isFinite(msg.pitch)) me.pitch = Math.max(-1.6, Math.min(1.6, msg.pitch));
+        if (ownKey(WEAPONS, msg.w) && (!me.has || me.has[msg.w])) me.w = msg.w;
         me.na = !!msg.na;
         break;
+      case 'resync': me.full = true; break; // the client met a player it knows nothing about
       case 'shoot': handleShoot(me, msg, now); break;
       case 'melee': handleMelee(me, msg, now); break;
       case 'nade': handleNade(me, msg, now); break;
@@ -1049,11 +1111,13 @@ function connect(ws) {
         break;
       // Friends in a room move to another map or mode together and keep their code
       case 'roomset':
-        if (room && MAPS[msg.map] && (msg.map !== mapId || (msg.mode === 'tdm') !== teams)) {
+        if (room && ownKey(MAPS, msg.map) && (msg.map !== mapId || (msg.mode === 'tdm') !== teams)) {
           room.move(msg.map, msg.mode === 'tdm' ? 'tdm' : 'ffa', me.name);
         }
         break;
       case 'bots': {
+        if (now - (me.lastBots || 0) < 500) break;
+        me.lastBots = now;
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));
           const added = [];
@@ -1068,29 +1132,38 @@ function connect(ws) {
         break;
       }
     }
-  });
+  }
 
   ws.on('close', () => {
-    if (!me) return;
+    if (!me || me.ws !== ws) return;
     players.delete(me.id);
     broadcast({ t: 'leave', id: me.id });
     broadcast({ t: 'chat', text: `${me.name} вышел` });
-    // Bots only play while people are online; an empty match starts over
-    if (!humans().length) {
-      for (const b of bots()) removeBot(b);
-      teamScore[0] = teamScore[1] = 0;
-      for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
-      roundEnd = breakUntil = 0;
-      lastResult = null;
+    me.ws = null;
+    me.alive = false;
+    if (me.key) {
+      const key = me.key;
+      away.set(key, { p: me, timer: setTimeout(() => { away.delete(key); emptied(); }, AWAY_MS) });
     }
+    emptied();
     room?.touch();
     console.log(`- ${me.name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
   });
 }
 
 // ---------- simulation loop ----------
+// What the others need to know about a player besides where he is; sent only when it changes
+function infoOf(p, now) {
+  const ch = charOf(p);
+  return {
+    n: p.name, w: p.w, hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, r: Math.round(p.rtt),
+    c: p.c ? 1 : 0, b: p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
+  };
+}
+let sentTl = null, sentSc = null; // the round clock and team score as last sent
 let lastTick = Date.now();
-const loop = setInterval(() => {
+const loop = setInterval(() => { try { tick(); } catch (err) { logError(`match ${mapId}/${mode}`, err); } }, NET.tickMs);
+function tick() {
   const now = Date.now();
   const dt = Math.min(0.1, (now - lastTick) / 1000);
   lastTick = now;
@@ -1109,31 +1182,46 @@ const loop = setInterval(() => {
   for (const b of bots()) botTick(b, now, dt);
   pickupTick(now);
 
-  const list = [];
+  // The snapshot. What changes all the time (where everybody is and looks) goes out every tick as
+  // bare numbers. Everything else about a player (name, score, weapon, health, ping, clothes...)
+  // goes out only when it changes, and only the fields that did. Somebody who has just come in
+  // (or asked again with 'resync') gets all of it once.
+  const ps = [], changed = [];
+  let all = null; // everything about everybody, made only when somebody needs it
   for (const p of players.values()) {
-    const s = {
-      id: p.id, n: p.name,
-      p: p.p.map(r2), y: r2(p.yaw), pi: r2(p.pitch), w: p.w,
-      hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, r: Math.round(p.rtt),
-    };
-    if (p.c) s.c = 1;
-    if (p.isBot) s.b = 1;
-    const ch = charOf(p);
-    s.ch = ch.id;
-    if (ch.f) s.s = 'f';
-    if (teams) s.tm = p.team;
-    const f = fxBits(p.fx, now);
-    if (f) s.f = f;
-    list.push(s);
+    // a dead player, or one who has not moved or turned since the last tick, is only named
+    const at = p.alive ? [p.id, r2(p.p[0]), r2(p.p[1]), r2(p.p[2]), r2(p.yaw), r2(p.pitch)] : [p.id];
+    const key = at.join();
+    ps.push(key === p.sentAt ? [p.id] : at);
+    p.sentAt = key;
+    p.at = at;
+    const cur = infoOf(p, now), old = p.sent;
+    let d = null;
+    for (const k in cur) if (!old || old[k] !== cur[k]) (d ||= { id: p.id })[k] = cur[k];
+    if (d) changed.push(d);
+    p.sent = cur;
   }
-  const nl = [];
-  for (const n of nades.values()) nl.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2) });
-  const snap = { t: 'snap', ts: now, players: list, nades: nl };
+  const snap = { t: 'snap', ts: now, ps };
+  if (changed.length) snap.m = changed;
+  if (nades.size) {
+    snap.nades = [];
+    for (const n of nades.values()) snap.nades.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2) });
+  }
   // seconds left in the round, or in the break (negative)
-  snap.tl = breakUntil ? -Math.ceil((breakUntil - now) / 1000) : Math.max(0, Math.ceil((roundEnd - now) / 1000));
-  if (teams) snap.sc = teamScore;
-  broadcast(snap);
-}, NET.tickMs);
+  const tl = breakUntil ? -Math.ceil((breakUntil - now) / 1000) : Math.max(0, Math.ceil((roundEnd - now) / 1000));
+  const sc = teams ? teamScore.join() : '';
+  if (tl !== sentTl) snap.tl = sentTl = tl;
+  if (sc !== sentSc) { sentSc = sc; snap.sc = teamScore; }
+  let data = null;
+  for (const p of players.values()) {
+    if (p.ws?.readyState !== 1) continue;
+    if (p.full) {
+      p.full = false;
+      all ||= [...players.values()].map((q) => ({ id: q.id, ...q.sent }));
+      p.ws.send(JSON.stringify({ ...snap, ps: [...players.values()].map((q) => q.at), m: all, tl, sc: teams ? teamScore : undefined }));
+    } else p.ws.send(data ||= JSON.stringify(snap));
+  }
+}
 
 return {
   connect, mapId, mode,
@@ -1142,6 +1230,8 @@ return {
   close(msg) {
     clearInterval(loop);
     for (const p of humans()) { if (msg) send(p.ws, msg); p.ws.close(); }
+    for (const g of away.values()) clearTimeout(g.timer);
+    away.clear();
     players.clear();
   },
 };
@@ -1164,10 +1254,10 @@ function newCode() {
   }
   return null;
 }
-function createRoom(mapId, mode, open) {
+// code: a room that was lost when the server restarted opens again under the code its players have
+function createRoom(mapId, mode, open, code = newCode()) {
   if (rooms.size >= MAX_ROOMS) return null;
-  const code = newCode();
-  if (!code) return null;
+  if (!code || rooms.has(code)) return null;
   const room = {
     code, open, host: '', game: null, timer: null,
     // called whenever somebody joins or leaves: an empty room starts counting down
@@ -1210,14 +1300,30 @@ function refuse(ws, msg) {
   ws.send(JSON.stringify(msg));
   ws.close();
 }
+// A connection that stopped answering (a phone put to sleep, a dropped network) is closed, so its
+// player does not stand in the match as a ghost. Browsers answer these pings by themselves.
+const HEARTBEAT_MS = 20000;
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.alive === false) { ws.terminate(); continue; }
+    ws.alive = false;
+    try { ws.ping(); } catch { /* closing */ }
+  }
+}, HEARTBEAT_MS).unref();
+
 wss.on('connection', (ws, req) => {
-  let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false;
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('message', () => { ws.alive = true; });
+  ws.on('error', () => {}); // an oversized or malformed frame: the socket closes itself, 'close' does the rest
+  let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false, back = false;
   try {
     const q = new URL(req.url, 'http://x').searchParams;
     if (q.get('mode') === 'tdm') mode = 'tdm';
-    if (MAPS[q.get('map')]) { map = q.get('map'); hasMap = true; }
+    if (ownKey(MAPS, q.get('map'))) { map = q.get('map'); hasMap = true; }
     code = q.get('room');
     open = q.get('open') === '1';
+    back = q.get('back') === '1'; // a page that was playing and lost the connection
   } catch { /* defaults */ }
   if (!code) { games[`${map}/${mode}`].connect(ws); return; }
 
@@ -1230,7 +1336,13 @@ wss.on('connection', (ws, req) => {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   const now = Date.now();
   if (blocked(ip, now)) { refuse(ws, { t: 'noroom', room: code, wait: true }); return; }
-  const room = rooms.get(code);
+  let room = rooms.get(code);
+  // The server started again (a new version, or it fell asleep) and forgot the rooms:
+  // the first of the friends to come back opens theirs again, the rest find it by the same code
+  if (!room && back && hasMap && /^\d{4}$/.test(code)) {
+    room = createRoom(map, mode, open, code);
+    if (!room) { missed(ip, now); refuse(ws, { t: 'busy', max: MAX_ROOMS }); return; }
+  }
   if (!room) { missed(ip, now); refuse(ws, { t: 'noroom', room: code }); return; }
   // The page is built for one map: a guest who opened another one is told where the room plays
   if (!hasMap || room.game.mapId !== map) { refuse(ws, { t: 'move', room: code, map: room.game.mapId, mode: room.game.mode }); return; }

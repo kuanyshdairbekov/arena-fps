@@ -102,7 +102,7 @@ export function stepPlayer(s, inp, dt, solids) {
     if (amount < 0) {
       if (v.y < -6.5) { s.landed = -v.y; v.x *= 0.7; v.z *= 0.7; } // the knees take the landing and it costs some speed
       p.y = b.maxY; s.onGround = true;
-    } else p.y = b.minY - h;
+    } else p.y = b.minY - h - 0.001; // a hair below the ceiling: exactly under it, rounding can count as inside it, and the player was thrown out sideways
     v.y = 0;
   };
 
