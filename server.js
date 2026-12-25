@@ -16,6 +16,7 @@ const RESPAWN_MS = NET.respawnMs;
 
 // ---------- static file server ----------
 const ROOTS = {
+  '/vendor/rapier.mjs': path.join(__dirname, 'node_modules', '@dimforge', 'rapier3d-compat', 'dist'), // rag-doll physics
   '/vendor/jsm/': path.join(__dirname, 'node_modules', 'three', 'examples', 'jsm'),
   '/vendor/': path.join(__dirname, 'node_modules', 'three', 'build'),
   '/': path.join(__dirname, 'public'),
@@ -23,6 +24,7 @@ const ROOTS = {
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.mp3': 'audio/mpeg',
   '.jpg': 'image/jpeg',
@@ -44,6 +46,7 @@ const server = http.createServer((req, res) => {
     return res.end("export const SERVER_URL = '';\n");
   }
   if (urlPath === '/health') { res.writeHead(200); return res.end('ok'); }
+  if (urlPath === '/vendor/rapier.mjs') return sendFile(req, res, path.join(ROOTS[urlPath], 'rapier.mjs'), true);
   const prefix = urlPath.startsWith('/vendor/jsm/') ? '/vendor/jsm/' : urlPath.startsWith('/vendor/') ? '/vendor/' : '/';
   const root = ROOTS[prefix];
   const file = path.normalize(path.join(root, urlPath.slice(prefix.length)));
