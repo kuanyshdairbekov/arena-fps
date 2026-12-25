@@ -50,7 +50,7 @@ const choice = {
 };
 // The same rows work before joining (choices are remembered) and in the pause menu, where nothing
 // happens until the player confirms with the button below them
-const SIDES_OF = { villa: ['🏠 Дом (банда)', '🚓 Улица (полиция)'], desert: ['⬆ Север (банда)', '⬇ Юг (полиция)'] };
+const SIDES_OF = { villa: ['🏠 Дом (банда)', '🚓 Улица (полиция)'], desert: ['⬆ Север (банда)', '⬇ Юг (полиция)'], fort: ['⬆ Север (банда)', '⬇ Юг (полиция)'] };
 const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт' };
 const segs = [];
 let pickedMap = MAP.id;
@@ -58,13 +58,13 @@ function syncSetup() {
   for (const f of segs) f();
   ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
   const tb = $('team-seg').querySelectorAll('button');
-  (SIDES_OF[pickedMap] || ['Банда', 'Полиция']).forEach((label, i) => { tb[i].textContent = label; }); // a map without named sides (the Fort) must not stop the game from starting
+  (SIDES_OF[pickedMap] || SIDES_OF.desert).forEach((label, i) => { tb[i].textContent = label; });
   const inGame = !!me.id, moving = inGame && (pickedMap !== MAP.id || (choice.mode === 'tdm') !== teamMode);
   const changed = moving || (inGame && teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
   ui.setup.classList.toggle('changed', changed);
   if (changed) $('apply').textContent = moving
-    ? `Перейти: ${MAP_LABEL[pickedMap]} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    ? `Перейти: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
     : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
 }
 function bindSeg(id, key, store, parse = (v) => v) {
