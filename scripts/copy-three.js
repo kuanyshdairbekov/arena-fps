@@ -13,4 +13,6 @@ const jsm = path.join('node_modules', 'three', 'examples', 'jsm');
 for (const dir of ['postprocessing', 'shaders', 'geometries', 'utils', 'math', 'objects', 'environments', 'loaders']) {
   fs.cpSync(path.join(jsm, dir), path.join(dst, 'jsm', dir), { recursive: true });
 }
-console.log('three.js copied to public/vendor');
+// rag-doll physics (public/ragdoll.js), loaded by the game after a match has started
+fs.copyFileSync(path.join('node_modules', '@dimforge', 'rapier3d-compat', 'dist', 'rapier.mjs'), path.join(dst, 'rapier.mjs'));
+console.log('three.js and rapier copied to public/vendor');

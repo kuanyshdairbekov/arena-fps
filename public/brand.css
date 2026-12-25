@@ -147,6 +147,25 @@ html:not(.loading):not(.intro) #overlay { animation: menu-in .6s ease both; }
 #char-seg button:not(.on):hover { filter: none; }
 #char-note { font-size: 12px; color: var(--dim); }
 #char-note:empty { display: none; }
+/* rooms for friends */
+.room-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.room-line[hidden] { display: none; }
+.room-line .or { color: var(--dim); font-size: 13px; }
+#room-code { width: 92px; font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: .22em; text-align: center; padding: 6px 4px 6px 10px; border: 1px solid var(--line); border-bottom: 2px solid var(--ember); background: rgba(0, 0, 0, .35); color: var(--bone); }
+#room-code::placeholder { color: rgba(242, 234, 217, .3); font-weight: 400; letter-spacing: .06em; font-size: 14px; }
+.room-code { display: flex; flex-direction: column; padding: 4px 16px 6px; border: 1px solid var(--ember); background: rgba(255, 122, 26, .12); }
+.room-code small { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.room-code b { font-family: var(--display); font-size: 30px; line-height: 1; letter-spacing: .2em; color: var(--amber); user-select: text; -webkit-user-select: text; }
+#room-open-seg button { padding: 6px 10px; font-size: 12.5px; }
+#room-list-box { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+#room-list { display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow-y: auto; }
+#room-list .game { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) auto auto; gap: 10px; align-items: center; padding: 5px 6px 5px 12px; border: 1px solid var(--line); background: rgba(242, 234, 217, .04); font-size: 13.5px; }
+#room-list .game b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#room-list .game span { color: var(--dim); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#room-list .game .n { font-variant-numeric: tabular-nums; color: var(--bone); }
+#room-list .game button { padding: 5px 12px; font-size: 13px; }
+#room-list .none { font-size: 13px; color: var(--dim); }
+#room-msg { font-size: 13px; color: var(--amber); min-height: 16px; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
 #bots { display: flex; flex-direction: column; gap: 10px; }
 #bots .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 #bots .note { font-size: 13px; color: var(--dim); line-height: 1.5; }

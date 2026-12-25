@@ -3,9 +3,10 @@ import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, C, leafBox, DOOR, POWERUPS, BO
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT, ZONE_NAME } from './ballistics.js';
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
+import { room, initRoom, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from './room.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
-import { binds, actionOf, keyName, buildKeybindForm } from './keybinds.js';
-import { initAudio, play, setListener, startMusic } from './audio.js';
+import { binds, actionOf, keyName, buildKeybindForm, onBindsChange } from './keybinds.js';
+import { initAudio, play, setListener, playMusic, startAmbience, setSurface, cancelReload, bulletFx, say, cry, announce, myKill, myDeath, setVitals, sting, bindUiSounds, mutes, toggleMute } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -25,6 +26,7 @@ import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { loadSoldiers, needSoldier, wearSkin, driveSkin } from './soldier-skin.js';
 import { SKINS, SKIN, skinFor } from './skins.js';
 import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, startReact, tickReact } from './soldier-anim.js';
+import { loadRagdoll, ragdollDoors, ragdollReady, trackRagdoll, startRagdoll, stepRagdolls, endRagdoll } from './ragdoll.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -89,7 +91,7 @@ function syncSetup() {
   ui.setup.classList.toggle('ingame', inGame);
   ui.setup.classList.toggle('changed', changed);
   if (changed) $('apply').textContent = moving
-    ? `Перейти: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    ? `${room.code ? 'Перенести комнату' : 'Перейти'}: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
     : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
 }
 function bindSeg(id, key, store, parse = (v) => v) {
@@ -110,6 +112,7 @@ function openMap(id) {
   localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
   const u = new URL(location.href);
   u.searchParams.set('map', id);
+  u.searchParams.delete('room'); // a room plays on its own map; picking another one here means a public match
   location.href = u.toString();
 }
 {
@@ -135,6 +138,8 @@ $('apply').onclick = () => {
   // someone who played with bots and nobody else gets the same number of bots over there
   const nb = lastSnap.filter((p) => p.b).length;
   if (nb && lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
+  // a room moves as a whole: the server sends everyone in it to the new map
+  if (room.code) { sendMsg({ t: 'roomset', map: pickedMap, mode: choice.mode }); return; }
   if (ws) { ws.onclose = null; ws.close(); }
   openMap(pickedMap);
 };
@@ -737,6 +742,7 @@ function setDoor(i, open, sound = true) {
   if (!MAP.doors[i]) return;
   doorOpen[i] = open;
   MAP.doors[i].leaves.forEach((l, j) => Object.assign(doorBoxes[i][j], leafBox(l, open)));
+  ragdollDoors(doorBoxes.flat()); // bodies do not fall through a closed door
   if (sound) {
     const c = doorCenter[i];
     play('door', { at: [c[0], 1.2, c[1]], vol: 0.8, maxDist: 35 });
@@ -1066,6 +1072,8 @@ function physics(dt, controls) {
 const remotes = new Map();
 // modelled bodies arrive a moment after the game starts; players already here put them on then
 loadClips();
+// rag-doll physics is a large download and only matters once somebody dies: fetched when the game is already running
+setTimeout(() => loadRagdoll(MAP.boxes, { doors: doorBoxes.flat(),  max: IS_TOUCH || LOW ? 3 : 5 }), 2500);
 loadSoldiers({ low: IS_TOUCH || LOW, ids: choice.chs }).then(() => { for (const r of remotes.values()) dress(r); }).finally(() => stage('soldiers'));
 // puts the modelled body on as soon as its file is here
 function dress(r) { needSoldier(r.ch).then(() => { if (!r.gone) wearSkin(r, r.ch); }); }
@@ -1128,9 +1136,16 @@ function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
     if (!S.death || r.deadT === 0) beginDeath(r);
     if (S.death) {
       r.deadT += dt;
+      if (S.rag) return false; // the physics engine has the body now
       const D = S.death, k = Math.min(1, D.t / 0.25);
       r.rig.rotation.y = D.yaw * k * (2 - k);
       stepDeath(S, dt);
+      // the recorded fall only starts the death: after the first stagger the body really falls
+      if (ragdollReady()) {
+        r.rig.updateWorldMatrix(true, true);
+        trackRagdoll(S, dt);
+        if (D.t >= D.limp && !D.stiff && !startRagdoll(S, r.rig, D.push)) D.stiff = true; // no room for one more: the clip plays out
+      }
       return false;
     }
   } else if (S && S.death) finishDeath(r);
@@ -1216,7 +1231,7 @@ function deathCam(dt, now) {
   animateRemote(r, dt);
   // look at the body where it really is (a fall carries it a step or two)
   const hips = r.skinned && r.skinned.B.Hips;
-  if (hips) { hips.getWorldPosition(camLook); camLook.y = Math.max(camLook.y, me.pos.y + 0.25); } else camLook.set(me.pos.x, me.pos.y + 0.5, me.pos.z);
+  if (hips) { hips.getWorldPosition(camLook); camLook.y += 0.15; } else camLook.set(me.pos.x, me.pos.y + 0.5, me.pos.z);
   const t = (now - K.at) / 1000, out = Math.min(1, t / 0.9), ease = out * out * (3 - 2 * out);
   const dist = 1.0 + 2.3 * ease, up = 0.4 + 1.35 * ease;
   // drifts slowly around the body, but never towards a wall
@@ -1285,6 +1300,13 @@ function beginDeath(r) {
   if (!pick || !startDeath(S, pick, Math.max(1.15, clipSeconds(pick) / 2.3))) { S.death = null; return; }
   S.death.yaw = yaw;
   S.death.travel = Math.max(0.1, Math.min(1, (space - 0.45) / 1.45)); // how much of the clip's own travel fits
+  S.death.limp = blast ? 0.12 : 0.3; // seconds of the clip before the body goes limp
+  S.death.push = h.wx !== undefined ? { dir: new THREE.Vector3(h.wx, 0, h.wz), zone: h.zone, w: h.w } : null;
+  if (S.death.push) {
+    // shot towards a window sill, a railing or a parapet with open air above it: the body goes over
+    const p = r.group.position, low = traceWorld(solids, [p.x, p.y + 0.5, p.z], [h.wx, 0, h.wz], 1.0, 0).t, high = traceWorld(solids, [p.x, p.y + 1.5, p.z], [h.wx, 0, h.wz], 2.2, 0).t;
+    S.death.push.over = low < 0.95 && high > 2.1;
+  }
   r.deadT = 1e-4;
   r.tag.visible = false;
   // the weapon stays in the hand on the way down
@@ -1293,6 +1315,7 @@ function beginDeath(r) {
 }
 function finishDeath(r) {
   const S = r.skinned;
+  endRagdoll(S);
   endDeath(S);
   if (S.gun) { const { g, p, q, s } = S.gun; r.aim.add(g); g.position.copy(p); g.quaternion.copy(q); g.scale.copy(s); S.gun = null; }
   r.rig.rotation.set(0, 0, 0); r.tag.visible = true; r.deadT = 0;
@@ -1302,7 +1325,7 @@ function pushOn(r, from) {
   if (!from) return null;
   const dx = r.group.position.x - from[0], dz = r.group.position.z - from[2], len = Math.hypot(dx, dz) || 1;
   const s = Math.sin(r.group.rotation.y), c = Math.cos(r.group.rotation.y);
-  return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len };
+  return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len, wx: dx / len, wz: dz / len };
 }
 // Boosts on other players: a coloured glow for Rage and Speed; an invisible player is a faint
 // shimmer that shows up for a moment when they fire
@@ -1390,6 +1413,7 @@ function sampleRemote(r, rt) {
 const fx = [];
 const sparkGeo = new THREE.SphereGeometry(0.05, 6, 6);
 function tracer(from, to, color = 0xffe08a, life = 0.08) {
+  bulletFx(from, to);
   if (document.hidden || fx.length > 150) return; // nothing to see; don't pile up effects
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]),
     new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
@@ -1719,20 +1743,44 @@ const posOf = (id) => {
   return r ? [r.group.position.x, r.group.position.y + 1, r.group.position.z] : null;
 };
 
+// ---- Voices and the announcer: who speaks, and what a kill or the end of a round sounds like ----
+const whoOf = (id) => ({ id, skin: id === me.id ? (myChar().f ? 'f' : 'm') : remotes.get(id)?.skin || 'm' });
+let firstBlood = false; // armed when a round starts in front of us
+function killSound(m) {
+  const own = m.killer === m.victim, vp = posOf(m.victim);
+  if (m.victim === me.id) { cry(whoOf(me.id), 'death'); myDeath(); }
+  else if (vp) cry(whoOf(m.victim), 'death', { at: vp });
+  if (firstBlood && !own) { firstBlood = false; announce('firstblood'); }
+  if (own) return;
+  if (m.killer === me.id) { myKill(m.head); say(whoOf(me.id), 'kill', { chance: 0.4 }); }
+  else { const kp = posOf(m.killer); if (kp) say(whoOf(m.killer), 'kill', { at: kp, chance: 0.5 }); }
+}
+function endSound(m) {
+  const draw = m.winner === -1 || m.winner == null;
+  const won = !draw && (m.mode === 'tdm' ? me.team === m.winner : m.winner === me.id);
+  sting(won || draw ? 'victory' : 'defeat');
+  announce(draw ? 'draw' : won ? 'victory' : 'defeat');
+}
+
 // ================= Networking =================
 let movedBots = null;
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
 
+function serverUrl() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  return new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`;
+}
 function connect() {
   myName = ui.name.value.trim().slice(0, 16) || 'Player';
   localStorage.setItem('arena-name', myName);
   ui.status.textContent = '';
-  window.__load?.wait('Подключаемся к серверу', 'Входим в матч');
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = new URL(new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`);
+  window.__load?.wait('Подключаемся к серверу', room.want === 'new' ? 'Создаём комнату' : room.want ? `Входим в комнату ${room.want}` : 'Входим в матч');
+  const url = new URL(serverUrl());
   url.searchParams.set('mode', choice.mode);
   url.searchParams.set('map', MAP.id);
+  if (room.want) url.searchParams.set('room', room.want);
+  if (room.want === 'new' && room.open) url.searchParams.set('open', '1');
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: 'join', name: myName, ch: choice.chs, look: choice.look, team: choice.team }));
@@ -1747,12 +1795,20 @@ function connect() {
   ws.onerror = () => { window.__load?.wait(null); ui.status.textContent = 'Не удалось подключиться к серверу'; };
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
 }
+// The server did not let me into a room: back to the menu, ready to try again
+function leaveServer(text) {
+  window.__load?.wait(null);
+  if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); ws = null; }
+  roomFailed(text);
+  if (document.pointerLockElement) document.exitPointerLock();
+  showMenu();
+}
 // Which side I play for: hands, menu line and the goal on screen
 function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
   myHands();
-  ui.sub.textContent = `${MAP.name} · ${teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : 'все против всех'}`;
+  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : 'все против всех'}`;
   if (!teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
@@ -1766,12 +1822,31 @@ function onMessage(m) {
       window.__load?.wait(null);
       me.id = m.id;
       teamMode = m.mode === 'tdm';
+      choice.mode = m.mode;
+      if (m.room) {
+        if (room.want === 'new') killfeed(`<span style="opacity:.9">${m.open ? 'Открытая комната создана: она видна всем в списке игр' : `Закрытая комната создана. Код для друзей: <b>${m.room}</b> (он есть в меню)`}</span>`);
+        roomJoined(m.room, MAP.id, m.open);
+      } else inPublic();
       joinSide(teamMode ? m.team : null);
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       (m.dr || []).forEach((o, i) => setDoor(i, !!o, false));
       (m.lf || []).forEach((t, i) => { if (i < liftStart.length) liftStart[i] = t; });
       for (const b of pendingBots.splice(0)) sendMsg(b);
       syncSetup();
+      break;
+    // Rooms: the room plays on another map (or was just moved there), so the page opens it
+    case 'move':
+      ws.onclose = null;
+      localStorage.setItem('arena-mode', m.mode);
+      localStorage.setItem('arena-map', m.map);
+      try { sessionStorage.setItem('arena-room-note', m.by ? `${m.by} перенёс комнату: ${MAP_LABEL[m.map] || m.map}. Нажмите «Играть»` : `Комната ${m.room} играет на карте «${MAP_LABEL[m.map] || m.map}». Нажмите «Играть»`); } catch { /* storage is off */ }
+      openRoom(m.room, m.map);
+      break;
+    case 'noroom': case 'full': case 'busy':
+      leaveServer(m.t === 'full' ? `В комнате ${m.room} нет мест (до ${m.max} человек)`
+        : m.t === 'busy' ? 'Сейчас открыто слишком много комнат. Попробуйте через пару минут'
+          : m.wait ? 'Слишком много попыток. Подождите минуту'
+            : `Комнаты ${m.room} нет: проверьте код. Пустая комната закрывается через 10 минут`);
       break;
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; aiming = false; me.nadeAiming = false; }
@@ -1783,19 +1858,20 @@ function onMessage(m) {
     case 'lift':
       if (LIFTS[m.i]) { liftStart[m.i] = m.ts; play('lift', { at: [LIFTS[m.i].x, LIFTS[m.i].y0 + 1, LIFTS[m.i].z], vol: 1, maxDist: 40 }); }
       break;
-    case 'end': showEndScreen(m); break;
+    case 'end': showEndScreen(m); endSound(m); break;
     case 'round':
       hideEndScreen();
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       liftStart.fill(0);
       for (const [id, k] of rocketObjs) { dropRocket(k); rocketObjs.delete(id); }
       killfeed('<span style="opacity:.85">Новый раунд!</span>');
+      firstBlood = true; play('horn', { vol: 0.7 }); announce('start');
       break;
     case 'rf': {
       const mine = m.id === me.id && localRockets.get(m.k);
       if (mine) { localRockets.delete(m.k); rocketObjs.set(m.n, mine); break; }
       if (!rocketObjs.has(m.n) && m.p && m.v) rocketObjs.set(m.n, addRocket(m.p, m.v));
-      play('shotgun', { at: m.p, vol: 1, rate: 0.6, maxDist: 120 });
+      play('rpg', { at: m.p, vol: 1, maxDist: 120 });
       break;
     }
     case 'rx': {
@@ -1819,7 +1895,7 @@ function onMessage(m) {
       if (m.kind === 'mega') { play('power', { vol: 0.9 }); me.hp = m.hp; toast(`Мегаздоровье: +${BOOST.megaHp}`); break; }
       if (POWERUPS[m.kind]) {
         const d = POWERUPS[m.kind];
-        play('power', { vol: 1 });
+        play('power', { vol: 1 }); if (m.kind === 'quad') announce('quad');
         me.fx[m.kind] = performance.now() + d.ms;
         toast(`${d.name}: ${d.hint}, ${d.ms / 1000} с`);
         break;
@@ -1853,6 +1929,7 @@ function onMessage(m) {
         refillAmmo();
         damage.reset();
         ui.center.textContent = '';
+        play('respawn', { vol: 0.5 }); say(whoOf(me.id), 'go', { chance: 0.3 });
       } else {
         damage.respawned(m.id);
         const r = remotes.get(m.id);
@@ -1865,7 +1942,7 @@ function onMessage(m) {
       clockOffset = clockOffset === null || off < clockOffset ? off : clockOffset + (off - clockOffset) * 0.02;
       lastSnap = m.players;
       if (m.sc) teamScore = m.sc;
-      if (Number.isFinite(m.tl)) timeLeft = m.tl;
+      if (Number.isFinite(m.tl)) { if (m.tl <= 60 && m.tl > 50 && timeLeft > 60) announce('minute'); timeLeft = m.tl; }
       const seen = new Set();
       for (const p of m.players) {
         seen.add(p.id);
@@ -1918,7 +1995,7 @@ function onMessage(m) {
       const mine = m.id === me.id && localNades.get(m.k);
       if (mine) { localNades.delete(m.k); nadeObjs.set(m.n, mine); break; }
       if (!nadeObjs.has(m.n) && m.p && m.v) nadeObjs.set(m.n, addNade(m.p, m.v));
-      if (m.id !== me.id) { const p = posOf(m.id); if (p) play('pin', { at: p, vol: 0.7 }); }
+      if (m.id !== me.id) { const p = posOf(m.id); if (p) { play('pin', { at: p, vol: 0.7 }); say(whoOf(m.id), 'nade', { at: p, chance: 0.7 }); } }
       break;
     }
     case 'boom': {
@@ -1936,11 +2013,16 @@ function onMessage(m) {
         damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
+      if (m.target !== me.id && m.hp > 0) { // the one who was hit: a thud, a grunt, and a call for help when badly hurt
+        const p = posOf(m.target);
+        if (p) { play('flesh', { at: p, vol: 0.9, maxDist: 30 }); if (m.hp <= 35) say(whoOf(m.target), 'hurt', { at: p, chance: 0.5 }); cry(whoOf(m.target), 'pain', { at: p }); }
+      }
       if (m.target === me.id) {
         me.hp = m.hp;
         if (m.by !== me.id) damage.add('in', m.by, nameOf(m.by), m.d, m.head);
         flashScreen(ui.dmg, 1, 0.5);
         play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
+        if (m.hp > 0) { play('flesh', { vol: 0.8 }); cry(whoOf(me.id), 'pain'); }
       }
       break;
 
@@ -1949,6 +2031,7 @@ function onMessage(m) {
       killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
       const vr = remotes.get(m.victim);
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
+      killSound(m);
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
         me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
@@ -1989,7 +2072,7 @@ function switchTo(w) {
   if (w === 'grenade' && me.nades <= 0) return;
   me.prevW = me.w;
   me.w = w;
-  me.reloading = false;
+  me.reloading = false; cancelReload(); play('draw', { vol: 0.5 });
   me.switchEnd = performance.now() + 350;
   if (WEAPONS[w].type !== 'gun') aiming = false;
   semiLatch = true;
@@ -2007,7 +2090,7 @@ function startReload(now = performance.now()) {
   me.reloading = true;
   me.reloadEnd = now + def.reloadMs;
   aiming = false;
-  play('reload', { vol: 0.6 });
+  play('reload_' + me.w, { vol: 0.6 }); say(whoOf(me.id), 'reload', { chance: 0.35 });
 }
 
 function aimDir() {
@@ -2106,7 +2189,7 @@ function fireRocket(def, origin, base, spread) {
     const off = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.4, Math.random() - 0.5).multiplyScalar(0.8);
     puff(back, 0xcfc9bf, { t: 1.4, max: 1.4, base: 0.8, grow: 2, op: 0.5, off });
   }
-  play('shotgun', { vol: 0.9, rate: 0.6 });
+  play('rpg', { vol: 0.9 });
   if (me.ammo[me.w] === 0) startReload(performance.now() + 250);
 }
 
@@ -2204,6 +2287,7 @@ function throwNade(now) {
   const k = nadeToken++;
   localNades.set(k, addNade(o, v));
   sendMsg({ t: 'nade', o, v, k });
+  say(whoOf(me.id), 'nade', { chance: 0.6 });
   if (me.quickFrom) {
     const back = me.quickFrom;
     me.quickFrom = null;
@@ -2304,9 +2388,20 @@ function hideMenu() {
   ui.overlay.style.display = 'none';
 }
 
+// Sound stays locked until the first tap or key press. From then on the menu has its music and
+// every button clicks; the map's own track takes over when the match starts.
+setSurface(MAP.steps);
+bindUiSounds();
+const unlockAudio = () => {
+  removeEventListener('pointerdown', unlockAudio, true); removeEventListener('keydown', unlockAudio, true);
+  initAudio(); // the menu theme and the intro sting wait for this (menu.js)
+};
+addEventListener('pointerdown', unlockAudio, true);
+addEventListener('keydown', unlockAudio, true);
+
 ui.play.onclick = () => {
   initAudio();
-  if (MAP.music && settings.music > 0) startMusic(MAP.music);
+  playMusic(MAP.music); startAmbience(MAP.id);
   if (!ws) connect();
   if (IS_TOUCH) {
     enterMobileFullscreen();
@@ -2316,6 +2411,7 @@ ui.play.onclick = () => {
   }
 };
 ui.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.play.click(); });
+initRoom(() => ui.play.click(), serverUrl());
 // Bots: added on the server, shared by everyone in the match
 const pendingBots = [];
 function botCommand(msg) {
@@ -2341,6 +2437,8 @@ buildKeybindForm($('controls'));
 
 document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH) return;
+  // the mouse was captured after the server had already turned me away from a room
+  if (isLocked() && !ws) { document.exitPointerLock(); return; }
   if (isLocked()) hideMenu(); else showMenu();
 });
 
@@ -2363,6 +2461,17 @@ document.addEventListener('mousemove', (e) => {
   look(dx, dy, 0.0022 * settings.sens);
 });
 // Keys and mouse buttons go through the same bindings (keybinds.js)
+// Voice switches: a small panel shows the key of each and whether it is on
+const MUTE_OF = { muteOwn: 'own', muteOthers: 'others', muteAll: 'all' };
+const MUTE_LABEL = { muteOwn: 'мой голос', muteOthers: 'голоса других', muteAll: 'все голоса' };
+function drawMutes() {
+  $('voicekeys').innerHTML = Object.keys(MUTE_OF).map((a) => {
+    const off = mutes[MUTE_OF[a]] || (a !== 'muteAll' && mutes.all);
+    return `<div class="${off ? 'off' : ''}"><b>${esc(keyName(binds[a]))}</b>${MUTE_LABEL[a]}<i>${off ? 'выкл' : 'вкл'}</i></div>`;
+  }).join('');
+}
+drawMutes(); onBindsChange(drawMutes);
+
 function pressInput(code, repeat) {
   keys.add(code);
   const a = actionOf(code);
@@ -2374,6 +2483,7 @@ function pressInput(code, repeat) {
   else if (a === 'use') { if (!repeat) useDoor(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);
   else if (a === 'score') scoreboardOpen = true;
+  else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
   else if (a.startsWith('slot')) {
     const n = Number(a.slice(4));
     const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);
@@ -2513,7 +2623,7 @@ function updateHUD(now, dt) {
   if (scoreboardOpen) {
     const people = lastSnap.filter((p) => !p.b).length;
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
-    setHTML(ui.sbStats, `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
+    setHTML(ui.sbStats, `${room.code ? `<span>Комната <b>${room.code}</b></span>` : ''}<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${lastSnap.length - people}</b></span>`
       + (teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${teamScore[1]}</b></span>` : '')
       + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : ''));
@@ -2555,6 +2665,7 @@ function frame(tick) {
   // step by the display's own clock: the moment this callback happens to run jitters by milliseconds
   const at = tick ?? now, dt = Math.min(Math.max(0, at - lastFrame) / 1000, 0.05);
   lastFrame = at;
+  stepRagdolls(dt); // bodies that are falling
 
   // Touch look
   if (touch.lookDX || touch.lookDY) {
@@ -2564,6 +2675,7 @@ function frame(tick) {
 
   updateLifts();
   if (me.alive) physics(dt, playing);
+  if (me.landed) play('land', { vol: Math.min(1, me.landed / 14) });
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
   { // the view follows the recoil pattern: up quickly with each shot, back down as the gun settles
@@ -2600,6 +2712,7 @@ function frame(tick) {
     camera.updateProjectionMatrix();
   }
   setListener(camera.position, me.yaw);
+  setVitals(me.hp, me.alive || me.seq === 0);
   scene.userData.sky.position.copy(camera.position);
 
   // Viewmodel
@@ -2666,7 +2779,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

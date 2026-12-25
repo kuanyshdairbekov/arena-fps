@@ -263,6 +263,8 @@ export const DESERT = {
   id: 'desert',
   name: 'Пустыня',
   theme: 'desert',
+  music: '/music/desert.mp3',
+  steps: 'sand',
   groundKind: 'sand',
   teamNames: ['Террористы', 'Спецназ'],
   teamGoals: ['Вы террористы: держите северный берег канала', 'Вы спецназ: пробейтесь с южного берега'],

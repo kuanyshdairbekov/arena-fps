@@ -11,10 +11,11 @@ export const BRAND = {
   authorLatin: 'Kuanysh Dairbekov',
   year: 2026,
   version: '1.0',
-  // Music and interface sounds plug in here: put a file in /music or /sounds and give its address.
-  // Empty means silence. The menu theme loops while the menu is open before a match;
-  // the intro sting plays once with the studio logo (browsers allow it only after a first tap or key).
-  music: { intro: null, menu: null },
+  // Music: names from TRACKS and STINGS in audio.js (or a file address for the theme). Empty means silence.
+  // The menu theme loops while the menu is open before a match; the intro sting plays once with the
+  // studio logo (browsers allow it only after a first tap or key).
+  music: { intro: 'intro', menu: 'menu' },
+  // Buttons already click and tick by themselves. These are for the rest: 'click', 'hover' or null.
   sounds: { hover: null, click: null, back: null },
 };
 
