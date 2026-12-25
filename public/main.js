@@ -12,12 +12,14 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDesertProps } from './props-desert.js';
 import { buildVillaProps } from './props-villa.js';
+import { loadModelProps } from './props-models.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
 import { createRadar } from './radar.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
+import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -582,6 +584,7 @@ const villa = DESERT_LOOK ? null : buildVillaProps(scene, MAP, { surfaceMat, sca
 if (villa) for (const w of waterMeshes) { const uv = w.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 2); w.material = villa.waterMat(0x2f93ad, 0.62); }
 waterMeshes.forEach((w, i) => gfx.setWaterLevel(i, MAP.id === 'villa' ? -0.45 : w.userData.y)); // for the light patterns under water
 const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
+loadModelProps(scene, MAP.models, { low: IS_TOUCH || LOW }); // not awaited: furniture appears when it has loaded
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {
@@ -780,6 +783,8 @@ function physics(dt, controls) {
 
 // ================= Remote players =================
 const remotes = new Map();
+// modelled bodies arrive a moment after the game starts; players already here put them on then
+loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); });
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
@@ -810,7 +815,7 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
   const side = sideOf(id, team), col = new THREE.Color(TEAM_COLOR[side]);
-  const { legs, torso, accent, look: person } = buildPerson(rig, col, skin, id, side);
+  const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, id, side);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
   const guns = {};
@@ -822,15 +827,21 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
   group.visible = false;
   scene.add(group);
   const r = {
-    group, rig, torso, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
-    sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(),
+    group, rig, torso, head, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
+    sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(), side,
   };
   initGait(r);
+  wearSkin(r, skin, side);
   remotes.set(id, r);
   return r;
 }
 // Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
 function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
+  const strike = poseRemote(r, dt, vx, vz, air);
+  driveSkin(r); // the modelled body follows the figure
+  return strike;
+}
+function poseRemote(r, dt, vx, vz, air) {
   if (!r.alive) { animateDeath(r, dt); return false; }
   if (r.fall) resetDeath(r); // back on their feet after a respawn
   if (r.sw) {
@@ -1981,7 +1992,7 @@ function frame(tick) {
     r.drawY = Math.abs(lift) > 0.6 ? s.p[1] : r.drawY === undefined ? s.p[1] : r.drawY + lift * (1 - Math.exp(-(r.inAir ? 45 : 16) * dt));
     r.group.position.set(s.p[0], r.drawY, s.p[2]);
     r.group.rotation.y = s.y;
-    r.aim.rotation.x = s.pi;
+    r.pitch = s.pi;
     if (r.shownW !== r.w) {
       for (const w of WEAPON_ORDER) r.guns[w].visible = w === r.w;
       if (r.w) poseArms(r.arms, r.w);

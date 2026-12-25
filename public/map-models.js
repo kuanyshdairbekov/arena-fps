@@ -1,0 +1,41 @@
+// Modelled props (furniture, street clutter) shared by the maps. A map says where each one stands;
+// here is how big it is. The server only sees the collision box, the page draws the model from
+// /models/props/<name>.glb (props-models.js), stretched to exactly this box.
+// [width, height, depth] in metres with the front of the prop towards +z.
+export const MODEL_SIZE = {
+  armchair: [0.95, 0.93, 0.95],
+  piano: [1.45, 1.07, 2.1],
+  chair: [0.52, 0.97, 0.59],
+  plant: [0.96, 1.5, 0.81],
+  clock: [0.65, 2.2, 0.45],
+  fridge: [0.92, 1.85, 0.85],
+  wardrobe: [1.35, 2.1, 0.76],
+  barrel: [0.72, 0.96, 0.78],
+  tyres: [0.7, 0.9, 0.7],
+  statue: [0.67, 2.4, 0.63],
+  cart: [2.3, 1.3, 1.41],
+  pots: [1.14, 0.9, 1.12],
+  coffee: [1.15, 0.48, 0.6],
+  lamp: [0.58, 1.6, 0.58],
+  dresser: [1.08, 1.2, 0.65],
+  bench: [1.47, 0.95, 0.83],
+  workbench: [1.66, 1.15, 1.1],
+  stove: [0.71, 1.1, 0.57],
+};
+// Part of the footprint that stops you, where the model is mostly air (leaves)
+const CORE = { plant: 0.42, lamp: 0.5 };
+
+// Returns place(name, x, z, { turn, y, solid, size }) for one map.
+//   turn: quarter turns about the vertical (0 = front towards +z, 1 = towards +x, 2 = -z, 3 = -x)
+//   solid: false for things you walk through (chairs tucked under a table, small plants)
+//   size: scale of the whole prop
+// box(x0, x1, y0, y1, z0, z1) adds the collision box and returns nothing we need.
+export function modelPlacer(models, box) {
+  return (name, x, z, { turn = 0, y = 0, solid = true, size = 1 } = {}) => {
+    const [w, h, d] = MODEL_SIZE[name].map((v) => v * size);
+    const bw = turn % 2 ? d : w, bd = turn % 2 ? w : d;
+    const k = (CORE[name] || 1) / 2;
+    if (solid) box(x - bw * k, x + bw * k, y, y + h, z - bd * k, z + bd * k);
+    models.push({ name, x, y, z, turn, w, h, d });
+  };
+}

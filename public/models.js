@@ -208,22 +208,29 @@ function rail(g, w, y, z0, z1, x = 0) {
 }
 const screw = (g, x, y, z, r = 0.0042) => { const s = Math.sign(x) || 1; g.add(cyl(r, r, 0.002, MAT.steel, x, y, z, 'x', 10), box(0.0024, 0.0012, r * 1.5, MAT.hole, x + s * 0.0002, y, z)); };
 
-// Hand closed round a grip, four jointed fingers and a thumb; the sleeve runs back out of view
+// Hand closed round a grip; the sleeve runs back out of view. The sculpted fist comes from
+// hands.glb (tools/blender/build_hand.py); without it the hand is built from jointed fingers.
+let HAND = null;
 function arm(x, y, z, side = 1, yaw = 0.35, pitch = 0.25) {
   const a = new THREE.Group(), s = side;
-  const palm = rbox(0.034, 0.088, 0.082, MAT.glove, s * 0.026, 0, 0.012, 0.016); a.add(palm);
-  a.add(sph(0.026, MAT.glove, s * 0.012, 0.012, 0.042, 1.1, 1.2, 1));             // heel of the thumb
-  for (let i = 0; i < 4; i++) {
-    const fy = 0.033 - i * 0.0215, r = [0.0108, 0.0114, 0.0108, 0.0094][i], l = [0.96, 1.05, 1, 0.86][i];
-    const p = [[s * 0.036, fy, -0.02], [s * 0.031, fy - 0.001, -0.054 * l], [-s * 0.004, fy - 0.003, -0.066 * l], [-s * 0.027, fy - 0.004, -0.046]];
-    a.add(bone(p[0], p[1], r * 1.08, MAT.glove), bone(p[1], p[2], r, MAT.glove), bone(p[2], p[3], r * 0.93, MAT.glove));
-    a.add(sph(r * 1.2, MAT.gloveDark, s * 0.0375, fy, -0.022, 0.9, 1, 1.15));      // knuckle
-  }
-  a.add(bone([s * 0.004, 0.036, 0.034], [-s * 0.027, 0.042, 0.006], 0.0135, MAT.glove), bone([-s * 0.027, 0.042, 0.006], [-s * 0.031, 0.036, -0.026], 0.0115, MAT.glove));
-  a.add(sph(0.03, MAT.glove, s * 0.016, -0.002, 0.048));                           // wrist joint
   const f = new THREE.Group(); a.add(f); a.userData.fore = f;                      // forearm, may turn on its own
-  f.add(cyl(0.031, 0.034, 0.06, MAT.glove, s * 0.014, -0.004, 0.072));
-  f.add(cyl(0.039, 0.036, 0.022, MAT.gloveDark, s * 0.012, -0.006, 0.096));        // strap
+  if (HAND) {
+    a.add(mesh(side > 0 ? HAND.R : HAND.L, MAT.hand));
+    f.position.set(s * 0.02, 0.012, -0.034); f.scale.set(1.12, 1.12, 1);              // the cuff swallows the wrist
+  } else {
+    const palm = rbox(0.034, 0.088, 0.082, MAT.glove, s * 0.026, 0, 0.012, 0.016); a.add(palm);
+    a.add(sph(0.026, MAT.glove, s * 0.012, 0.012, 0.042, 1.1, 1.2, 1));             // heel of the thumb
+    for (let i = 0; i < 4; i++) {
+      const fy = 0.033 - i * 0.0215, r = [0.0108, 0.0114, 0.0108, 0.0094][i], l = [0.96, 1.05, 1, 0.86][i];
+      const p = [[s * 0.036, fy, -0.02], [s * 0.031, fy - 0.001, -0.054 * l], [-s * 0.004, fy - 0.003, -0.066 * l], [-s * 0.027, fy - 0.004, -0.046]];
+      a.add(bone(p[0], p[1], r * 1.08, MAT.glove), bone(p[1], p[2], r, MAT.glove), bone(p[2], p[3], r * 0.93, MAT.glove));
+      a.add(sph(r * 1.2, MAT.gloveDark, s * 0.0375, fy, -0.022, 0.9, 1, 1.15));      // knuckle
+    }
+    a.add(bone([s * 0.004, 0.036, 0.034], [-s * 0.027, 0.042, 0.006], 0.0135, MAT.glove), bone([-s * 0.027, 0.042, 0.006], [-s * 0.031, 0.036, -0.026], 0.0115, MAT.glove));
+    a.add(sph(0.03, MAT.glove, s * 0.016, -0.002, 0.048));                           // wrist joint
+    f.add(cyl(0.031, 0.034, 0.06, MAT.glove, s * 0.014, -0.004, 0.072));
+    f.add(cyl(0.039, 0.036, 0.022, MAT.gloveDark, s * 0.012, -0.006, 0.096));        // strap
+  }
   // forearm in a sleeve, wider to the elbow, with folds
   f.add(cyl(0.06, 0.042, 0.55, MAT.sleeve, s * 0.006, -0.012, 0.385));
   f.add(mesh(new THREE.TorusGeometry(0.0425, 0.0034, 6, 22), MAT.sleeve, s * 0.008, -0.011, 0.112));  // hem
@@ -529,33 +536,83 @@ export function nadeMesh() {
   return g;
 }
 
-// Modelled guns (made by tools/blender/build_rifle.py): textured meshes `body`, `mag` and `far`,
-// a light copy for other players. A gun whose file does not load keeps its built-in shape.
+// Modelled guns (made by tools/blender/build_rifle.py and build_gun.py): textured meshes `body`,
+// one per moving part (`mag`, `bolt`, `pump`) and `far`, a light copy for other players.
+// A gun whose file does not load keeps its built-in shape.
 const GLB = {};
+// metal: full metal turns a dark finish into chrome.  tint: darkens a finish that came out too pale.  relief: generated relief is too strong up close.
+// info: muzzle, hands and grips where they differ from the built-in shape.  view: the same for VM_POSE.
+// fit(g, parts): built-in pieces the model needs around its moving parts.
+const MODELLED = {
+  rifle: {
+    metal: 0.65, relief: 0.6,
+    fit(g) { g.add(cyl(0.0012, 0.0009, 0.014, MAT.blued, 0, 0.058, -0.592, 'y', 8)); }, // front sight post, tip at y = 0.065
+  },
+  pistol: {
+    metal: 0.8, relief: 0.6, view: { ads: [0, -0.0655, -0.34] },
+    info: { muzzle: [0, 0.05, -0.175], hands: () => [arm(0.0, -0.046, 0.04, 1, 0.3), arm(-0.022, -0.062, 0.043, -1, 0.5, 0.2)], grip: [[0, -0.046, 0.04], [-0.01, -0.056, 0.04]] },
+    fit(g, parts) { // the magazine body inside the grip, seen when it drops out
+      const body = rbox(0.016, 0.085, 0.03, MAT.steel, 0, -0.042, 0.036, 0.003); body.rotation.x = -0.33; parts.mag.add(body);
+    },
+  },
+  shotgun: {
+    metal: 0.3, relief: 0.6, tint: 0.55, view: { ads: [0, -0.052, -0.3] },
+    info: { muzzle: [0, 0.025, -0.63], hands: () => [arm(0.0, -0.1, 0.137, 1), arm(-0.008, -0.044, -0.32, -1, 0.55, 0.32)], grip: [[0, -0.1, 0.135], [0, -0.03, -0.32]] },
+    fit(g) { g.add(cyl(0.0125, 0.0125, 0.25, MAT.gunSteel, 0, -0.02, -0.31)); }, // magazine tube, seen when the pump is back
+  },
+  sniper: {
+    metal: 0.35, relief: 0.6, tint: 0.7, drop: ['bolt'],
+    info: { muzzle: [0, -0.002, -0.87], hands: () => [arm(0.0, -0.145, 0.138, 1), arm(-0.006, -0.062, -0.3, -1, 0.55, 0.3)], grip: [[0, -0.14, 0.135], [0, -0.05, -0.3]] },
+    fit(g, parts) { parts.mag.userData.grab = [-0.004, -0.19, -0.06]; },
+  },
+};
 export async function loadGunModels({ low = false } = {}) {
+  let loader;
   try {
     // imported here, not at the top: if the loader is missing, the game still starts
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    const { scene } = await new GLTFLoader().loadAsync(`/models/rifle${low ? '-low' : ''}.glb`);
-    const part = (n) => { const o = scene.getObjectByName(n); if (!o?.isMesh) throw new Error(`rifle.glb: no mesh ${n}`); return o; };
-    const m = part('body').material; // shared by all parts
-    m.normalScale.setScalar(0.6); // generated relief is too strong up close
-    m.metalness = 0.65; // full metal turns the dark finish into chrome
-    GLB.rifle = { body: part('body'), mag: part('mag'), far: part('far') };
-  } catch (e) { console.warn('gun models', e); }
+    loader = new GLTFLoader();
+  } catch (e) { console.warn('gun models', e); return; }
+  try {
+    const { scene } = await loader.loadAsync(`/models/hands${low ? '-low' : ''}.glb`);
+    const L = scene.getObjectByName('handL'), R = scene.getObjectByName('handR');
+    if (!L?.isMesh || !R?.isMesh) throw new Error('hands.glb: no mesh handL or handR');
+    // only the shape and its relief: the colour is the character's skin or glove (applyHands)
+    MAT.hand = std({ color: MAT.glove.color.getHex(), roughness: 0.62, normalMap: L.material.normalMap });
+    HAND = { L: L.geometry, R: R.geometry };
+  } catch (e) { console.warn('hand model', e); }
+  await Promise.all(Object.entries(MODELLED).map(async ([w, M]) => {
+    try {
+      const { scene } = await loader.loadAsync(`/models/${w}${low ? '-low' : ''}.glb`);
+      const parts = {};
+      scene.traverse((o) => { if (o.isMesh) parts[o.name] = o; });
+      if (!parts.body || !parts.far) throw new Error(`${w}.glb: no mesh body or far`);
+      const m = parts.body.material; // shared by all parts
+      m.normalScale.setScalar(M.relief); m.metalness = M.metal;
+      if (M.tint) m.color.setScalar(M.tint);
+      GLB[w] = parts;
+    } catch (e) { console.warn('gun model', w, e); }
+  }));
 }
-// Swaps the built-in shape for the modelled one; hands, grips and the moving bolt stay
+// Swaps the built-in shape for the modelled one; hands and grips stay.
+// A moving part the model has no mesh for keeps its built-in shape, unless the model drops it.
 function useModel(w, g, info) {
   const M = GLB[w];
   if (!M) return info;
-  const { mag, bolt } = info.parts;
-  for (const c of [...g.children]) if (c !== mag && c !== bolt) g.remove(c);
-  mag.clear();
-  const body = M.body.clone(), clip = M.mag.clone();
-  clip.position.sub(mag.position); // authored in gun space, the magazine moves around its own origin
-  g.add(body); mag.add(clip);
-  if (w === 'rifle') g.add(cyl(0.0012, 0.0009, 0.014, MAT.blued, 0, 0.058, -0.592, 'y', 8)); // front sight post, tip at y = 0.065
-  return info;
+  const D = MODELLED[w], moving = Object.entries(info.parts);
+  for (const c of [...g.children]) if (!moving.some(([, p]) => p === c)) g.remove(c);
+  g.add(M.body.clone());
+  for (const [name, part] of moving) {
+    if (!M[name]) { if (D.drop?.includes(name)) part.clear(); continue; }
+    part.clear();
+    const piece = M[name].clone();
+    piece.position.sub(part.position); // authored in gun space, the part moves around its own origin
+    part.add(piece);
+  }
+  D.fit?.(g, info.parts);
+  if (D.view) Object.assign(VM_POSE[w], D.view);
+  const I = D.info || {};
+  return { ...info, ...I, hands: I.hands ? I.hands() : info.hands };
 }
 
 export function buildViewmodel(w) {
