@@ -83,6 +83,35 @@ function fit(key, R) {
     }
     set[name] = { n: c.n, q: out, hip };
   }
+  // a step to the left, seen in a mirror, is a step to the right
+  for (const [name, c] of Object.entries(pack.clips)) {
+    if (c.kind !== 'side') continue;
+    const src = set[name], out = new Float32Array(src.q.length), hip = new Float32Array(src.hip.length);
+    const twin = names.map((n) => names.indexOf(n.startsWith('Left') ? 'Right' + n.slice(4) : n.startsWith('Right') ? 'Left' + n.slice(5) : n));
+    const rest = names.map((n) => R.world[n]), restInv = rest.map((x) => x && x.clone().invert());
+    for (let f = 0; f < src.n; f++) {
+      for (let b = 0; b < nb; b++) { // model-space turns of this frame
+        q.fromArray(src.q, (f * nb + b) * 4);
+        const p = pack.parent[b];
+        W[b].copy(p >= 0 ? W[p] : R.upQ).multiply(q);
+      }
+      for (let b = 0; b < nb; b++) {
+        const t = twin[b];
+        if (!rest[b] || !rest[t]) { T[b].copy(W[b]); continue; }
+        d.copy(W[t]).multiply(restInv[t]); // how the opposite bone has turned from rest
+        d.set(d.x, -d.y, -d.z, d.w);       // the same turn in the mirror
+        T[b].copy(d).multiply(rest[b]);
+      }
+      for (let b = 0; b < nb; b++) {
+        const p = pack.parent[b];
+        q.copy(p >= 0 ? T[p] : R.upQ).invert().multiply(T[b]);
+        q.toArray(out, (f * nb + b) * 4);
+      }
+      v.fromArray(src.hip, f * 3).sub(R.hips).applyQuaternion(R.upQ); v.x = -v.x;
+      v.applyQuaternion(upInv).add(R.hips).toArray(hip, f * 3);
+    }
+    set[name + '_r'] = { n: src.n, q: out, hip };
+  }
   fitted.set(key, set);
   return set;
 }
@@ -142,7 +171,7 @@ export function tickReact(S, dt) {
   const A = S.react;
   if (!A) return;
   A.t += dt;
-  if (A.t >= LEN) { S.react = null; for (const n of SPINE) if (S.B[n]) S.B[n].quaternion.copy(S.R.local[n]); }
+  if (A.t >= LEN) { S.react = null; for (const n of SPINE) if (S.B[n] && !(S.loco && LOCO.includes(n))) S.B[n].quaternion.copy(S.R.local[n]); }
 }
 const LEN = 0.55, SPINE = ['Spine02', 'Spine01', 'Spine', 'LeftShoulder', 'RightShoulder'], HEAD = ['neck', 'Head'];
 export function applyReact(S, head) {
@@ -158,7 +187,82 @@ export function applyReact(S, head) {
     // how far the clip has this bone from its rest, added on top of where the gait put it
     d.copy(S.R.local[n]).invert().multiply(qa);
     qb.identity().slerp(d, w);
-    if (n !== 'Head') bone.quaternion.copy(S.R.local[n]); // only the head is posed by the gait
+    if (n !== 'Head' && !(S.loco && pack.bones.indexOf(n) >= 0 && LOCO.includes(n))) bone.quaternion.copy(S.R.local[n]); // only the head is posed by the gait
     bone.quaternion.multiply(qb);
   }
+}
+
+// ---------- walking, running, standing: the legs, hips and spine come from recorded cycles ----------
+// Every moving clip is one cycle of two steps stored at the same length and starting at the same moment
+// of the step, so any of them can be mixed at one shared phase. The phase is the gait's own (gait.js),
+// which keeps the pace of the steps tied to the speed over the ground and to the footstep sounds.
+// The arms, the weapon and the head are placed afterwards by soldier-skin.js as before.
+const LOCO = ['Hips', 'Spine02', 'Spine01', 'Spine', 'neck', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'];
+let locoIdx = null;
+export const locoReady = () => !!(pack && pack.clips.idle && pack.clips.walk && pack.clips.run);
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const W8 = {}; // target weights of this frame, by clip name
+const acc = new THREE.Quaternion(), hipAcc = new THREE.Vector3();
+// st: { phase 0..1, v m/s, fwd, right (speed along the body's own axes), crouch 0..1, air 0..1, female, t seconds }
+export function applyLoco(S, st, dt) {
+  const set = fit(S.key, S.R), has = (n) => !!set[n];
+  if (!locoIdx) locoIdx = LOCO.map((n) => pack.bones.indexOf(n));
+  const L = S.loco || (S.loco = { w: {}, t: Math.random() * 4 });
+  L.t += dt;
+  const f = (n) => (st.female && has(n + '_f') ? n + '_f' : n);
+  for (const n in W8) W8[n] = 0;
+  const v = st.v, move = clamp01((v - 0.3) / 0.9), inv = v > 0.05 ? 1 / v : 0;
+  const cf = st.fwd * inv, cr = st.right * inv;
+  let wF = Math.max(0, cf) ** 2, wB = Math.max(0, -cf) ** 2, wS = cr * cr;
+  if (!has('back')) { wF += wB; wB = 0; }
+  if (!has('side')) { wF += wS; wS = 0; }
+  const sum = wF + wB + wS || 1;
+  const air = has('jump') ? st.air : 0, crouch = has('crouch') ? st.crouch : 0;
+  const ground = 1 - air, up = 1 - crouch;
+  const run = clamp01((v - 2.4) / 2.2), sprint = has('sprint') ? clamp01((v - 6.6) / 1.2) : 0;
+  const fw = ground * up * move * wF / sum;
+  W8[f('walk')] = (W8[f('walk')] || 0) + fw * (1 - run);
+  W8[f('run')] = (W8[f('run')] || 0) + fw * run * (1 - sprint);
+  if (sprint) W8.sprint = fw * run * sprint;
+  if (wB) W8.back = ground * up * move * wB / sum;
+  if (wS) W8[cr < 0 ? 'side' : 'side_r'] = ground * up * move * wS / sum;
+  W8[f('idle')] = (W8[f('idle')] || 0) + ground * up * (1 - move);
+  if (crouch) W8.crouch = ground * crouch;
+  if (air) W8.jump = air;
+  // weights ease towards their targets so that a change of pace is a blend, not a cut
+  const k = 1 - Math.exp(-12 * dt);
+  let total = 0;
+  for (const n in W8) { const w = L.w[n] || 0; L.w[n] = w + (W8[n] - w) * (dt > 0 ? k : 1); if (L.w[n] < 0.004 && !W8[n]) L.w[n] = 0; total += L.w[n]; }
+  if (total < 1e-4) return false;
+  // a crouching soldier who stops settles with both feet down
+  const still = 1 - move, half = Math.round(st.phase * 2) / 2;
+  const nb = pack.bones.length;
+  hipAcc.set(0, 0, 0);
+  let first = true;
+  for (let i = 0; i < LOCO.length; i++) {
+    const b = locoIdx[i], bone = S.B[LOCO[i]];
+    if (b < 0 || !bone) continue;
+    let sumW = 0;
+    for (const n in L.w) {
+      const w = L.w[n];
+      if (!w) continue;
+      const c = set[n], kind = pack.clips[n.replace(/_r$/, '')].kind;
+      let x;
+      if (kind === 'loop') x = ((L.t * pack.fps) % (c.n - 1));
+      else if (kind === 'pose') x = 0;
+      else { const ph = n === 'crouch' ? st.phase + (half - st.phase) * still : st.phase; x = (((ph % 1) + 1) % 1) * (c.n - 1); }
+      const f0 = Math.min(c.n - 2, Math.floor(x)), a = x - f0;
+      qa.fromArray(c.q, (f0 * nb + b) * 4); qb.fromArray(c.q, ((f0 + 1) * nb + b) * 4);
+      if (qa.dot(qb) < 0) qb.set(-qb.x, -qb.y, -qb.z, -qb.w);
+      qa.set(qa.x + (qb.x - qa.x) * a, qa.y + (qb.y - qa.y) * a, qa.z + (qb.z - qa.z) * a, qa.w + (qb.w - qa.w) * a);
+      if (sumW === 0) acc.set(qa.x * w, qa.y * w, qa.z * w, qa.w * w);
+      else { const s = acc.dot(qa) < 0 ? -w : w; acc.set(acc.x + qa.x * s, acc.y + qa.y * s, acc.z + qa.z * s, acc.w + qa.w * s); }
+      sumW += w;
+      if (first) { va.fromArray(c.hip, f0 * 3); vb.fromArray(c.hip, (f0 + 1) * 3); hipAcc.addScaledVector(va.lerp(vb, a), w); }
+    }
+    first = false;
+    bone.quaternion.copy(acc).normalize();
+  }
+  S.B.Hips.position.copy(hipAcc).divideScalar(total);
+  return true;
 }

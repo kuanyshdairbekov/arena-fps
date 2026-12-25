@@ -38,6 +38,33 @@ def sample(times, vals, t, quat):
     out = a + (b - a) * f
     return out / np.linalg.norm(out, axis=1, keepdims=True) if quat else out
 
+def qmul(a, b):
+    ax, ay, az, aw = a.T; bx, by, bz, bw = b.T
+    return np.stack([aw*bx+ax*bw+ay*bz-az*by, aw*by-ax*bz+ay*bw+az*bx, aw*bz+ax*by-ay*bx+az*bw, aw*bw-ax*bx-ay*by-az*bz], 1)
+
+def qrot(q, v):
+    u, w = q[:, :3], q[:, 3:]
+    return v + 2 * np.cross(u, np.cross(u, v) + w * v)
+
+def feet(q, h, names, parent, offs):
+    """Left foot minus right foot in the model's space, for every frame."""
+    Q, P = {}, {}
+    for b, nm in enumerate(names):
+        if parent[b] < 0: Q[b], P[b] = q[:, b], h
+        else:
+            p = parent[b]
+            Q[b] = qmul(Q[p], q[:, b]); P[b] = P[p] + qrot(Q[p], np.tile(offs[b], (len(q), 1)))
+    return P[names.index('LeftFoot')] - P[names.index('RightFoot')]
+
+def resample(a, n, quat):
+    """A loop of len(a) frames as n evenly spaced frames plus the first one again."""
+    m = len(a); x = np.arange(n + 1) * m / n; i = np.floor(x).astype(int) % m; f = (x - np.floor(x))
+    f = f.reshape((-1,) + (1,) * (a.ndim - 1)); u, v = a[i], a[(i + 1) % m]
+    if quat: v = np.where((u * v).sum(-1, keepdims=True) < 0, -v, v)
+    out = u + (v - u) * f
+    return out / np.linalg.norm(out, axis=-1, keepdims=True) if quat else out
+
+CYCLE = 32  # frames in one stored walk cycle (two steps)
 out_path, pairs = sys.argv[1], [p.split('=') for p in sys.argv[2:]]
 pack = None
 for name, path in pairs:
@@ -67,8 +94,37 @@ for name, path in pairs:
     for b, nm in enumerate(names):
         q[:, b] = sample(*rot[nm], t, True) if nm in rot else np.array(pack['rest'][b], np.float32)
     h = sample(*hip, t, False) if hip else np.tile(np.array(pack['hips'], np.float32), (len(t), 1))
+    kind = ''
+    if ':' in name:
+        # walk:name   one walk or run cycle on the spot: starts with the left foot furthest forward, CYCLE frames
+        # side:name   the same for a sideways step: starts with the feet furthest apart
+        # loop:name   any other loop (standing): the end is eased into the start
+        # pose:name@f one frame held (the middle of a jump), f from 0 to 1 through the clip
+        kind, name = name.split(':')
+        offs = [np.array(nodes[i].get('translation', [0, 0, 0]), np.float32) for i in joints]
+        if kind == 'pose':
+            name, at = name.split('@'); f = int(round(float(at) * (len(t) - 1)))
+            q, h = q[[f, f]], h[[f, f]]
+        elif kind == 'loop':
+            k = min(12, len(t) // 4)
+            w = (np.arange(k) + 1) / (k + 1)
+            for i in range(k):  # the last frames lean towards the first one
+                a, b = q[len(t) - k + i], q[0]
+                b = np.where((a * b).sum(-1, keepdims=True) < 0, -b, b)
+                m = a + (b - a) * w[i]; q[len(t) - k + i] = m / np.linalg.norm(m, axis=-1, keepdims=True)
+                h[len(t) - k + i] += (h[0] - h[len(t) - k + i]) * w[i]
+            q, h = np.concatenate([q, q[:1]]), np.concatenate([h, h[:1]])
+        else:
+            q, h = q[:-1] if np.abs(q[-1] - q[0]).max() < 0.02 else q, h[:len(q) - 1] if np.abs(q[-1] - q[0]).max() < 0.02 else h
+            d = feet(q, h, names, pack['parent'], offs)[:, 0 if kind == 'side' else 2]
+            start = int(np.argmax(d))
+            q, h = np.roll(q, -start, 0), np.roll(h, -start, 0)
+            q, h = resample(q, CYCLE, True), resample(h, CYCLE, False)
+        if kind != 'pose':  # on the spot: only the bob of the hips is kept
+            h[:, 0] += pack['hips'][0] - h[:, 0].mean(); h[:, 2] += pack['hips'][2] - h[:, 2].mean()
+        q, h, t = q.astype(np.float32), h.astype(np.float32), t[:len(q)]
     pack['clips'][name] = {
-        'n': len(t), 'src': an.get('name', ''),
+        'n': len(q), 'src': an.get('name', ''), **({'kind': kind} if kind else {}),
         'q': base64.b64encode(np.round(q * 32767).astype('<i2').tobytes()).decode(),
         'hip': base64.b64encode(h.astype('<f4').tobytes()).decode(),
     }
