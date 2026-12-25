@@ -3,6 +3,7 @@
 // torso and head, people.js places its arms on the weapon. A modelled soldier is a skin worn over
 // that figure: each frame its bones are turned to match the figure's joints, and the figure's own
 // meshes are hidden. If a file is missing the built-in figure simply stays.
+import { captureRest, applyReact } from './soldier-anim.js';
 import * as THREE from 'three';
 
 const FILE = { m0: 'gang', m1: 'police', f0: 'gang-f', f1: 'police-f' };
@@ -61,7 +62,7 @@ export function wearSkin(r, skin, side) {
   const arms = [['RightArm', 'RightForeArm', 'RightHand'], ['LeftArm', 'LeftForeArm', 'LeftHand']].map(limb);
   for (const l of r.legs) l.hip.visible = false;
   r.torso.visible = false; r.arms.out.visible = false;
-  r.skinned = { body, B, rest, hipsOff: at.Hips.clone().sub(mid), legs, arms };
+  r.skinned = { body, B, rest, hipsOff: at.Hips.clone().sub(mid), legs, arms, key: skin + side, R: captureRest(body, B) };
   return true;
 }
 
@@ -108,8 +109,10 @@ export function driveSkin(r) {
   follow(B.Hips, r.torso, rest.Hips);
   r.torso.localToWorld(v.copy(S.hipsOff));
   B.Hips.position.copy(B.Hips.parent.worldToLocal(v));
+  applyReact(S, false); // a hit bends the spine before the arms and head are placed
   B.Hips.updateWorldMatrix(false, true);
   if (r.head) follow(B.Head, r.head, rest.Head);
+  applyReact(S, true);
   r.legs.forEach((l, i) => {
     const L = S.legs[i];
     l.knee.getWorldPosition(E);

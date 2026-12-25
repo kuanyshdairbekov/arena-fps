@@ -437,7 +437,7 @@ export const PLAYER = {
   speed: 6,
 };
 
-// Hitboxes relative to feet position
+// Heights the bots aim at. What a bullet hits is the body zones in ballistics.js.
 export const HITBOX = {
   bodyHalf: 0.4, bodyTop: 1.45,
   headY: 1.65, headR: 0.25,
@@ -450,25 +450,33 @@ export const WEAPONS = {
   rifle: {
     slot: 1, name: 'Автомат', short: 'AR', type: 'gun', auto: true,
     dmg: 26, headMul: 3, fireMs: 100, mag: 30, reserve: 120, reloadMs: 2200,
-    spread: 0.012, adsSpread: 0.002, moveSpread: 0.02, recoil: 0.012,
+    spread: 0.011, adsSpread: 0.0015, moveSpread: 0.022, recoil: 0.012,
+    // a spray climbs for the first shots, then wanders left and right; bursts stay tight
+    rise: 0.065, riseN: 5, sway: 0.02, swayW: 0.55, swayFrom: 5, drift: -0.006, bloom: 0.0011, cool: 12,
+    falloffStart: 45, falloffEnd: 160, falloffMin: 0.65, pierce: 0.22,
     range: 200, speedMul: 0.92, adsFov: 55,
   },
   shotgun: {
     slot: 2, name: 'Дробовик', short: 'SG', type: 'gun', auto: false, pellets: 9,
     dmg: 11, headMul: 1.5, fireMs: 850, mag: 6, reserve: 30, reloadMs: 2600,
     spread: 0.06, adsSpread: 0.045, moveSpread: 0.01, recoil: 0.05,
+    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.02,
     range: 45, falloffStart: 10, speedMul: 0.9, adsFov: 65,
   },
   sniper: {
     slot: 3, name: 'Снайперка', short: 'SR', type: 'gun', auto: false, scope: true,
     dmg: 110, headMul: 2, fireMs: 1400, mag: 5, reserve: 20, reloadMs: 3000,
     spread: 0.08, adsSpread: 0, moveSpread: 0.05, recoil: 0.06,
+    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.08, pierce: 0.45,
     range: 300, speedMul: 0.8, adsFov: 18,
   },
   pistol: {
     slot: 4, name: 'Пистолет', short: 'P', type: 'gun', auto: false,
     dmg: 22, headMul: 3, fireMs: 160, mag: 12, reserve: 48, reloadMs: 1500,
-    spread: 0.01, adsSpread: 0.004, moveSpread: 0.01, recoil: 0.02,
+    spread: 0.009, adsSpread: 0.003, moveSpread: 0.01, recoil: 0.02,
+    // slow taps stay on the spot, fast ones walk upwards
+    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.03,
+    falloffStart: 22, falloffEnd: 90, falloffMin: 0.5, pierce: 0.1,
     range: 150, speedMul: 1, adsFov: 62,
   },
   knife: {
@@ -481,6 +489,7 @@ export const WEAPONS = {
     slot: 7, name: 'Гранатомёт', short: 'RPG', type: 'gun', proj: true, auto: false,
     dmg: 125, radius: 5.5, headMul: 1, fireMs: 900, mag: 1, reserve: 5, reloadMs: 2600,
     spread: 0.012, adsSpread: 0.002, moveSpread: 0.02, recoil: 0.09,
+    rise: 0.16, riseN: 1.2, cool: 1.5,
     speed: 42, gravity: 1.6, range: 170, speedMul: 0.86, adsFov: 52,
   },
   grenade: {
