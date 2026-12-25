@@ -33,5 +33,22 @@ export const LIGHT = {
   "voxel": 0.5,
   "cols": 4,
   "max": 3
+ },
+ "fort": {
+  "file": "fort-8a62d296.png",
+  "hash": "8a62d296",
+  "min": [
+   -30.2,
+   -1.5,
+   -30.2
+  ],
+  "size": [
+   121,
+   23,
+   121
+  ],
+  "voxel": 0.5,
+  "cols": 3,
+  "max": 3
  }
 };

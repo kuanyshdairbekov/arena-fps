@@ -114,7 +114,19 @@ function fallback(name, dest) {
     g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g).connect(dest); o.start(); o.stop(t + dur);
   };
+  // a note that slides from one pitch to another
+  const sweep = (f0, f1, dur, type = 'sine', v = 0.2, at = 0) => {
+    const o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(v, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + at + dur);
+    o.connect(g).connect(dest); o.start(t + at); o.stop(t + at + dur + 0.02);
+  };
   switch (name) {
+    case 'pad': sweep(160, 900, 0.32, 'triangle', 0.3); sweep(90, 40, 0.18, 'sine', 0.35); noise(0.25, 1800); break;
+    case 'lift': sweep(70, 110, 1.3, 'sawtooth', 0.07); sweep(140, 220, 1.3, 'triangle', 0.05); break;
+    case 'power': [392, 523, 659, 784].forEach((f, i) => sweep(f, f * 1.01, 0.5, 'triangle', 0.16, i * 0.07)); sweep(98, 196, 0.6, 'sawtooth', 0.05); break;
+    case 'gunpick': sweep(300, 180, 0.09, 'square', 0.08); sweep(520, 760, 0.12, 'triangle', 0.14, 0.07); break;
     case 'rifle': case 'pistol': noise(0.12, 2200); break;
     case 'shotgun': case 'sniper': noise(0.3, 1200); break;
     case 'explosion': noise(0.8, 400); break;

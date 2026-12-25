@@ -2,15 +2,16 @@
 // The height matches the sun in the sky panorama (late afternoon, about 20 degrees up).
 const SUN_EL = 0.35;
 const TARGET = [0, 0, -2];
-export function sunPosition(desert) {
+// el: the sun's height in radians, for a map that needs it higher (MAP.sunHeight)
+export function sunPosition(desert, el = SUN_EL) {
   const [x, y, z] = desert ? [50, 42, 24] : [34, 52, 18];
   const az = Math.atan2(z, x), d = Math.hypot(x, y, z);
-  return [Math.cos(az) * Math.cos(SUN_EL) * d, Math.sin(SUN_EL) * d, Math.sin(az) * Math.cos(SUN_EL) * d];
+  return [Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(az) * Math.cos(el) * d];
 }
 export const SUN_TARGET = TARGET;
 // unit vector from the ground towards the sun
-export function sunDirection(desert) {
-  const p = sunPosition(desert), v = [p[0] - TARGET[0], p[1] - TARGET[1], p[2] - TARGET[2]], l = Math.hypot(...v);
+export function sunDirection(desert, el) {
+  const p = sunPosition(desert, el), v = [p[0] - TARGET[0], p[1] - TARGET[1], p[2] - TARGET[2]], l = Math.hypot(...v);
   return v.map((c) => c / l);
 }
 // A short fingerprint of everything in a map that blocks or colours light. The bake stores it;
