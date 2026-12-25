@@ -6,7 +6,7 @@ import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET } from './map.js';
 import { punchOf, coneOf } from './ballistics.js';
 import { hitWorld, CROUCH } from './physics.js';
 import { settings } from './settings.js';
-import { play, setListener, setVitals } from './audio.js';
+import { play, setListener, setVitals, ambienceLevel } from './audio.js';
 import { touch } from './touch.js';
 import { gyro, takeGyro } from './gyro.js';
 import { pad as gpad, pollGamepad } from './gamepad.js';
@@ -20,7 +20,7 @@ import { me } from './client/player.js';
 import { syncSetup } from './client/ui.js';
 import { renderer, scene, camera, gfx, adaptQuality } from './client/scene.js';
 import {
-  doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin,
+  doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin, animateTheme,
   animatePads,
 } from './client/world.js';
 import { viewmodels, flash } from './client/viewmodel.js';
@@ -162,6 +162,8 @@ function frame(tick) {
   animatePickups(now);
   animatePads(now);
   animateRuin(now);
+  shared.weather = animateTheme(Math.min(dt, 0.05), now); // 0 to 1: how thick the snowstorm is (ski-look.js)
+  if (MAP.storm) ambienceLevel(1 + 1.3 * shared.weather);
   for (const w of waterMeshes) w.position.y = (MAP.id === 'villa' ? -0.45 : w.userData.y) + Math.sin(now / 900) * 0.012;
   if (animateDust) animateDust(Math.min(dt, 0.05), now, camera.position);
 
@@ -175,7 +177,7 @@ function frame(tick) {
   if (shared.composer) shared.composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
