@@ -3,6 +3,7 @@ import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, C, leafBox, DOOR, POWERUPS, BO
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT, ZONE_NAME } from './ballistics.js';
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
+import { room, initRoom, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from './room.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
 import { binds, actionOf, keyName, buildKeybindForm } from './keybinds.js';
 import { initAudio, play, setListener, startMusic } from './audio.js';
@@ -70,7 +71,7 @@ function syncSetup() {
   ui.setup.classList.toggle('ingame', inGame);
   ui.setup.classList.toggle('changed', changed);
   if (changed) $('apply').textContent = moving
-    ? `Перейти: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    ? `${room.code ? 'Перенести комнату' : 'Перейти'}: ${(MAP_LABEL[pickedMap] || pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
     : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
 }
 function bindSeg(id, key, store, parse = (v) => v) {
@@ -91,6 +92,7 @@ function openMap(id) {
   localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
   const u = new URL(location.href);
   u.searchParams.set('map', id);
+  u.searchParams.delete('room'); // a room plays on its own map; picking another one here means a public match
   location.href = u.toString();
 }
 {
@@ -116,6 +118,8 @@ $('apply').onclick = () => {
   // someone who played with bots and nobody else gets the same number of bots over there
   const nb = lastSnap.filter((p) => p.b).length;
   if (nb && lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
+  // a room moves as a whole: the server sends everyone in it to the new map
+  if (room.code) { sendMsg({ t: 'roomset', map: pickedMap, mode: choice.mode }); return; }
   if (ws) { ws.onclose = null; ws.close(); }
   openMap(pickedMap);
 };
@@ -1685,15 +1689,20 @@ let movedBots = null;
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
 
+function serverUrl() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  return new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`;
+}
 function connect() {
   myName = ui.name.value.trim().slice(0, 16) || 'Player';
   localStorage.setItem('arena-name', myName);
   ui.status.textContent = '';
-  window.__load?.wait('Подключаемся к серверу', 'Входим в матч');
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = new URL(new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`);
+  window.__load?.wait('Подключаемся к серверу', room.want === 'new' ? 'Создаём комнату' : room.want ? `Входим в комнату ${room.want}` : 'Входим в матч');
+  const url = new URL(serverUrl());
   url.searchParams.set('mode', choice.mode);
   url.searchParams.set('map', MAP.id);
+  if (room.want) url.searchParams.set('room', room.want);
+  if (room.want === 'new' && room.open) url.searchParams.set('open', '1');
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, team: choice.team }));
@@ -1708,12 +1717,20 @@ function connect() {
   ws.onerror = () => { window.__load?.wait(null); ui.status.textContent = 'Не удалось подключиться к серверу'; };
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
 }
+// The server did not let me into a room: back to the menu, ready to try again
+function leaveServer(text) {
+  window.__load?.wait(null);
+  if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); ws = null; }
+  roomFailed(text);
+  if (document.pointerLockElement) document.exitPointerLock();
+  showMenu();
+}
 // Which side I play for: hands, menu line and the goal on screen
 function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
   applyHands(me.id, choice.skin, sideOf(me.id, team ?? undefined));
-  ui.sub.textContent = `${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
+  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${teamMode ? `вы играете за «${TEAM_NAME[team]}»` : 'все против всех'}`;
   if (!teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
@@ -1727,12 +1744,31 @@ function onMessage(m) {
       window.__load?.wait(null);
       me.id = m.id;
       teamMode = m.mode === 'tdm';
+      choice.mode = m.mode;
+      if (m.room) {
+        if (room.want === 'new') killfeed(`<span style="opacity:.9">${m.open ? 'Открытая комната создана: она видна всем в списке игр' : `Закрытая комната создана. Код для друзей: <b>${m.room}</b> (он есть в меню)`}</span>`);
+        roomJoined(m.room, MAP.id, m.open);
+      } else inPublic();
       joinSide(teamMode ? m.team : null);
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       (m.dr || []).forEach((o, i) => setDoor(i, !!o, false));
       (m.lf || []).forEach((t, i) => { if (i < liftStart.length) liftStart[i] = t; });
       for (const b of pendingBots.splice(0)) sendMsg(b);
       syncSetup();
+      break;
+    // Rooms: the room plays on another map (or was just moved there), so the page opens it
+    case 'move':
+      ws.onclose = null;
+      localStorage.setItem('arena-mode', m.mode);
+      localStorage.setItem('arena-map', m.map);
+      try { sessionStorage.setItem('arena-room-note', m.by ? `${m.by} перенёс комнату: ${MAP_LABEL[m.map] || m.map}. Нажмите «Играть»` : `Комната ${m.room} играет на карте «${MAP_LABEL[m.map] || m.map}». Нажмите «Играть»`); } catch { /* storage is off */ }
+      openRoom(m.room, m.map);
+      break;
+    case 'noroom': case 'full': case 'busy':
+      leaveServer(m.t === 'full' ? `В комнате ${m.room} нет мест (до ${m.max} человек)`
+        : m.t === 'busy' ? 'Сейчас открыто слишком много комнат. Попробуйте через пару минут'
+          : m.wait ? 'Слишком много попыток. Подождите минуту'
+            : `Комнаты ${m.room} нет: проверьте код. Пустая комната закрывается через 10 минут`);
       break;
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; aiming = false; me.nadeAiming = false; }
@@ -2274,6 +2310,7 @@ ui.play.onclick = () => {
   }
 };
 ui.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.play.click(); });
+initRoom(() => ui.play.click(), serverUrl());
 // Bots: added on the server, shared by everyone in the match
 const pendingBots = [];
 function botCommand(msg) {
@@ -2299,6 +2336,8 @@ buildKeybindForm($('controls'));
 
 document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH) return;
+  // the mouse was captured after the server had already turned me away from a room
+  if (isLocked() && !ws) { document.exitPointerLock(); return; }
   if (isLocked()) hideMenu(); else showMenu();
 });
 
@@ -2471,7 +2510,7 @@ function updateHUD(now, dt) {
   if (scoreboardOpen) {
     const people = lastSnap.filter((p) => !p.b).length;
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
-    setHTML(ui.sbStats, `<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
+    setHTML(ui.sbStats, `${room.code ? `<span>Комната <b>${room.code}</b></span>` : ''}<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${lastSnap.length - people}</b></span>`
       + (teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${teamScore[1]}</b></span>` : '')
       + (timeLeft !== null && timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(timeLeft)}</b></span>` : ''));
