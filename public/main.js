@@ -4,11 +4,11 @@ import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HE
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
 import { room, initRoom, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from './room.js';
-import { settings, onChange, buildSettingsForm } from './settings.js';
+import { settings, onChange, buildSettingsForm, info } from './settings.js';
 import { binds, actionOf, keyName, buildKeybindForm, onBindsChange } from './keybinds.js';
 import { initAudio, play, setListener, playMusic, startAmbience, setSurface, cancelReload, bulletFx, say, cry, announce, myKill, myDeath, setVitals, sting, bindUiSounds, mutes, toggleMute } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
-import { gyro, enableGyro, takeGyro } from './gyro.js';
+import { gyro, enableGyro, takeGyro, gyroStatus } from './gyro.js';
 import { pad as gpad, pollGamepad } from './gamepad.js';
 import { aimHelp } from './assist.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -2468,6 +2468,7 @@ ui.sbClose.onclick = () => { scoreboardOpen = false; };
 ui.sb.addEventListener('pointerdown', (e) => { if (IS_TOUCH || !playing) { e.stopPropagation(); scoreboardOpen = false; } });
 
 ui.settingsBtn.onclick = () => {
+  if (IS_TOUCH) enableGyro(); // so the status line in the settings shows live readings
   buildSettingsForm(ui.settings); // the menu (menu.js) shows the section itself
 };
 buildKeybindForm($('controls'));
@@ -2570,7 +2571,8 @@ const actions = {
   pause: () => showMenu(),
 };
 setupTouch(actions);
-onChange(() => { if (IS_TOUCH && playing) enableGyro(); });
+info.gyro = gyroStatus;
+onChange(() => { if (IS_TOUCH) enableGyro(); });
 // The same actions from a gamepad; the triggers are held, not tapped
 const padActions = {
   jump: actions.jump, reload: actions.reload, use: actions.use,
@@ -2725,9 +2727,9 @@ function frame(tick) {
     if (playing && me.alive) look(touch.lookDX, touch.lookDY, 0.0045 * settings.touchSens * help.slow);
     touch.lookDX = touch.lookDY = 0;
   }
+  const [gy, gp] = gyro.on ? takeGyro() : [0, 0]; // taken every frame, so a pause does not end in a jump
   if (playing && me.alive) {
     if (gpad.look.x || gpad.look.y) look(gpad.look.x * dt, gpad.look.y * dt * 0.7, 3.4 * help.slow);
-    const [gy, gp] = gyro.on ? takeGyro() : [0, 0];
     const tilt = settings.gyro === 'always' || (settings.gyro === 'ads' && aiming);
     const k = tilt ? settings.gyroSens * (aiming ? camera.fov / settings.fov : 1) : 0;
     me.yaw += gy * k + help.yaw;

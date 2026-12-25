@@ -39,6 +39,9 @@ export function save() {
   localStorage.setItem(KEY, JSON.stringify(settings));
 }
 
+// lines of live status shown in the form, filled in by the game (key -> function returning text)
+export const info = {};
+
 const listeners = new Set();
 export function onChange(fn) { listeners.add(fn); }
 function emit() { for (const fn of listeners) fn(settings); }
@@ -59,6 +62,7 @@ const FIELDS = [
   { key: 'aimAssist', phone: true, label: 'Помощь в прицеливании (телефон и геймпад)', type: 'check' },
   { key: 'autoFire', phone: true, label: 'Автоогонь, когда враг в прицеле (телефон)', type: 'check' },
   { key: 'gyro', phone: true, label: 'Наводка наклоном телефона (гироскоп)', type: 'select', options: [['off', 'Выключена'], ['ads', 'Только в прицеле'], ['always', 'Всегда']] },
+  { type: 'info', key: 'gyro', phone: true, touchOnly: true },
   { key: 'gyroSens', phone: true, label: 'Чувствительность гироскопа', type: 'range', min: 0.2, max: 3, step: 0.05 },
   { key: 'gyroInvX', phone: true, label: 'Гироскоп: перевернуть влево-вправо', type: 'check' },
   { key: 'gyroInvY', phone: true, label: 'Гироскоп: перевернуть вверх-вниз', type: 'check' },
@@ -80,6 +84,15 @@ export function buildSettingsForm(container) {
   const phone = document.body.classList.contains('touch');
   const fields = phone ? [...FIELDS.filter((f) => f.phone), ...FIELDS.filter((f) => !f.phone && !f.mouse)] : FIELDS;
   for (const f of fields) {
+    if (f.type === 'info') {
+      if ((f.touchOnly && !phone) || !info[f.key]) continue;
+      const line = document.createElement('div');
+      line.className = 'set-info';
+      const show = () => { if (line.isConnected) { line.textContent = info[f.key](); setTimeout(show, 300); } };
+      container.append(line);
+      show();
+      continue;
+    }
     if (f.type === 'button') {
       if (f.touchOnly && !document.body.classList.contains('touch')) continue;
       const b = document.createElement('button');
