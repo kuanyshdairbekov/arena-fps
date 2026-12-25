@@ -151,6 +151,9 @@ const { nav, ROAM } = navFor(mapId);
 const TEAM_NAMES = MAP.teamNames;
 const teams = mode === 'tdm';
 const players = new Map(); // id -> player (humans and bots)
+// People whose connection dropped: for a minute their place, side and score wait for them
+const away = new Map();    // the player's own key -> { p: player, timer }
+const AWAY_MS = 60000;
 const nades = new Map();   // id -> grenade
 const rockets = new Map(); // id -> rocket fired by the launcher
 let nextNade = 1, nextRocket = 1;
@@ -217,6 +220,7 @@ function startRound(now) {
   liftAt.fill(0);
   broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
   for (const p of players.values()) { p.kills = 0; p.deaths = 0; spawn(p); }
+  for (const g of away.values()) g.p.kills = g.p.deaths = 0;
 }
 function endRound(now) {
   breakUntil = now + BREAK_MS;
@@ -973,6 +977,20 @@ function botTick(b, now, dt) {
 }
 
 // ---------- connections ----------
+const welcome = (p, now, back) => ({
+  t: 'welcome', id: p.id, ts: now, mode, team: p.team, room: room?.code, open: room?.open, back: back ? 1 : undefined,
+  pk: pickups.map((k) => (k.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
+});
+// Bots only play while people are online; an empty match starts over.
+// It waits for those who may still come back after a dropped connection.
+function emptied() {
+  if (humans().length || away.size) return;
+  for (const b of bots()) removeBot(b);
+  teamScore[0] = teamScore[1] = 0;
+  for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
+  roundEnd = breakUntil = 0;
+  lastResult = null;
+}
 function connect(ws) {
   let me = null;
 
@@ -989,6 +1007,29 @@ function connect(ws) {
     }
 
     if (msg.t === 'join' && !me) {
+      // Somebody whose connection dropped comes back under the key their page made up:
+      // the same player goes on, with the side and the score they had
+      const key = typeof msg.rk === 'string' && /^[\w-]{16,64}$/.test(msg.rk) ? msg.rk : null;
+      const gone = key && away.get(key);
+      const here = key && !gone && humans().find((p) => p.key === key); // the old connection has not noticed yet
+      if (gone || here) {
+        if (gone) { clearTimeout(gone.timer); away.delete(key); }
+        me = gone ? gone.p : here;
+        const old = me.ws;
+        me.ws = ws;
+        if (old && old !== ws) old.close();
+        players.set(me.id, me);
+        send(ws, welcome(me, now, true));
+        if (gone) broadcast({ t: 'chat', text: `${me.name} вернулся` });
+        room?.touch();
+        if (!roundEnd) startRound(now);
+        else {
+          spawn(me); // whatever the page missed, both sides start from the same point
+          if (breakUntil && lastResult) send(ws, { ...lastResult, ms: breakUntil - now });
+        }
+        console.log(`~ ${me.name} (#${me.id}) is back [${mapId}/${mode}] — players: ${players.size}`);
+        return;
+      }
       if (room && humans().length >= ROOM_MAX_PLAYERS) {
         send(ws, { t: 'full', room: room.code, max: ROOM_MAX_PLAYERS });
         ws.close();
@@ -1001,13 +1042,10 @@ function connect(ws) {
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0,
+        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0, key,
       };
       players.set(me.id, me);
-      send(ws, {
-        t: 'welcome', id: me.id, ts: now, mode, team, room: room?.code, open: room?.open,
-        pk: pickups.map((p) => (p.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
-      });
+      send(ws, welcome(me, now, false));
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       if (room && !room.host) room.host = name;
       room?.touch();
@@ -1019,7 +1057,7 @@ function connect(ws) {
       console.log(`+ ${name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
       return;
     }
-    if (!me) return;
+    if (!me || me.ws !== ws) return; // not in yet, or this player went on over a newer connection
 
     switch (msg.t) {
       case 'state':
@@ -1068,18 +1106,17 @@ function connect(ws) {
   });
 
   ws.on('close', () => {
-    if (!me) return;
+    if (!me || me.ws !== ws) return;
     players.delete(me.id);
     broadcast({ t: 'leave', id: me.id });
     broadcast({ t: 'chat', text: `${me.name} вышел` });
-    // Bots only play while people are online; an empty match starts over
-    if (!humans().length) {
-      for (const b of bots()) removeBot(b);
-      teamScore[0] = teamScore[1] = 0;
-      for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
-      roundEnd = breakUntil = 0;
-      lastResult = null;
+    me.ws = null;
+    me.alive = false;
+    if (me.key) {
+      const key = me.key;
+      away.set(key, { p: me, timer: setTimeout(() => { away.delete(key); emptied(); }, AWAY_MS) });
     }
+    emptied();
     room?.touch();
     console.log(`- ${me.name} (#${me.id}) [${mapId}/${mode}] — players: ${players.size}`);
   });
@@ -1139,6 +1176,8 @@ return {
   close(msg) {
     clearInterval(loop);
     for (const p of humans()) { if (msg) send(p.ws, msg); p.ws.close(); }
+    for (const g of away.values()) clearTimeout(g.timer);
+    away.clear();
     players.clear();
   },
 };
@@ -1161,10 +1200,10 @@ function newCode() {
   }
   return null;
 }
-function createRoom(mapId, mode, open) {
+// code: a room that was lost when the server restarted opens again under the code its players have
+function createRoom(mapId, mode, open, code = newCode()) {
   if (rooms.size >= MAX_ROOMS) return null;
-  const code = newCode();
-  if (!code) return null;
+  if (!code || rooms.has(code)) return null;
   const room = {
     code, open, host: '', game: null, timer: null,
     // called whenever somebody joins or leaves: an empty room starts counting down
@@ -1208,13 +1247,14 @@ function refuse(ws, msg) {
   ws.close();
 }
 wss.on('connection', (ws, req) => {
-  let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false;
+  let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false, back = false;
   try {
     const q = new URL(req.url, 'http://x').searchParams;
     if (q.get('mode') === 'tdm') mode = 'tdm';
     if (MAPS[q.get('map')]) { map = q.get('map'); hasMap = true; }
     code = q.get('room');
     open = q.get('open') === '1';
+    back = q.get('back') === '1'; // a page that was playing and lost the connection
   } catch { /* defaults */ }
   if (!code) { games[`${map}/${mode}`].connect(ws); return; }
 
@@ -1227,7 +1267,13 @@ wss.on('connection', (ws, req) => {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   const now = Date.now();
   if (blocked(ip, now)) { refuse(ws, { t: 'noroom', room: code, wait: true }); return; }
-  const room = rooms.get(code);
+  let room = rooms.get(code);
+  // The server started again (a new version, or it fell asleep) and forgot the rooms:
+  // the first of the friends to come back opens theirs again, the rest find it by the same code
+  if (!room && back && hasMap && /^\d{4}$/.test(code)) {
+    room = createRoom(map, mode, open, code);
+    if (!room) { missed(ip, now); refuse(ws, { t: 'busy', max: MAX_ROOMS }); return; }
+  }
   if (!room) { missed(ip, now); refuse(ws, { t: 'noroom', room: code }); return; }
   // The page is built for one map: a guest who opened another one is told where the room plays
   if (!hasMap || room.game.mapId !== map) { refuse(ws, { t: 'move', room: code, map: room.game.mapId, mode: room.game.mode }); return; }

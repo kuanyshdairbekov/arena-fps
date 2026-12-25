@@ -143,7 +143,7 @@ $('apply').onclick = () => {
   if (nb && lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
   // a room moves as a whole: the server sends everyone in it to the new map
   if (room.code) { sendMsg({ t: 'roomset', map: pickedMap, mode: choice.mode }); return; }
-  if (ws) { ws.onclose = null; ws.close(); }
+  hangUp();
   openMap(pickedMap);
 };
 bindSeg('mode-seg', 'mode', 'arena-mode');
@@ -1774,39 +1774,84 @@ function endSound(m) {
 let movedBots = null;
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null, myName = '', lastSnap = [], lastSend = 0, rtt = 0, lastPing = 0;
+// A dropped connection: the page keeps trying to get back into the same match on its own.
+// The server knows the player by this key, made up anew for every visit, and keeps the side and the score for a minute.
+const netKey = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+const RETRY_FOR = 180000;  // a sleeping free server needs about a minute to start
+const SILENT_MS = 7000;    // the server speaks many times a second: this long without a word means the line is dead
+const TRY_MS = 20000;      // one attempt
+let retry = null;          // while getting back: { at, n, timer }
+let lastHeard = 0, tryTimer = 0;
 
 function serverUrl() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   return new URLSearchParams(location.search).get('server') || SERVER_URL || `${proto}://${location.host}`;
 }
-function connect() {
-  myName = ui.name.value.trim().slice(0, 16) || 'Player';
+// back: I was in this match already and the connection dropped
+function connect(back = false) {
+  if (!back) myName = ui.name.value.trim().slice(0, 16) || 'Player';
   localStorage.setItem('arena-name', myName);
   ui.status.textContent = '';
-  window.__load?.wait('Подключаемся к серверу', room.want === 'new' ? 'Создаём комнату' : room.want ? `Входим в комнату ${room.want}` : 'Входим в матч');
+  if (!back) window.__load?.wait('Подключаемся к серверу', room.want === 'new' ? 'Создаём комнату' : room.want ? `Входим в комнату ${room.want}` : 'Входим в матч');
   const url = new URL(serverUrl());
-  url.searchParams.set('mode', choice.mode);
+  url.searchParams.set('mode', back ? (teamMode ? 'tdm' : 'ffa') : choice.mode);
   url.searchParams.set('map', MAP.id);
   if (room.want) url.searchParams.set('room', room.want);
-  if (room.want === 'new' && room.open) url.searchParams.set('open', '1');
-  ws = new WebSocket(url.toString());
-  ws.onopen = () => {
-    ws.send(JSON.stringify({ t: 'join', name: myName, ch: choice.chs, look: choice.look, team: choice.team }));
+  if (room.want === 'new' ? room.open : back && room.isOpen) url.searchParams.set('open', '1');
+  if (back) url.searchParams.set('back', '1');
+  const sock = ws = new WebSocket(url.toString());
+  clearTimeout(tryTimer);
+  if (back) tryTimer = setTimeout(() => { if (ws === sock && sock.readyState !== 1) dropped(); }, TRY_MS);
+  sock.onopen = () => {
+    lastHeard = performance.now();
+    sock.send(JSON.stringify({ t: 'join', name: myName, ch: choice.chs, look: choice.look, team: back && teamMode ? me.team ?? choice.team : choice.team, rk: netKey }));
     ui.status.textContent = '';
   };
-  ws.onclose = () => {
-    window.__load?.wait(null);
-    ui.status.textContent = 'Соединение потеряно. Обновите страницу.';
-    showMenu();
-    ui.play.style.display = 'none';
-  };
-  ws.onerror = () => { window.__load?.wait(null); ui.status.textContent = 'Не удалось подключиться к серверу'; };
-  ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
+  sock.onclose = () => { if (ws === sock) dropped(); };
+  sock.onerror = () => {};
+  sock.onmessage = (ev) => { if (ws !== sock) return; lastHeard = performance.now(); onMessage(JSON.parse(ev.data)); };
 }
+function hangUp() {
+  clearTimeout(tryTimer);
+  if (!ws) return;
+  const sock = ws;
+  ws = null;
+  sock.onclose = sock.onerror = sock.onmessage = null;
+  try { sock.close(); } catch { /* already gone */ }
+}
+// The connection is gone (or an attempt to restore it failed): try again, a little later each time
+function dropped() {
+  hangUp();
+  if (!me.id) { // never got into the match
+    window.__load?.wait(null);
+    ui.status.textContent = 'Не удалось подключиться к серверу. Нажмите «Играть» ещё раз';
+    if (document.pointerLockElement) document.exitPointerLock();
+    showMenu();
+    return;
+  }
+  if (!retry) retry = { at: Date.now(), n: 0, timer: 0 };
+  if (Date.now() - retry.at > RETRY_FOR) {
+    retry = null;
+    window.__load?.wait(null);
+    ui.status.textContent = 'Не получилось вернуться в игру. Проверьте интернет и нажмите «Продолжить»';
+    if (document.pointerLockElement) document.exitPointerLock();
+    showMenu();
+    return;
+  }
+  const delay = Math.min(5000, 400 * 2 ** retry.n++);
+  if (retry.n === 1) window.__load?.wait('Связь потеряна', 'Возвращаемся в игру');
+  clearTimeout(retry.timer);
+  retry.timer = setTimeout(() => connect(true), navigator.onLine === false ? 5000 : delay);
+}
+// The network is back (the phone found another one): no need to wait for the next attempt
+addEventListener('online', () => { if (retry && !ws) { clearTimeout(retry.timer); connect(true); } });
+// A page that was in the background is behind on messages: give the line a moment before judging it
+document.addEventListener('visibilitychange', () => { lastHeard = performance.now(); });
 // The server did not let me into a room: back to the menu, ready to try again
 function leaveServer(text) {
   window.__load?.wait(null);
-  if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); ws = null; }
+  if (retry) { clearTimeout(retry.timer); retry = null; }
+  hangUp();
   roomFailed(text);
   if (document.pointerLockElement) document.exitPointerLock();
   showMenu();
@@ -1828,6 +1873,19 @@ function onMessage(m) {
   switch (m.t) {
     case 'welcome':
       window.__load?.wait(null);
+      if (retry) { // back after a dropped connection
+        clearTimeout(retry.timer);
+        retry = null;
+        hideEndScreen();
+        if (!m.back) { // the match started over without me (the server restarted): bots I played with alone come back too
+          const nb = lastSnap.filter((p) => p.b).length;
+          if (nb && lastSnap.length - nb === 1) movedBots = { n: nb, diff: ui.botDiff.value };
+        }
+        for (const id of [...remotes.keys()]) removeRemote(id); // the numbers may mean other people now
+        for (const [id, k] of rocketObjs) { dropRocket(k); rocketObjs.delete(id); }
+        if (me.id !== m.id) me.alive = false; // a new player: wait for the place to appear at
+        killfeed('<span style="opacity:.9">Связь восстановлена</span>');
+      }
       me.id = m.id;
       teamMode = m.mode === 'tdm';
       choice.mode = m.mode;
@@ -1844,7 +1902,8 @@ function onMessage(m) {
       break;
     // Rooms: the room plays on another map (or was just moved there), so the page opens it
     case 'move':
-      ws.onclose = null;
+      if (retry) { clearTimeout(retry.timer); retry = null; }
+      hangUp();
       localStorage.setItem('arena-mode', m.mode);
       localStorage.setItem('arena-map', m.map);
       try { sessionStorage.setItem('arena-room-note', m.by ? `${m.by} перенёс комнату: ${MAP_LABEL[m.map] || m.map}. Нажмите «Играть»` : `Комната ${m.room} играет на карте «${MAP_LABEL[m.map] || m.map}». Нажмите «Играть»`); } catch { /* storage is off */ }
@@ -2057,6 +2116,7 @@ function onMessage(m) {
 
 function netTick(now) {
   if (!ws || ws.readyState !== 1) return;
+  if (me.id && !document.hidden && now - lastHeard > SILENT_MS) { dropped(); return; }
   if (now - lastPing > 2000) { lastPing = now; sendMsg({ t: 'ping', c: now, rtt: Math.round(rtt) }); }
   if (!me.alive || now - lastSend < NET.sendMs) return;
   lastSend = now;
@@ -2438,7 +2498,7 @@ addEventListener('keydown', unlockAudio, true);
 ui.play.onclick = () => {
   initAudio();
   playMusic(MAP.music); startAmbience(MAP.id);
-  if (!ws) connect();
+  if (!ws && !retry) connect(!!me.id);
   if (IS_TOUCH) {
     enableGyro(); // iPhone asks for permission here, once
     enterMobileFullscreen();
@@ -2476,7 +2536,7 @@ buildKeybindForm($('controls'));
 document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH) return;
   // the mouse was captured after the server had already turned me away from a room
-  if (isLocked() && !ws) { document.exitPointerLock(); return; }
+  if (isLocked() && !ws && !retry) { document.exitPointerLock(); return; }
   if (isLocked()) hideMenu(); else showMenu();
 });
 
