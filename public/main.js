@@ -21,6 +21,7 @@ import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
 import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
+import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, startReact, tickReact } from './soldier-anim.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
 import { LOOKS, buildPerson, makeArms, poseArms, applyHands } from './people.js';
@@ -1018,6 +1019,7 @@ function physics(dt, controls) {
 // ================= Remote players =================
 const remotes = new Map();
 // modelled bodies arrive a moment after the game starts; players already here put them on then
+loadClips();
 loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); });
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
@@ -1071,6 +1073,18 @@ function makeRemote(id, name, isBot, skin = 'm', team) {
 }
 // Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
 function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
+  const S = r.skinned;
+  if (S && !r.alive && clipsReady()) { // a modelled soldier dies with a recorded fall
+    if (!S.death || r.deadT === 0) beginDeath(r);
+    if (S.death) {
+      r.deadT += dt;
+      const D = S.death, k = Math.min(1, D.t / 0.25);
+      r.rig.rotation.y = D.yaw * k * (2 - k);
+      stepDeath(S, dt);
+      return false;
+    }
+  } else if (S && S.death) finishDeath(r);
+  if (S) tickReact(S, dt);
   const strike = poseRemote(r, dt, vx, vz, air);
   driveSkin(r); // the modelled body follows the figure
   return strike;
@@ -1101,7 +1115,7 @@ function poseRemote(r, dt, vx, vz, air) {
     const k = f.t < 0.05 ? f.t / 0.05 : Math.max(0, 1 - (f.t - 0.05) / 0.3) ** 2;
     if (f.t > 0.35) r.flinch = null;
     else {
-      const a = f.zone === 'head' ? 0.5 : 1;
+      const a = (f.zone === 'head' ? 0.5 : 1) * (f.soft ? 0.5 : 1); // a recorded reaction already moves the modelled body
       r.torso.rotation.x += f.z * 0.2 * k * a;
       r.torso.rotation.z -= f.x * 0.16 * k * a;
       if (f.zone === 'arm') r.torso.rotation.y += Math.sign(f.x || 1) * 0.28 * k;
@@ -1110,6 +1124,34 @@ function poseRemote(r, dt, vx, vz, air) {
     }
   }
   return strike;
+}
+// Which recorded fall fits: blown off the feet by a blast, onto the back when shot from the front, onto the
+// face when shot from behind or in the legs, doubled over when shot in the stomach. The body is also turned
+// so that it goes down along the bullet's path, not only straight back or forward.
+const pickOf = (list) => { const l = list.filter(hasClip); return l[Math.floor(Math.random() * l.length)]; };
+function beginDeath(r) {
+  const S = r.skinned, h = r.fallHint || {};
+  r.fallHint = null;
+  const px = Number.isFinite(h.x) ? h.x : 0, pz = Number.isFinite(h.z) ? h.z : (Math.random() < 0.65 ? 1 : -1);
+  const blast = h.w === 'rpg' || h.w === 'grenade';
+  const back = blast || (pz >= 0 && h.zone !== 'leg'); // falls backwards
+  const name = hasClip(h.clip) ? h.clip : blast ? pickOf(['blast', 'fall_back'])
+    : !back ? pickOf(h.zone === 'leg' ? ['fall_front'] : ['fall_front', 'shot_back'])
+      : h.zone === 'stomach' ? pickOf(['gut', 'slow_back']) : h.zone === 'head' ? pickOf(['fall_back', 'drop']) : pickOf(['fall_back', 'slow_back', 'drop']);
+  // every fall is on the ground well before the body is cleared away
+  if (!name || !startDeath(S, name, Math.max(1.15, clipSeconds(name) / 2.3))) { S.death = null; return; }
+  S.death.yaw = Math.max(-1.2, Math.min(1.2, back ? Math.atan2(px, Math.abs(pz) + 0.2) : Math.atan2(-px, Math.abs(pz) + 0.2)));
+  r.deadT = 1e-4;
+  r.tag.visible = false;
+  // the weapon stays in the hand on the way down
+  const g = r.guns[r.w];
+  if (g && g.visible && S.B.RightHand && !S.gun) { S.gun = { g, p: g.position.clone(), q: g.quaternion.clone(), s: g.scale.clone() }; S.B.RightHand.attach(g); }
+}
+function finishDeath(r) {
+  const S = r.skinned;
+  endDeath(S);
+  if (S.gun) { const { g, p, q, s } = S.gun; r.aim.add(g); g.position.copy(p); g.quaternion.copy(q); g.scale.copy(s); S.gun = null; }
+  r.rig.rotation.set(0, 0, 0); r.tag.visible = true; r.deadT = 0;
 }
 // Which way a bullet was travelling, seen from the player it hit: x to their right, z to their back
 function pushOn(r, from) {
@@ -1735,7 +1777,7 @@ function onMessage(m) {
 
     case 'hit':
       if (m.at && m.target !== me.id) puff(new THREE.Vector3().fromArray(m.at), 0x8a1410, { t: 0.3, max: 0.3, base: 0.05, grow: 1.1, op: 0.7, off: new THREE.Vector3(0, -0.15, 0) });
-      { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) hr.flinch = { t: 0, zone: m.z, ...push }; }
+      { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });

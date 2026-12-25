@@ -1,0 +1,77 @@
+"""Packs animation clips for the soldiers into public/models/soldiers/clips.json.
+
+  python tools/anim/build_clips.py public/models/soldiers/clips.json fall_back=raw/183.glb fall_front=raw/184.glb ...
+
+Each input is a soldier GLB that the rigging service returned with one clip from its library
+(generate_3d, use_case rigging, enable_animation, animation_action_id). All soldiers have the same
+bones, so one set of clips serves every model: the game refits a clip to each skeleton when it loads
+(public/soldier-anim.js). Only what that needs is kept: the source skeleton's rest pose and, per clip,
+every bone's rotation and the hips' travel at 30 frames a second. Needs numpy only.
+"""
+import base64, json, struct, sys
+import numpy as np
+
+FPS = 30
+COMP = {5126: ('f', 4), 5123: ('H', 2), 5125: ('I', 4)}
+NUM = {'SCALAR': 1, 'VEC3': 3, 'VEC4': 4}
+
+def load(path):
+    d = open(path, 'rb').read()
+    n, _ = struct.unpack('<II', d[12:20])
+    return json.loads(d[20:20 + n]), d[20 + n + 8:]
+
+def acc(j, bin_, i):
+    a = j['accessors'][i]; v = j['bufferViews'][a['bufferView']]
+    fmt, size = COMP[a['componentType']]; k = NUM[a['type']]
+    off = v.get('byteOffset', 0) + a.get('byteOffset', 0); stride = v.get('byteStride', size * k)
+    out = np.empty((a['count'], k), np.float32)
+    for r in range(a['count']):
+        out[r] = struct.unpack_from('<' + fmt * k, bin_, off + r * stride)
+    return out
+
+def sample(times, vals, t, quat):
+    i = np.clip(np.searchsorted(times, t, side='right') - 1, 0, len(times) - 2)
+    f = np.clip((t - times[i]) / np.maximum(1e-9, times[i + 1] - times[i]), 0, 1)[:, None]
+    a, b = vals[i], vals[i + 1]
+    if quat:
+        b = np.where((a * b).sum(1, keepdims=True) < 0, -b, b)
+    out = a + (b - a) * f
+    return out / np.linalg.norm(out, axis=1, keepdims=True) if quat else out
+
+out_path, pairs = sys.argv[1], [p.split('=') for p in sys.argv[2:]]
+pack = None
+for name, path in pairs:
+    j, bin_ = load(path)
+    nodes = j['nodes']; joints = j['skins'][0]['joints']
+    names = [nodes[i]['name'] for i in joints]
+    parent = {c: i for i, nd in enumerate(nodes) for c in nd.get('children', [])}
+    if pack is None:
+        arm = parent[joints[names.index('Hips')]]
+        while arm in parent and 'scale' not in nodes[arm]: arm = parent[arm]
+        pack = {'fps': FPS, 'bones': names, 'unit': nodes[arm].get('scale', [1])[0],
+                'parent': [names.index(nodes[parent[i]]['name']) if nodes[parent[i]]['name'] in names else -1 for i in joints],
+                'rest': [[round(x, 5) for x in nodes[i].get('rotation', [0, 0, 0, 1])] for i in joints],
+                'hips': [round(x, 4) for x in nodes[joints[names.index('Hips')]]['translation']], 'clips': {}}
+    assert names == pack['bones'], f'{path}: different skeleton'
+    an = j['animations'][0]
+    rot, hip, end = {}, None, 0
+    for ch in an['channels']:
+        s = an['samplers'][ch['sampler']]
+        nm = nodes[ch['target']['node']]['name']
+        if nm not in names: continue
+        if ch['target']['path'] == 'rotation': rot[nm] = (acc(j, bin_, s['input'])[:, 0], acc(j, bin_, s['output']))
+        elif ch['target']['path'] == 'translation' and nm == 'Hips': hip = (acc(j, bin_, s['input'])[:, 0], acc(j, bin_, s['output']))
+        end = max(end, j['accessors'][s['input']]['max'][0])
+    t = np.arange(0, end + 1e-6, 1 / FPS, dtype=np.float32)
+    q = np.empty((len(t), len(names), 4), np.float32)
+    for b, nm in enumerate(names):
+        q[:, b] = sample(*rot[nm], t, True) if nm in rot else np.array(pack['rest'][b], np.float32)
+    h = sample(*hip, t, False) if hip else np.tile(np.array(pack['hips'], np.float32), (len(t), 1))
+    pack['clips'][name] = {
+        'n': len(t), 'src': an.get('name', ''),
+        'q': base64.b64encode(np.round(q * 32767).astype('<i2').tobytes()).decode(),
+        'hip': base64.b64encode(h.astype('<f4').tobytes()).decode(),
+    }
+    print(name, len(t), 'frames', f'{end:.2f}s')
+json.dump(pack, open(out_path, 'w'), separators=(',', ':'))
+print(out_path, len(json.dumps(pack)) // 1024, 'KB')
