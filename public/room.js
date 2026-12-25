@@ -13,7 +13,7 @@ export const room = {
   open: localStorage.getItem('arena-room-open') === '1',
   isOpen: false, // the room I am in is an open one
 };
-const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт', office: 'Башня', metro: 'Метро' };
+const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт', office: 'Башня', metro: 'Метро', ski: 'Лавина' };
 let inGame = false;
 const els = { idle: $('room-idle'), wait: $('room-wait'), on: $('room-on'), msg: $('room-msg'), input: $('room-code') };
 

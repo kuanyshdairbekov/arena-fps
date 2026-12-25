@@ -1,5 +1,5 @@
 // Bots: who they are, how they see, walk, aim and shoot.
-import { PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST } from '../public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, stormSight } from '../public/map.js';
 import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
@@ -145,7 +145,7 @@ function botTick(b, now, dt) {
       const tp = [v.p[0], v.p[1] + (v.c ? 0.9 : 1.4), v.p[2]];
       const dx = tp[0] - eye[0], dz = tp[2] - eye[2];
       const dist = Math.hypot(dx, tp[1] - eye[1], dz);
-      if (dist > D.range) continue;
+      if (dist > D.range || dist > stormSight(MAPS[mapId].storm, now)) continue; // in a snowstorm bots see as little as people do
       if (v.fx.invis > now && dist > 7 && now - (v.shotAt || 0) > 900) continue; // unseen until close or firing
       const hurt = B.lastHurtBy === v.id && now - B.hurtAt < 2500;
       const facing = (fx * dx + fz * dz) / Math.max(1e-6, Math.hypot(dx, dz));

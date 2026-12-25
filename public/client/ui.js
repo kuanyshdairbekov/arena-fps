@@ -38,8 +38,8 @@ const choice = {
 // happens until the player confirms with the button below them
 const SIDE_NAMES = ['Террористы', 'Спецназ'];
 // where each side starts, by map
-const SIDES_OF = { villa: ['дом', 'улица'], desert: ['север', 'юг'], fort: ['север', 'юг'] };
-const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт' };
+const SIDES_OF = { villa: ['дом', 'улица'], desert: ['север', 'юг'], fort: ['север', 'юг'], ski: ['вершина', 'площадь'] };
+const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт', office: 'Башня', ski: 'Лавина' };
 const segs = [];
 shared.pickedMap = MAP.id;
 function syncSetup() {

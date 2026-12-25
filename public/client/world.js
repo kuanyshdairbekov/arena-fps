@@ -203,7 +203,7 @@ const KIND = new Map([
   [C.hedge, 'leaf'], [C.tile, 'tiles'], [C.garage, 'metal'], [C.counter, 'parquet'],
 ]);
 // metres covered by one texture repeat
-const TEX_SCALE_BASE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, parquet: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2 };
+const TEX_SCALE_BASE = { sand: 5, sandstone: 2.5, sandbag: 1.1, cloth: 1.5, facadeDesert: 3.2, plaster: 2, brick: 2, planks: 2, parquet: 2, crate: 1.5, rooftile: 2, stone: 2, leaf: 1.5, tiles: 2, metal: 2, grass: 4, facade: 3.2, asphalt: 4, paving: 2, snow: 4, log: 4, concrete: 2.4 };
 const TEX_SCALE = PHOTO ? { ...TEX_SCALE_BASE, ...PHOTO.mod.PHOTO_SCALE } : TEX_SCALE_BASE;
 const BUMP = { sand: 1.4, sandstone: 2, sandbag: 2.5, cloth: 0.4, facadeDesert: 0.8, brick: 2, stone: 2, rooftile: 2.5, planks: 1, crate: 1, tiles: 1, leaf: 1.5, plaster: 0.6, facade: 0.6, grass: 1, asphalt: 0.8, paving: 1.5, metal: 0.3 };
 const matCache = new Map();
@@ -212,7 +212,7 @@ function surfaceMat(kind, color, extra = {}) {
   if (photo) return photo;
   const key = `${kind}|${color}|${JSON.stringify(extra)}`;
   if (!matCache.has(key)) {
-    const t = texOf(kind);
+    const t = texOf(TEX[kind] ? kind : 'plaster'); // a kind without a drawn texture (only met if the photos failed to load)
     matCache.set(key, new THREE.MeshStandardMaterial({ color, map: t, bumpMap: t, bumpScale: BUMP[kind] ?? 1, roughness: 0.88, userData: { look: 'world' }, ...extra }));
   }
   return matCache.get(key);
@@ -419,6 +419,10 @@ function nearDoor() {
 bakeNode(scene, [scene.userData.sky, camera, ...waterMeshes, ...trees.keep, ...doorPivots.flat()], { skipTransparent: true });
 // the Tower's glass, lamps and the city behind the windows (office-look.js)
 if (MAP.theme === 'office') await import('../office-look.js').then((m) => m.buildOffice(scene, MAP, { sun: scene.userData.sun, look: gfx, horizon: scene.userData.horizon, low: IS_TOUCH || LOW, mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k] })).catch((e) => console.warn('office look', e));
+// the ski base: smooth snow, roofs, pines, lamps, the cable car, falling snow and the storm (ski-look.js)
+const themeLook = MAP.theme !== 'ski' ? null : await import('../ski-look.js').then((m) => m.buildSki(scene, MAP, { sun: scene.userData.sun, look: gfx, low: IS_TOUCH || LOW, touch: IS_TOUCH, mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k], camera })).catch((e) => { console.warn('ski look', e); return null; });
+// every frame: whatever a map's own look animates. Returns how thick the weather is, 0 to 1
+const animateTheme = (dt, now) => (themeLook ? themeLook(dt, now, globalThis.__stormMs ?? serverNow()) : 0); // __stormMs: a test sets the weather's clock
 
 // the Metro's vaults, columns, rails, lamps, boards and trains (metro-look.js)
 let animateMetro = () => {};
@@ -623,5 +627,5 @@ function flashLightAt(pos, color, power, dist, life) {
 
 export {
   doorOpen, doorBoxes, LIFTS, PADS, solids, worldMeshes, waterMeshes, trees, animateDust, setDoor, animateDoors, nearDoor,
-  glowMat, liftStart, updateLifts, padObjs, animateRuin, animateMetro, animatePads, flashLightAt,
+  glowMat, liftStart, updateLifts, padObjs, animateRuin, animateMetro, animatePads, flashLightAt, animateTheme,
 };
