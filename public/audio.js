@@ -6,7 +6,7 @@
 // Music is streamed, cross-faded between tracks and over its own loop point.
 // If a file is missing, a small synthesized fallback is used instead.
 //
-// Files: public/sounds/*.mp3 (first set), public/sounds/v2/*.mp3 and public/music/*.mp3 (generated with
+// Files: public/sounds/*.mp3 (first set), public/sounds/v2/*.mp3, speech in public/sounds/v3/*.mp3 and public/music/*.mp3 (generated with
 // Higgsfield; rebuilt from the raw downloads by tools/audio/build.py). Listen to them all at /sounds.html.
 
 import { settings, onChange } from './settings.js';
@@ -14,6 +14,7 @@ import { settings, onChange } from './settings.js';
 const V2 = '/sounds/v2/';
 const takes = (base, n) => Array.from({ length: n }, (_, i) => `${V2}${base}_${i + 1}.mp3`);
 const one = (base) => [`${V2}${base}.mp3`];
+const vox = (base) => [`/sounds/v3/${base}.mp3`]; // speech; the folder name changes with the voices (sounds are cached forever by name)
 const old = (base) => [`/sounds/${base}.mp3`];
 
 // name: [files, longest length in seconds (clips are cut to it, leading silence is always cut)]
@@ -37,13 +38,14 @@ export const BANK = {
 };
 
 // Soldiers speak with one of two voices of their skin; the line files are <voice>_<line>.mp3
-export const VOICES = { m: ['vlad', 'alexey'], f: ['elena', 'liza'] };
+export const VOICES = { m: ['vlad', 'barrett'], f: ['elena', 'liza'] };
 export const LINES = {
   reload: ['reload1', 'reload2'], nade: ['nade1', 'nade2'], kill: ['kill1', 'kill2', 'kill3'], hurt: ['hurt'], go: ['go'],
 };
-export const ANNOUNCER = ['start', 'firstblood', 'double', 'triple', 'spree', 'headshot', 'quad', 'minute', 'victory', 'defeat', 'draw'];
-for (const set of Object.values(VOICES)) for (const v of set) for (const keys of Object.values(LINES)) for (const k of keys) BANK[`${v}_${k}`] = [one(`${v}_${k}`), 3];
-for (const k of ANNOUNCER) BANK[`ann_${k}`] = [one(`ann_${k}`), 4];
+export const ANNOUNCER = ['start', 'firstblood', 'double', 'triple', 'spree', 'headshot', 'quad', 'minute', 'victory', 'defeat', 'draw',
+  'nice', 'beauty', 'keepup', 'merciless', 'unstop', 'dominating']; // the second row is praise
+for (const set of Object.values(VOICES)) for (const v of set) for (const keys of Object.values(LINES)) for (const k of keys) BANK[`${v}_${k}`] = [vox(`${v}_${k}`), 3.5];
+for (const k of ANNOUNCER) BANK[`ann_${k}`] = [vox(`ann_${k}`), 5];
 
 // Music: gain evens out how loud the tracks were mastered
 export const TRACKS = {
@@ -300,7 +302,7 @@ export function announce(key) {
   if (src) annFree = now + wait + src.buffer.duration + 0.15;
 }
 
-// Your own kills: a confirming ding, and the announcer counts doubles, triples and streaks
+// Your own kills: a confirming ding, and the announcer counts doubles, triples and streaks, and praises
 let streak = 0, chain = 0, chainAt = 0;
 export function myKill(head) {
   if (!ctx) return;
@@ -309,9 +311,14 @@ export function myKill(head) {
   chain = now - chainAt < 4.5 ? chain + 1 : 1;
   chainAt = now; streak++;
   if (chain === 2) announce('double');
-  else if (chain >= 3) announce('triple');
+  else if (chain === 3) announce('triple');
+  else if (chain >= 4) announce('merciless');
+  else if (streak === 3) announce('keepup');
   else if (streak === 5) announce('spree');
-  else if (head && Math.random() < 0.6) announce('headshot');
+  else if (streak === 7) announce('unstop');
+  else if (streak >= 10 && streak % 5 === 0) announce('dominating');
+  else if (head) { if (Math.random() < 0.6) announce('headshot'); else if (Math.random() < 0.5) announce('nice'); }
+  else if (Math.random() < 0.1) announce('beauty');
 }
 export function myDeath() { streak = 0; chain = 0; }
 

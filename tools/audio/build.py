@@ -5,7 +5,7 @@
 
 RAW_DIR holds the downloads (name_N.wav for effects, v_<voice>_<line>.mp3 and ann_<line>.mp3 for speech,
 amb_<map>.mp3 for ambience, <track>.mp3 for music). Effects are trimmed, faded, peak-normalised and written
-as mono mp3 to public/sounds/v2/; music is copied as is (its level is set in public/audio.js).
+as mono mp3 to public/sounds/v2/, speech to public/sounds/v3/; music is copied as is (its level is set in public/audio.js).
 """
 import os, re, subprocess, sys, shutil, glob, wave
 import numpy as np
@@ -13,7 +13,9 @@ import numpy as np
 RAW = sys.argv[1]
 ROOT = os.path.join(os.path.dirname(__file__), '..', '..', 'public')
 OUT = os.path.join(ROOT, 'sounds', 'v2')
+VOX = os.path.join(ROOT, 'sounds', 'v3')  # speech; a new folder each time the voices change (see the cache note)
 os.makedirs(OUT, exist_ok=True)
+os.makedirs(VOX, exist_ok=True)
 os.makedirs(os.path.join(ROOT, 'music'), exist_ok=True)
 
 # out name: (raw file, length in seconds, peak dBFS)
@@ -64,15 +66,26 @@ for name, (raw, length, db) in SFX.items():
     af = f'{CUT},atrim=0:{length},afade=t=out:st={max(0, length - 0.07):.3f}:d=0.07'
     render(os.path.join(RAW, raw), os.path.join(OUT, name + '.mp3'), af, db)
 
-# Speech: cut the silence at both ends, take out the rumble, even out the level
+# Speech: cut the silence at both ends, lower the voice, roughen it and even out the level.
+# The lines are shouted takes (model seed_audio_1_5 with a voice style); the pitch drop and the soft clipping
+# are what make them sound heavy.
 BOTH = CUT + ',areverse,' + CUT + ',areverse'
-SPEECH = BOTH + ',highpass=f=90,acompressor=threshold=-20dB:ratio=3:attack=4:release=90'
+GRIT = ('highpass=f=60,bass=g=5:f=110,acompressor=threshold=-22dB:ratio=5:attack=4:release=120:makeup=6,'
+        'volume=6dB,asoftclip=type=tanh,treble=g=2:f=3500')
+
+
+def lower(k):  # pitch down by factor k, same length
+    return f'aresample=44100,asetrate=44100*{k},aresample=44100,atempo={1 / k:.4f}'
+
+
+DROP = {'vlad': 0.9, 'barrett': 0.9, 'elena': 0.95, 'liza': 0.95}
 for f in sorted(glob.glob(os.path.join(RAW, 'v_*.mp3'))):
-    render(f, os.path.join(OUT, os.path.basename(f)[2:]), SPEECH + ',apad=pad_dur=0.05', -1.5)
-# The announcer gets a low-end lift and a short hall behind him
-HALL = ',bass=g=3:f=120,aecho=0.85:0.5:70|130:0.22|0.12,apad=pad_dur=0.4'
+    name = os.path.basename(f)[2:]
+    render(f, os.path.join(VOX, name), f'{BOTH},{lower(DROP[name.split("_")[0]])},{GRIT},apad=pad_dur=0.05', -1.5)
+# The announcer drops further and gets a short hall behind him
+HALL = ',aecho=0.8:0.5:70|140:0.18|0.1,apad=pad_dur=0.4'
 for f in sorted(glob.glob(os.path.join(RAW, 'ann_*.mp3'))):
-    render(f, os.path.join(OUT, os.path.basename(f)), SPEECH + HALL, -1.5)
+    render(f, os.path.join(VOX, os.path.basename(f)), f'{BOTH},{lower(0.82)},{GRIT}{HALL}', -1.5)
 
 # Ambience: the last two seconds are blended into the first two so the loop has no seam
 for f in sorted(glob.glob(os.path.join(RAW, 'amb_*.mp3'))):

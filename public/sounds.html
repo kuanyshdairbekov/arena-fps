@@ -85,13 +85,14 @@ tracks('Музыка', [
 ]);
 tracks('Фон карт', Object.keys(AMBIENCE).map((id) => [({ villa: 'Вилла: сад', desert: 'Пустыня: ветер', fort: 'Форт: руины' })[id], 'Тихо повторяется под всеми звуками', `/sounds/v2/amb_${id}.mp3`]));
 
-const ANN = { start: 'Бой начинается!', firstblood: 'Первая кровь!', double: 'Двойное убийство!', triple: 'Тройное убийство!', spree: 'Серия убийств!',
-  headshot: 'В голову!', quad: 'Ярость!', minute: 'Осталась одна минута!', victory: 'Победа!', defeat: 'Поражение', draw: 'Ничья' };
-let g = section('Диктор', 'Говорит о начале и конце раунда, первом убийстве, сериях и минуте до конца.');
+const ANN = { start: 'Матч начинается! В бой!', firstblood: 'Первая кровь!', double: 'Двойное убийство!', triple: 'Тройное убийство!', spree: 'Серия убийств!',
+  headshot: 'Хедшот!', quad: 'Ярость!', minute: 'Осталась одна минута!', victory: 'Победа!', defeat: 'Поражение!', draw: 'Ничья!',
+  nice: 'Отличный выстрел!', beauty: 'Красавчик!', keepup: 'Так держать, боец!', merciless: 'Беспощадно!', unstop: 'Неудержим!', dominating: 'Доминирование!' };
+let g = section('Диктор', 'Говорит о начале и конце раунда, первом убийстве, сериях и минуте до конца, хвалит за хедшоты и серии.');
 for (const k of ANNOUNCER) g.append(button(ANN[k], BANK[`ann_${k}`][0][0]));
 
 const LINE = { reload1: 'Перезаряжаюсь!', reload2: 'Меняю магазин!', nade1: 'Граната!', nade2: 'Бросаю гранату!', kill1: 'Готов!', kill2: 'Минус один!', kill3: 'Цель снята!', hurt: 'Я ранен(а)!', go: 'Пошли, пошли!' };
-const WHO = { vlad: 'Мужской голос 1', alexey: 'Мужской голос 2', elena: 'Женский голос 1', liza: 'Женский голос 2' };
+const WHO = { vlad: 'Мужской голос 1', barrett: 'Мужской голос 2', elena: 'Женский голос 1', liza: 'Женский голос 2' };
 for (const v of [...VOICES.m, ...VOICES.f]) {
   g = section(WHO[v], 'Голос бойца выбирается по скину и остаётся за ним на весь матч.');
   for (const keys of Object.values(LINES)) for (const k of keys) g.append(button(LINE[k], BANK[`${v}_${k}`][0][0]));
