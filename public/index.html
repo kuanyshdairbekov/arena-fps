@@ -133,6 +133,16 @@
   #t-joyzone { position: absolute; top: 25%; bottom: 0; left: 0; width: 42%; touch-action: none; }
   #t-joy { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; left: 110px; top: 60%; border-radius: 50%; opacity: .55; pointer-events: none; }
   #t-joy.active { opacity: 1; }
+  #t-joy.sprint { border-color: #facc15 !important; box-shadow: 0 0 14px rgba(250,204,21,.55); }
+  body.touch .tb { scale: var(--tb-scale, 1); opacity: var(--tb-op, 1); }
+  #t-edit { display: none; position: absolute; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: rgba(8,10,14,.9); color: #fff; font-size: 14px; white-space: nowrap; }
+  #t-edit button { padding: 8px 14px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; font-weight: 700; font-size: 14px; }
+  #t-edit #t-edit-reset { background: rgba(255,255,255,.18); }
+  body.touch.layout-edit #touch { display: block; z-index: 60; background: rgba(0,0,0,.72); }
+  body.layout-edit #t-edit { display: flex; }
+  body.layout-edit #t-look, body.layout-edit #t-joyzone { pointer-events: none; }
+  body.layout-edit .tb { outline: 2px dashed rgba(255,255,255,.7); outline-offset: 3px; }
+  body.layout-edit .tb.moving { outline-color: #facc15; }
   #t-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; }
   .tb { position: absolute; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 20px; touch-action: none; padding: 0; }
   body.touch #hud { bottom: auto; top: calc(8px + env(safe-area-inset-top)); left: 50%; right: auto; transform: translateX(-50%) scale(.8); transform-origin: top center; gap: 12px; }

@@ -14,6 +14,15 @@ export const DEFAULTS = {
   toggleAim: false,
   touchSens: 1.0,
   touchLayout: 'auto', // auto | android | ios
+  touchAccel: true,   // quick swipes turn further than slow drags of the same length
+  aimAssist: true,    // phone and gamepad: the sight slows down on an enemy and follows them a little
+  autoFire: true,     // phone: the gun fires by itself while the sight is on an enemy
+  gyro: 'ads',        // off | ads | always: tilting the phone moves the sight
+  gyroSens: 1.0,
+  gyroInvX: false, gyroInvY: false,
+  btnScale: 1.0, btnOpacity: 1.0,
+  touchPos: {},       // button id -> [dx, dy] from its standard place (set by dragging)
+  padSens: 1.0,       // gamepad right stick
   crosshair: '#ffffff',
   showStats: true,
   showRadar: true,
@@ -36,17 +45,28 @@ function emit() { for (const fn of listeners) fn(settings); }
 
 // Field definitions for the settings form
 const FIELDS = [
-  { key: 'sens', label: 'Чувствительность мыши', type: 'range', min: 0.1, max: 5, step: 0.05 },
+  { key: 'sens', mouse: true, label: 'Чувствительность мыши', type: 'range', min: 0.1, max: 5, step: 0.05 },
   { key: 'adsSens', label: 'Чувствительность в прицеле', type: 'range', min: 0.1, max: 2, step: 0.05 },
   { key: 'invertY', label: 'Инвертировать ось Y', type: 'check' },
-  { key: 'rawInput', label: 'Прямой ввод мыши (без ускорения)', type: 'check' },
+  { key: 'rawInput', mouse: true, label: 'Прямой ввод мыши (без ускорения)', type: 'check' },
   { key: 'toggleAim', label: 'Прицел по нажатию (а не удержанию)', type: 'check' },
   { key: 'fov', label: 'Поле зрения (FOV)', type: 'range', min: 60, max: 110, step: 1 },
   { key: 'volume', label: 'Громкость', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'music', label: 'Музыка', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'voices', label: 'Голоса и диктор', type: 'range', min: 0, max: 1, step: 0.05 },
-  { key: 'touchSens', label: 'Чувствительность на экране (телефон)', type: 'range', min: 0.2, max: 3, step: 0.05 },
-  { key: 'touchLayout', label: 'Раскладка кнопок (телефон)', type: 'select', options: [['auto', 'Авто'], ['android', 'Android'], ['ios', 'iOS']] },
+  { key: 'touchSens', phone: true, label: 'Чувствительность обзора пальцем (телефон)', type: 'range', min: 0.2, max: 3, step: 0.05 },
+  { key: 'touchAccel', phone: true, label: 'Ускорение обзора: быстрый свайп поворачивает дальше', type: 'check' },
+  { key: 'aimAssist', phone: true, label: 'Помощь в прицеливании (телефон и геймпад)', type: 'check' },
+  { key: 'autoFire', phone: true, label: 'Автоогонь, когда враг в прицеле (телефон)', type: 'check' },
+  { key: 'gyro', phone: true, label: 'Наводка наклоном телефона (гироскоп)', type: 'select', options: [['off', 'Выключена'], ['ads', 'Только в прицеле'], ['always', 'Всегда']] },
+  { key: 'gyroSens', phone: true, label: 'Чувствительность гироскопа', type: 'range', min: 0.2, max: 3, step: 0.05 },
+  { key: 'gyroInvX', phone: true, label: 'Гироскоп: перевернуть влево-вправо', type: 'check' },
+  { key: 'gyroInvY', phone: true, label: 'Гироскоп: перевернуть вверх-вниз', type: 'check' },
+  { key: 'btnScale', phone: true, label: 'Размер кнопок (телефон)', type: 'range', min: 0.7, max: 1.5, step: 0.05 },
+  { key: 'btnOpacity', phone: true, label: 'Непрозрачность кнопок (телефон)', type: 'range', min: 0.25, max: 1, step: 0.05 },
+  { label: 'Расставить кнопки на экране', type: 'button', event: 'arena-edit-layout', touchOnly: true, phone: true },
+  { key: 'touchLayout', phone: true, label: 'Раскладка кнопок (телефон)', type: 'select', options: [['auto', 'Авто'], ['android', 'Android'], ['ios', 'iOS']] },
+  { key: 'padSens', label: 'Чувствительность геймпада', type: 'range', min: 0.3, max: 3, step: 0.05 },
   { key: 'crosshair', label: 'Цвет прицела', type: 'color' },
   { key: 'showStats', label: 'Показывать FPS и пинг', type: 'check' },
   { key: 'showRadar', label: 'Показывать радар', type: 'check' },
@@ -56,7 +76,19 @@ const FIELDS = [
 
 export function buildSettingsForm(container) {
   container.innerHTML = '';
-  for (const f of FIELDS) {
+  // on a phone its own settings come first, and the mouse ones are left out
+  const phone = document.body.classList.contains('touch');
+  const fields = phone ? [...FIELDS.filter((f) => f.phone), ...FIELDS.filter((f) => !f.phone && !f.mouse)] : FIELDS;
+  for (const f of fields) {
+    if (f.type === 'button') {
+      if (f.touchOnly && !document.body.classList.contains('touch')) continue;
+      const b = document.createElement('button');
+      b.className = 'btn-secondary';
+      b.textContent = f.label;
+      b.onclick = (e) => { e.preventDefault(); dispatchEvent(new CustomEvent(f.event)); };
+      container.append(b);
+      continue;
+    }
     const row = document.createElement('label');
     row.className = 'set-row';
     const name = document.createElement('span');
@@ -67,7 +99,7 @@ export function buildSettingsForm(container) {
     const val = document.createElement('span');
     val.className = 'set-val';
     const show = () => {
-      if (f.type === 'range') val.textContent = f.key === 'volume' || f.key === 'music' || f.key === 'voices' ? `${Math.round(settings[f.key] * 100)}%` : String(settings[f.key]);
+      if (f.type === 'range') val.textContent = ['volume', 'music', 'voices', 'btnScale', 'btnOpacity'].includes(f.key) ? `${Math.round(settings[f.key] * 100)}%` : String(settings[f.key]);
     };
 
     if (f.type === 'range') {
@@ -102,7 +134,7 @@ export function buildSettingsForm(container) {
   reset.textContent = 'Сбросить по умолчанию';
   reset.onclick = (e) => {
     e.preventDefault();
-    Object.assign(settings, DEFAULTS);
+    Object.assign(settings, DEFAULTS, { touchPos: {} });
     save(); emit();
     buildSettingsForm(container);
   };

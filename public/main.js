@@ -8,6 +8,9 @@ import { settings, onChange, buildSettingsForm } from './settings.js';
 import { binds, actionOf, keyName, buildKeybindForm, onBindsChange } from './keybinds.js';
 import { initAudio, play, setListener, playMusic, startAmbience, setSurface, cancelReload, bulletFx, say, cry, announce, myKill, myDeath, setVitals, sting, bindUiSounds, mutes, toggleMute } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
+import { gyro, enableGyro, takeGyro } from './gyro.js';
+import { pad as gpad, pollGamepad } from './gamepad.js';
+import { aimHelp } from './assist.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -1036,9 +1039,9 @@ function physics(dt, controls) {
   let fwd = 0, side = 0, sprint = false, jump = false, gait = 1;
   const wantCrouch = controls && (held('crouch') || me.crouchToggle);
   if (controls) {
-    fwd = (held('forward') ? 1 : 0) - (held('back') ? 1 : 0) + touch.move.y;
-    side = (held('right') ? 1 : 0) - (held('left') ? 1 : 0) + touch.move.x;
-    sprint = (held('sprint') || touch.sprint) && !aiming && fwd > 0 && !me.crouch;
+    fwd = (held('forward') ? 1 : 0) - (held('back') ? 1 : 0) + touch.move.y + gpad.move.y;
+    side = (held('right') ? 1 : 0) - (held('left') ? 1 : 0) + touch.move.x + gpad.move.x;
+    sprint = (held('sprint') || touch.sprint || gpad.sprint) && !aiming && fwd > 0 && !me.crouch;
     jump = held('jump') || me.jumpQueued;
     // people are slower sideways and slower still walking backwards
     const n = Math.hypot(fwd, side);
@@ -2334,8 +2337,11 @@ function weaponTick(now) {
     me.ammo[me.w] += take;
     me.reserve[me.w] -= take;
   }
-  const trigger = mouseDown || touch.fire || touch.fireTap;
+  const byHand = mouseDown || touch.fire || touch.fireTap || gpad.fire;
+  const trigger = byHand || autoFire;
   touch.fireTap = false;
+  // fired for the player, a one-shot gun shoots again as soon as it can
+  if (!byHand && autoFire && !def.auto && now - me.lastFire >= def.fireMs) semiLatch = false;
   if (me.nadeAiming && !nadeKeyHeld && !trigger) throwNade(now);
   if (!trigger) semiLatch = false;
   if (!trigger || !canAct(now)) return;
@@ -2351,6 +2357,31 @@ function weaponTick(now) {
     semiLatch = true;
     startNadeAim();
   }
+}
+
+// ---- Help for thumbs and sticks: slower sight on an enemy, following, automatic fire (assist.js) ----
+let autoFire = false, autoUntil = 0, mouseAt = -1e9;
+const helpTargets = [], eyeAt = new THREE.Vector3(), NO_HELP = { slow: 1, yaw: 0, pitch: 0, on: false, dist: 0, steady: 0 };
+function aimAid(now) {
+  const def = WEAPONS[me.w];
+  // only for whoever is playing with thumbs or a gamepad right now, never together with a mouse
+  const byTouch = now - touch.usedAt < 10000 || touch.fire, byPad = now - gpad.usedAt < 2000;
+  if (!settings.aimAssist && !settings.autoFire || !(byTouch || byPad) || now - mouseAt < 2000 || !playing || !me.alive || def.type !== 'gun') { autoFire = false; return NO_HELP; }
+  helpTargets.length = 0;
+  for (const [id, r] of remotes) {
+    if (!r.alive || !r.group.visible || (teamMode && r.team === me.team) || String(id).startsWith('self')) continue;
+    const p = r.group.position;
+    helpTargets.push({ id, x: p.x, y: p.y, z: p.z, h: r.crouch ? CROUCH.height : 1.78 });
+  }
+  camera.getWorldPosition(eyeAt);
+  const scoped = aiming && camera.fov < def.adsFov + 5;
+  const steering = touch.lookDX !== 0 || touch.lookDY !== 0 || touch.move.x !== 0 || touch.move.y !== 0 || gpad.look.x !== 0 || gpad.look.y !== 0 || gpad.move.x !== 0 || gpad.move.y !== 0;
+  const h = aimHelp({ eye: eyeAt.toArray(), yaw: me.yaw, pitch: me.pitch, zoom: camera.fov / settings.fov, targets: helpTargets, solids, now, steering });
+  // the trigger: after the sight has rested on them for a moment, and a little longer than it stays there
+  const reach = def.pellets ? 14 : 60;
+  if (settings.autoFire && byTouch && h.on && h.steady > 130 && h.dist < reach && !def.proj && (me.w !== 'sniper' || scoped)) autoUntil = now + (def.auto ? 120 : 0);
+  autoFire = settings.autoFire && byTouch && (now < autoUntil || (h.on && h.steady > 130 && h.dist < reach && !def.proj && (me.w !== 'sniper' || scoped)));
+  return settings.aimAssist ? h : NO_HELP;
 }
 
 function secondary(down) {
@@ -2409,6 +2440,7 @@ ui.play.onclick = () => {
   playMusic(MAP.music); startAmbience(MAP.id);
   if (!ws) connect();
   if (IS_TOUCH) {
+    enableGyro(); // iPhone asks for permission here, once
     enterMobileFullscreen();
     hideMenu();
   } else {
@@ -2463,6 +2495,7 @@ document.addEventListener('mousemove', (e) => {
   const mag = Math.hypot(dx, dy);
   if (mag > 250 && mag > avgMove * 10) return;
   avgMove = avgMove * 0.9 + Math.min(mag, 400) * 0.1;
+  mouseAt = performance.now();
   look(dx, dy, 0.0022 * settings.sens);
 });
 // Keys and mouse buttons go through the same bindings (keybinds.js)
@@ -2520,7 +2553,7 @@ document.addEventListener('keyup', (e) => {
   if (releaseInput(e.code) || e.code === 'Tab') e.preventDefault();
 });
 
-setupTouch({
+const actions = {
   aim: () => {
     const t = WEAPONS[me.w].type;
     if (t === 'melee') secondary(true);
@@ -2535,7 +2568,20 @@ setupTouch({
   score: () => { scoreboardOpen = !scoreboardOpen; return scoreboardOpen; },
   next: () => cycleWeapon(1),
   pause: () => showMenu(),
-});
+};
+setupTouch(actions);
+onChange(() => { if (IS_TOUCH && playing) enableGyro(); });
+// The same actions from a gamepad; the triggers are held, not tapped
+const padActions = {
+  jump: actions.jump, reload: actions.reload, use: actions.use,
+  crouch: () => { if (playing) actions.crouch(); },
+  next: () => { if (playing) cycleWeapon(1); }, prev: () => { if (playing) cycleWeapon(-1); },
+  aim: (down) => { if (playing) secondary(down); },
+  nade: (down) => { if (down) quickNadeDown(); else quickNadeUp(); },
+  score: (down) => { scoreboardOpen = down; },
+  pause: () => { if (playing) { if (isLocked()) document.exitPointerLock(); else showMenu(); } else if (IS_TOUCH) ui.play.click(); },
+};
+
 
 // ================= HUD =================
 const slotEls = {};
@@ -2672,10 +2718,20 @@ function frame(tick) {
   lastFrame = at;
   stepRagdolls(dt); // bodies that are falling
 
-  // Touch look
+  // Thumbs, gamepad and the phone's tilt turn the view; on an enemy the sight slows down
+  pollGamepad(padActions);
+  const help = aimAid(now);
   if (touch.lookDX || touch.lookDY) {
-    if (playing && me.alive) look(touch.lookDX, touch.lookDY, 0.0045 * settings.touchSens);
+    if (playing && me.alive) look(touch.lookDX, touch.lookDY, 0.0045 * settings.touchSens * help.slow);
     touch.lookDX = touch.lookDY = 0;
+  }
+  if (playing && me.alive) {
+    if (gpad.look.x || gpad.look.y) look(gpad.look.x * dt, gpad.look.y * dt * 0.7, 3.4 * help.slow);
+    const [gy, gp] = gyro.on ? takeGyro() : [0, 0];
+    const tilt = settings.gyro === 'always' || (settings.gyro === 'ads' && aiming);
+    const k = tilt ? settings.gyroSens * (aiming ? camera.fov / settings.fov : 1) : 0;
+    me.yaw += gy * k + help.yaw;
+    me.pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, me.pitch + gp * k + help.pitch));
   }
 
   updateLifts();
