@@ -974,7 +974,29 @@ function poseRemote(r, dt, vx, vz, air) {
       r.sw = null;
     }
   }
-  return animatePerson(r, dt, vx, vz, air);
+  const strike = animatePerson(r, dt, vx, vz, air);
+  if (r.flinch) { // a hit knocks the body the way the bullet was going, and it straightens up again at once
+    const f = r.flinch;
+    f.t += dt;
+    const k = f.t < 0.05 ? f.t / 0.05 : Math.max(0, 1 - (f.t - 0.05) / 0.3) ** 2;
+    if (f.t > 0.35) r.flinch = null;
+    else {
+      const a = f.zone === 'head' ? 0.5 : 1;
+      r.torso.rotation.x += f.z * 0.2 * k * a;
+      r.torso.rotation.z -= f.x * 0.16 * k * a;
+      if (f.zone === 'arm') r.torso.rotation.y += Math.sign(f.x || 1) * 0.28 * k;
+      if (f.zone === 'leg') r.torso.position.y -= 0.07 * k;
+      if (r.head) { r.head.rotation.x += f.z * (f.zone === 'head' ? 0.55 : 0.15) * k; r.head.rotation.z -= f.x * (f.zone === 'head' ? 0.4 : 0.1) * k; }
+    }
+  }
+  return strike;
+}
+// Which way a bullet was travelling, seen from the player it hit: x to their right, z to their back
+function pushOn(r, from) {
+  if (!from) return null;
+  const dx = r.group.position.x - from[0], dz = r.group.position.z - from[2], len = Math.hypot(dx, dz) || 1;
+  const s = Math.sin(r.group.rotation.y), c = Math.cos(r.group.rotation.y);
+  return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len };
 }
 // Boosts on other players: a coloured glow for Rage and Speed; an invisible player is a faint
 // shimmer that shows up for a moment when they fire
@@ -1589,6 +1611,7 @@ function onMessage(m) {
 
     case 'hit':
       if (m.at && m.target !== me.id) puff(new THREE.Vector3().fromArray(m.at), 0x8a1410, { t: 0.3, max: 0.3, base: 0.05, grow: 1.1, op: 0.7, off: new THREE.Vector3(0, -0.15, 0) });
+      { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) hr.flinch = { t: 0, zone: m.z, ...push }; }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
@@ -1604,7 +1627,7 @@ function onMessage(m) {
       const wn = WEAPONS[m.w]?.name ?? '';
       killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
       const vr = remotes.get(m.victim);
-      if (vr && vr.alive) { vr.alive = false; vr.deadT = 0; }
+      if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
         const who = m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`;
