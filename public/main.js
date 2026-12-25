@@ -22,7 +22,8 @@ import { createDamage } from './damage.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
-import { loadSoldiers, wearSkin, driveSkin } from './soldier-skin.js';
+import { loadSoldiers, needSoldier, wearSkin, driveSkin } from './soldier-skin.js';
+import { SKINS, SKIN, skinFor } from './skins.js';
 import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, startReact, tickReact } from './soldier-anim.js';
 import { swingPose, swingTwist, swingKind, SWING_MS } from './knife.js';
 import { createViewAnim } from './viewanim.js';
@@ -52,8 +53,14 @@ let teamMode = false;
 const choice = {
   mode: localStorage.getItem('arena-mode') === 'tdm' ? 'tdm' : 'ffa',
   team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
-  skin: localStorage.getItem('arena-skin') === 'f' ? 'f' : 'm',
-  // which side's character I wear in a match without teams (with teams the team decides)
+  // one chosen character per side, and which of the two I wear in a match without teams
+  // (with teams the team decides)
+  chs: (() => {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem('arena-chars')) || []; } catch { /* first visit */ }
+    const f = localStorage.getItem('arena-skin') === 'f'; // the choice made before there were skins
+    return [0, 1].map((s) => skinFor(saved[s] || (f ? ['gang-f', 'police-f'][s] : undefined), s).id);
+  })(),
   look: ['0', '1'].includes(localStorage.getItem('arena-look')) ? Number(localStorage.getItem('arena-look')) : Math.random() < 0.5 ? 0 : 1,
 };
 // The same rows work before joining (choices are remembered) and in the pause menu, where nothing
@@ -72,11 +79,11 @@ function syncSetup() {
   // characters: any of the four without teams; with teams only those of the chosen side
   const tdm = choice.mode === 'tdm', side = tdm ? choice.team : choice.look;
   for (const b of $('char-seg').querySelectorAll('button')) {
-    const s = Number(b.dataset.v[1]);
+    const s = SKIN[b.dataset.v].side;
     b.style.display = tdm && side >= 0 && s !== side ? 'none' : '';
-    b.classList.toggle('on', b.dataset.v[0] === choice.skin && (side < 0 || s === side));
+    b.classList.toggle('on', b.dataset.v === choice.chs[s] && (side < 0 || s === side));
   }
-  $('char-note').textContent = tdm && side < 0 ? 'Форма зависит от того, в какую команду вы попадёте' : '';
+  $('char-note').textContent = tdm && side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте' : '';
   const inGame = !!me.id, moving = inGame && (pickedMap !== MAP.id || (choice.mode === 'tdm') !== teamMode);
   const changed = moving || (inGame && teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
@@ -133,15 +140,20 @@ $('apply').onclick = () => {
 };
 bindSeg('mode-seg', 'mode', 'arena-mode');
 bindSeg('team-seg', 'team', 'arena-team', Number);
+// The character I wear right now, and first-person hands to match
+const myChar = () => SKIN[choice.chs[teamMode ? me.team ?? 0 : choice.look]];
+function myHands() { const c = myChar(); applyHands(me.id, c.f ? 'f' : 'm', c.side, c.hands); }
+$('char-seg').innerHTML = SKINS.map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b></button>`).join('');
 $('char-seg').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  choice.skin = b.dataset.v[0];
-  localStorage.setItem('arena-skin', choice.skin);
-  if (choice.mode !== 'tdm') { choice.look = Number(b.dataset.v[1]); localStorage.setItem('arena-look', choice.look); }
+  const s = SKIN[b.dataset.v].side;
+  choice.chs[s] = b.dataset.v;
+  localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
+  if (choice.mode !== 'tdm') { choice.look = s; localStorage.setItem('arena-look', s); }
   if (me.id) { // already in a match: the others see the new character at once
-    sendMsg({ t: 'skin', skin: choice.skin, look: choice.look });
-    applyHands(me.id, choice.skin, teamMode ? me.team : choice.look);
+    sendMsg({ t: 'skin', ch: choice.chs, look: choice.look });
+    myHands();
   }
   syncSetup();
 });
@@ -1054,7 +1066,9 @@ function physics(dt, controls) {
 const remotes = new Map();
 // modelled bodies arrive a moment after the game starts; players already here put them on then
 loadClips();
-loadSoldiers({ low: IS_TOUCH || LOW }).then(() => { for (const r of remotes.values()) wearSkin(r, r.skin, r.side); }).finally(() => stage('soldiers'));
+loadSoldiers({ low: IS_TOUCH || LOW, ids: choice.chs }).then(() => { for (const r of remotes.values()) dress(r); }).finally(() => stage('soldiers'));
+// puts the modelled body on as soon as its file is here
+function dress(r) { needSoldier(r.ch).then(() => { if (!r.gone) wearSkin(r, r.ch); }); }
 let drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 let clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
 
@@ -1080,12 +1094,14 @@ function nameSprite(text, isBot, team) {
   s.renderOrder = 10;
   return s;
 }
-function makeRemote(id, name, isBot, skin = 'm', team, look) {
+// ch: the character's id (skins.js); without one the side follows the team or the player's number
+function makeRemote(id, name, isBot, ch, team, lookId = id) {
   const group = new THREE.Group();
   const rig = new THREE.Group(); // falls over on death
   group.add(rig);
-  const side = sideOf(id, team ?? look), col = new THREE.Color(TEAM_COLOR[side]);
-  const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, id, side);
+  const C = skinFor(ch, team ?? (SKIN[ch] ? undefined : sideOf(lookId)));
+  const side = C.side, skin = C.f ? 'f' : 'm', col = new THREE.Color(TEAM_COLOR[side]);
+  const { legs, torso, head, accent, look: person } = buildPerson(rig, col, skin, lookId, side);
   const aim = new THREE.Group(); aim.position.y = 1.42;
   rig.add(aim);
   const guns = {};
@@ -1097,11 +1113,11 @@ function makeRemote(id, name, isBot, skin = 'm', team, look) {
   group.visible = false;
   scene.add(group);
   const r = {
-    group, rig, torso, head, aim, legs, arms, tag, guns, name, isBot, team, skin, buf: [], w: null, alive: true, crouch: false,
+    group, rig, torso, head, aim, legs, arms, tag, guns, name, isBot, team, skin, ch: C.id, buf: [], w: null, alive: true, crouch: false,
     sw: null, crouchK: 0, deadT: 0, last: new THREE.Vector3(), side, fx: 0, seenAt: 0,
   };
   initGait(r);
-  wearSkin(r, skin, side);
+  dress(r);
   remotes.set(id, r);
   return r;
 }
@@ -1159,6 +1175,86 @@ function poseRemote(r, dt, vx, vz, air) {
   }
   return strike;
 }
+// ---------- after being killed: the view leaves the eyes and looks back at the player's own body ----------
+// The player has no body of their own while alive (only the weapon and hands are drawn), so one is made
+// the moment they die: the same soldier everyone else sees, standing where they stood, and it falls with
+// the same recorded motions. The camera pulls back and up, stays out of walls, and drifts slowly around
+// the body until the respawn, with a countdown.
+let selfBody = null;
+const camAt = new THREE.Vector3(), camWant = new THREE.Vector3(), camLook = new THREE.Vector3();
+function deathCam(dt, now) {
+  const K = me.killed;
+  if (!K.on) {
+    K.on = true;
+    const key = `${myChar().id}|${me.team}`;
+    if (selfBody && selfBody.key !== key) { scene.remove(selfBody.group); selfBody = null; }
+    if (!selfBody) {
+      selfBody = makeRemote(`self-${key}`, '', false, myChar().id, teamMode ? me.team ?? undefined : undefined, me.id);
+      remotes.delete(`self-${key}`);
+      selfBody.key = key;
+      selfBody.group.remove(selfBody.tag);
+    }
+    const r = selfBody;
+    wearSkin(r, r.ch);
+    r.group.position.copy(me.pos); r.group.rotation.y = me.yaw; r.group.visible = true;
+    r.alive = true; r.crouch = me.crouch; r.pitch = me.pitch; r.w = me.w;
+    for (const w of WEAPON_ORDER) r.guns[w].visible = w === me.w;
+    if (r.w !== 'knife') poseArms(r.arms, r.w);
+    animateRemote(r, 0.016, me.vel.x, me.vel.z, !me.onGround); // stands as the player stood
+    r.alive = false; r.deadT = 0;
+    r.fallHint = { zone: K.zone, w: K.w, ...(pushOn(r, K.from) || {}) };
+    camAt.copy(camera.position);
+    // starts behind the player, unless that is into a wall: in a corner the camera goes to the open side
+    let best = -1;
+    for (let i = 0; i < 8; i++) {
+      const a = me.yaw + Math.PI + [0, 1, -1, 2, -2, 3, -3, 4][i] * Math.PI / 4;
+      const room = camRoom(camLook.set(me.pos.x, me.pos.y + 0.6, me.pos.z), a, 3.3, 1.75);
+      if (room > best + 0.4) { best = room; K.orbit = a; }
+    }
+  }
+  const r = selfBody;
+  animateRemote(r, dt);
+  // look at the body where it really is (a fall carries it a step or two)
+  const hips = r.skinned && r.skinned.B.Hips;
+  if (hips) { hips.getWorldPosition(camLook); camLook.y = Math.max(camLook.y, me.pos.y + 0.25); } else camLook.set(me.pos.x, me.pos.y + 0.5, me.pos.z);
+  const t = (now - K.at) / 1000, out = Math.min(1, t / 0.9), ease = out * out * (3 - 2 * out);
+  const dist = 1.0 + 2.3 * ease, up = 0.4 + 1.35 * ease;
+  // drifts slowly around the body, but never towards a wall
+  const next = K.orbit + dt * 0.22;
+  if (camRoom(camLook, next, dist, up) >= Math.min(Math.hypot(dist, up), camRoom(camLook, K.orbit, dist, up)) - 0.02) K.orbit = next;
+  // a wall or a ceiling in the way: come closer instead of looking through it
+  const d = camWant.set(Math.sin(K.orbit) * dist, up, Math.cos(K.orbit) * dist).clone().normalize();
+  camWant.copy(camLook).addScaledVector(d, Math.max(0.45, Math.min(Math.hypot(dist, up), camRoom(camLook, K.orbit, dist, up))));
+  camAt.lerp(camWant, 1 - Math.exp(-6 * dt));
+  // the eased path may cut a corner: the camera is never left behind a wall
+  const back = camAt.clone().sub(camLook), bl = back.length() || 1;
+  const clear = traceWorld(solids, camLook.toArray(), back.divideScalar(bl).toArray(), bl + 0.3, 0).t - 0.3;
+  if (clear < bl) camAt.copy(camLook).addScaledVector(back, Math.max(0.3, clear));
+  camera.position.copy(camAt);
+  camera.lookAt(camLook);
+  const left = Math.max(1, Math.ceil(NET.respawnMs / 1000 - t));
+  if (left !== K.left) {
+    K.left = left;
+    ui.center.innerHTML = `${K.who}<br><span style="font-size:17px;opacity:.8">Возрождение через ${left} сек…</span><br>${K.tail || ''}`;
+  }
+}
+// How far the camera can back away from a point at this angle before it meets a wall, floor or ceiling
+function camRoom(from, angle, dist, up) {
+  const len = Math.hypot(dist, up), o = from.toArray();
+  let room = len;
+  // a few rays side by side, so that the edge of a wall does not cut into the picture
+  for (const off of [0, 0.3, -0.3]) {
+    const a = angle + off / Math.max(1, dist);
+    room = Math.min(room, traceWorld(solids, o, [Math.sin(a) * dist / len, up / len, Math.cos(a) * dist / len], len + 0.35, 0).t - 0.35);
+  }
+  return room;
+}
+function endDeathCam() {
+  if (!selfBody) return;
+  selfBody.group.visible = false;
+  selfBody.alive = true;
+  animateRemote(selfBody, 0.016); // back on its feet for the next time
+}
 // Which recorded fall fits: blown off the feet by a blast, onto the back when shot from the front, onto the
 // face when shot from behind or in the legs, doubled over when shot in the stomach. The body is also turned
 // so that it goes down along the bullet's path, not only straight back or forward.
@@ -1173,8 +1269,22 @@ function beginDeath(r) {
     : !back ? pickOf(h.zone === 'leg' ? ['fall_front'] : ['fall_front', 'shot_back'])
       : h.zone === 'stomach' ? pickOf(['gut', 'slow_back']) : h.zone === 'head' ? pickOf(['fall_back', 'drop']) : pickOf(['fall_back', 'slow_back', 'drop']);
   // every fall is on the ground well before the body is cleared away
-  if (!name || !startDeath(S, name, Math.max(1.15, clipSeconds(name) / 2.3))) { S.death = null; return; }
-  S.death.yaw = Math.max(-1.2, Math.min(1.2, back ? Math.atan2(px, Math.abs(pz) + 0.2) : Math.atan2(-px, Math.abs(pz) + 0.2)));
+  let yaw = Math.max(-1.2, Math.min(1.2, back ? Math.atan2(px, Math.abs(pz) + 0.2) : Math.atan2(-px, Math.abs(pz) + 0.2)));
+  // A body must not end up inside a wall. If there is no room to fall that way it falls the other way,
+  // and with walls on both sides it crumples where it stands.
+  const room = (dirBack) => {
+    const a = r.group.rotation.y + yaw, k = dirBack ? 1 : -1, p = r.group.position;
+    return Math.min(...[0.35, 1.0].map((h) => traceWorld(solids, [p.x, p.y + h, p.z], [Math.sin(a) * k, 0, Math.cos(a) * k], 2.2, 0).t));
+  };
+  let pick = name, space = blast ? 9 : room(back);
+  if (space < 1.9) {
+    const other = room(!back);
+    if (other >= 1.9 && !hasClip(h.clip)) { pick = pickOf(back ? ['fall_front'] : ['fall_back', 'drop']) || name; space = other; yaw = -yaw; }
+    else if (!hasClip(h.clip)) { pick = pickOf(['gut']) || name; space = Math.min(space, other); }
+  }
+  if (!pick || !startDeath(S, pick, Math.max(1.15, clipSeconds(pick) / 2.3))) { S.death = null; return; }
+  S.death.yaw = yaw;
+  S.death.travel = Math.max(0.1, Math.min(1, (space - 0.45) / 1.45)); // how much of the clip's own travel fits
   r.deadT = 1e-4;
   r.tag.visible = false;
   // the weapon stays in the hand on the way down
@@ -1232,7 +1342,7 @@ const handAt = new THREE.Vector3(), knifeRest = remoteGun('knife').position.clon
 function removeRemote(id) {
   const r = remotes.get(id);
   if (!r) return;
-  scene.remove(r.group); remotes.delete(id);
+  scene.remove(r.group); remotes.delete(id); r.gone = true;
   r.arms.out.geometry.dispose(); // the body and guns are shared between players
   r.tag.material.map.dispose(); r.tag.material.dispose();
 }
@@ -1625,7 +1735,7 @@ function connect() {
   url.searchParams.set('map', MAP.id);
   ws = new WebSocket(url.toString());
   ws.onopen = () => {
-    ws.send(JSON.stringify({ t: 'join', name: myName, skin: choice.skin, look: choice.look, team: choice.team }));
+    ws.send(JSON.stringify({ t: 'join', name: myName, ch: choice.chs, look: choice.look, team: choice.team }));
     ui.status.textContent = '';
   };
   ws.onclose = () => {
@@ -1641,7 +1751,7 @@ function connect() {
 function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
-  applyHands(me.id, choice.skin, team ?? choice.look);
+  myHands();
   ui.sub.textContent = `${MAP.name} · ${teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : 'все против всех'}`;
   if (!teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
@@ -1666,7 +1776,7 @@ function onMessage(m) {
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; aiming = false; me.nadeAiming = false; }
       localStorage.setItem('arena-team', m.team);
-      joinSide(m.team, 'Появитесь на своей базе через 3 сек…');
+      joinSide(m.team, 'Появитесь на своей базе через 5 сек…');
       syncSetup();
       break;
     case 'door': setDoor(m.i, !!m.o); break;
@@ -1735,7 +1845,7 @@ function onMessage(m) {
         me.pos.fromArray(m.p);
         me.vel.set(0, 0, 0);
         me.yaw = m.yaw; me.pitch = 0;
-        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.punch[0] = me.punch[1] = 0;
+        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.killed = null; endDeathCam(); me.punch[0] = me.punch[1] = 0;
         me.reloading = false; me.w = LOADOUT ? LOADOUT[0] : 'rifle'; me.prevW = LOADOUT ? 'knife' : 'pistol';
         me.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
         me.fx = {}; me.fly = false;
@@ -1762,9 +1872,9 @@ function onMessage(m) {
         if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; continue; }
         { // changed sides or character: new clothes and tag
           const old = remotes.get(p.id);
-          if (old && (old.team !== p.tm || old.skin !== (p.s || 'm') || old.side !== sideOf(p.id, p.tm ?? p.lk))) removeRemote(p.id);
+          if (old && (old.team !== p.tm || (p.ch && old.ch !== p.ch))) removeRemote(p.id);
         }
-        const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.s || 'm', p.tm, p.lk);
+        const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.ch, p.tm);
         if (!p.a && r.alive) r.deadT = 0; // a new death starts a new fall
         if (p.a && !r.alive) r.buf.length = 0; // appear at the spawn point, don't slide there from the body
         r.alive = p.a;
@@ -1841,8 +1951,7 @@ function onMessage(m) {
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
-        const who = m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`;
-        ui.center.innerHTML = `${who}<br><span style="font-size:17px;opacity:.8">Возрождение через 3 сек…</span><br>${damage.death(m.killer)}`;
+        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
           + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);
@@ -2421,7 +2530,6 @@ function updateHUD(now, dt) {
     hitTimer -= dt;
     if (hitTimer <= 0) { ui.hit.style.transition = 'opacity .15s'; ui.hit.style.opacity = 0; }
   }
-  damage.tick(dt);
   if (zoneTimer > 0) {
     zoneTimer -= dt;
     if (zoneTimer <= 0) { ui.zone.style.transition = 'opacity .3s'; ui.zone.style.opacity = 0; }
@@ -2476,11 +2584,13 @@ function frame(tick) {
     camera.position.set(me.pos.x + Math.cos(me.yaw) * h.x, me.pos.y + me.eyeH + h.y, me.pos.z - Math.sin(me.yaw) * h.x);
     headRoll = h.roll;
     if (view.S.step && !me.crouch) play('step', { vol: me.sprinting ? 0.36 : 0.28 }); // exactly when the foot lands
+  } else if (me.killed) {
+    deathCam(dt, now);
   } else {
     camera.position.y = Math.max(me.pos.y + 0.4, camera.position.y - dt * 2);
   }
   const sh = shake * 0.03;
-  camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
+  if (!(me.killed && !me.alive)) camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
   shake = Math.max(0, shake - dt * 2.5);
 
   const def = WEAPONS[me.w];
@@ -2505,7 +2615,7 @@ function frame(tick) {
   for (const r of remotes.values()) {
     if (!r.alive) {
       // Corpse: falls over and lies where it died until the respawn
-      r.group.visible = r.deadT < 3.5 && r.buf.length > 0;
+      r.group.visible = r.deadT < 5.6 && r.buf.length > 0; // lies there until the respawn
       r.rig.visible = true;
       if (r.ghost) r.ghost.visible = false;
       if (r.aura) r.aura.visible = false;
@@ -2556,7 +2666,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get selfBody() { return selfBody; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

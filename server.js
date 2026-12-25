@@ -9,10 +9,11 @@ import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox, POWERUPS, BOOST, fxBits, l
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, hitBody, bulletDamage, MAX_HEAT } from './public/ballistics.js';
 import { CROUCH, stepPlayer, stepNade, hitWorld, touchPad } from './public/physics.js';
 import { buildNav } from './nav.js';
+import { SKINS, SKIN, skinsOf, skinFor } from './public/skins.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const RESPAWN_MS = 3000;
+const RESPAWN_MS = NET.respawnMs;
 
 // ---------- static file server ----------
 const ROOTS = {
@@ -186,7 +187,7 @@ function startRound(now) {
 function endRound(now) {
   breakUntil = now + BREAK_MS;
   const rows = [...players.values()]
-    .map((p) => ({ id: p.id, n: p.name, k: p.kills, d: p.deaths, b: p.isBot ? 1 : 0, tm: teams ? p.team : undefined, s: p.skin === 'f' ? 'f' : undefined }))
+    .map((p) => ({ id: p.id, n: p.name, k: p.kills, d: p.deaths, b: p.isBot ? 1 : 0, tm: teams ? p.team : undefined, s: charOf(p).f ? 'f' : undefined }))
     .sort((a, b) => b.k - a.k || a.d - b.d);
   let winner;
   if (teams) winner = teamScore[0] === teamScore[1] ? -1 : teamScore[0] > teamScore[1] ? 0 : 1;
@@ -676,6 +677,11 @@ function smallerTeam() {
 // Change sides mid-round: the player drops out and comes back at the new base after the usual delay.
 // Not a death in the score, but no quick escape from a fight either.
 const SWITCH_MS = 5000;
+// A player keeps one chosen character per side: with teams the team decides which is worn,
+// without teams the player's own pick (look) does.
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const readChars = (ch) => [0, 1].map((s) => skinFor(Array.isArray(ch) ? ch[s] : undefined, s).id);
+const charOf = (p) => SKIN[p.chs[teams ? p.team : p.look]] || SKINS[0];
 function moveTeam(p, team) {
   p.team = team;
   if (!p.alive) return; // already waiting: the pending respawn uses the new side
@@ -706,7 +712,7 @@ function addBot(diff) {
     p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
     hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
     kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-    team: teams ? smallerTeam() : 0, skin: Math.random() < 0.5 ? 'f' : 'm',
+    team: teams ? smallerTeam() : 0, chs: [0, 1].map((s) => pick(skinsOf(s)).id), look: Math.random() < 0.5 ? 0 : 1,
     bot: { diff: DIFF[diff] ? diff : 'normal' },
   };
   players.set(b.id, b);
@@ -956,7 +962,7 @@ function connect(ws) {
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-        team, skin: msg.skin === 'f' ? 'f' : 'm', look: msg.look === 0 || msg.look === 1 ? msg.look : undefined,
+        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0,
       };
       players.set(me.id, me);
       send(ws, {
@@ -994,8 +1000,8 @@ function connect(ws) {
       case 'door': handleDoor(me, msg, now); break;
       case 'team': handleTeam(me, msg.team, now); break;
       case 'skin': // another character, picked in the pause menu
-        me.skin = msg.skin === 'f' ? 'f' : 'm';
-        if (msg.look === 0 || msg.look === 1) me.look = msg.look;
+        me.chs = readChars(msg.ch);
+        me.look = msg.look === 1 ? 1 : 0;
         break;
       case 'bots': {
         if (msg.action === 'add') {
@@ -1061,9 +1067,10 @@ setInterval(() => {
     };
     if (p.c) s.c = 1;
     if (p.isBot) s.b = 1;
-    if (p.skin === 'f') s.s = 'f';
+    const ch = charOf(p);
+    s.ch = ch.id;
+    if (ch.f) s.s = 'f';
     if (teams) s.tm = p.team;
-    else if (p.look !== undefined) s.lk = p.look; // the character picked for a match without teams
     const f = fxBits(p.fx, now);
     if (f) s.f = f;
     list.push(s);

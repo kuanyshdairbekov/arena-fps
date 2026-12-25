@@ -31,11 +31,13 @@
   #hitmarker.head line { stroke: #ff3b3b; }
   #crosshair { overflow: visible; }
   #hitzone { position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); pointer-events: none; opacity: 0; color: #fff; font: 600 12px system-ui, sans-serif; letter-spacing: .04em; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
-  #dmg-out, #dmg-in { position: fixed; top: calc(50% - 15px); pointer-events: none; opacity: 0; font: 800 24px/30px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 0 4px #000, 0 1px 2px #000; white-space: nowrap; }
-  #dmg-out { left: calc(50% + 42px); color: #fff; }
-  #dmg-out.head { color: #ffd166; }
-  #dmg-in { right: calc(50% + 42px); color: #ff6b5e; text-align: right; }
-  #dmg-in small { display: block; font-size: 12px; line-height: 14px; font-weight: 600; }
+  #dmg-out, #dmg-in { position: fixed; top: 50%; width: 0; height: 0; pointer-events: none; }
+  #dmg-out { left: calc(50% + 34px); --dir: 1; } #dmg-in { right: calc(50% + 34px); --dir: -1; }
+  #dmg-out div, #dmg-in div { position: absolute; top: -10px; font: 700 17px/20px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 1px 2px #000; white-space: nowrap; animation: dmg-fly .75s cubic-bezier(.2,.7,.4,1) forwards; }
+  #dmg-out div { left: 0; color: #fff; } #dmg-out .head { color: #ffd166; }
+  #dmg-in div { right: 0; color: #ff6b5e; text-align: right; }
+  #dmg-in small { font-size: 11px; font-weight: 600; margin-left: 5px; }
+  @keyframes dmg-fly { 0% { transform: none; opacity: .95; } 45% { opacity: .8; } 100% { transform: translate(calc(var(--dir) * min(20vw, 210px)), var(--dy)); opacity: 0; } }
   .d-out { color: #86efac; } .d-in { color: #fca5a5; }
   .d-line { font-size: 15px; font-weight: 600; margin-top: 4px; }
   .d-report { display: inline-block; margin-top: 12px; padding: 8px 16px; border-radius: 10px; background: rgba(8,10,15,.72); font-size: 15px; line-height: 1.55; font-weight: 500; }
@@ -264,12 +266,7 @@
             <div class="row" id="team-row"><span class="lbl">Сторона</span>
               <div class="seg" id="team-seg"><button data-v="0">Террористы</button><button data-v="1">Спецназ</button><button data-v="-1">Авто</button></div></div>
             <div class="row" id="skin-row"><span class="lbl">Боец</span>
-              <div class="seg" id="char-seg">
-                <button data-v="m0" style="background-image:url(/ui/char-m0.jpg)"><b>Террорист</b></button>
-                <button data-v="f0" style="background-image:url(/ui/char-f0.jpg)"><b>Террористка</b></button>
-                <button data-v="m1" style="background-image:url(/ui/char-m1.jpg)"><b>Боец спецназа</b></button>
-                <button data-v="f1" style="background-image:url(/ui/char-f1.jpg)"><b>Девушка-спецназ</b></button>
-              </div><div id="char-note"></div></div>
+              <div class="seg" id="char-seg"></div><div id="char-note"></div></div>
             <button class="btn-secondary" id="apply"></button>
           </div>
           <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
