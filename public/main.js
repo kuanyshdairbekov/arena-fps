@@ -18,6 +18,7 @@ import { loadModelProps } from './props-models.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { carModel } from './car.js';
 import { createRadar } from './radar.js';
+import { createDamage } from './damage.js';
 import { buildTrees } from './nature.js';
 import { bakeNode, lampModel, SOLDIER, MAT, box, buildViewmodel, VM_POSE, loadGunModels, remoteGun, rocketMesh, nadeMesh } from './models.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from './gait.js';
@@ -1550,6 +1551,7 @@ function toast(text) {
   toastTimer = setTimeout(() => { ui.toast.style.opacity = 0; }, 1600);
 }
 
+const damage = createDamage($('dmg-out'), $('dmg-in'));
 let hitTimer = 0, zoneTimer = 0, spreadNow = 0, gapShown = -1;
 function showHitmarker(head, zone) {
   ui.hit.classList.toggle('head', head);
@@ -1716,8 +1718,10 @@ function onMessage(m) {
         me.fx = {}; me.fly = false;
         me.crouch = false; me.crouchToggle = false; me.nadeAiming = false; me.quickFrom = null;
         refillAmmo();
+        damage.reset();
         ui.center.textContent = '';
       } else {
+        damage.respawned(m.id);
         const r = remotes.get(m.id);
         if (r) r.buf = []; // teleport: don't interpolate across the map
       }
@@ -1793,10 +1797,12 @@ function onMessage(m) {
       { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
+        damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
       if (m.target === me.id) {
         me.hp = m.hp;
+        if (m.by !== me.id) damage.add('in', m.by, nameOf(m.by), m.d, m.head);
         flashScreen(ui.dmg, 1, 0.5);
         play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
       }
@@ -1810,11 +1816,12 @@ function onMessage(m) {
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
         const who = m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`;
-        ui.center.innerHTML = `${who}<br><span style="font-size:17px;opacity:.8">Возрождение через 3 сек…</span>`;
+        ui.center.innerHTML = `${who}<br><span style="font-size:17px;opacity:.8">Возрождение через 3 сек…</span><br>${damage.death(m.killer)}`;
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
-          + (m.w === 'rpg' ? ' 🚀' : '');
-        setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 1500);
+          + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);
+        const shown = ui.center.innerHTML;
+        setTimeout(() => { if (me.alive && ui.center.innerHTML === shown) ui.center.textContent = ''; }, 2500);
       }
       break;
     }
@@ -2388,6 +2395,7 @@ function updateHUD(now, dt) {
     hitTimer -= dt;
     if (hitTimer <= 0) { ui.hit.style.transition = 'opacity .15s'; ui.hit.style.opacity = 0; }
   }
+  damage.tick(dt);
   if (zoneTimer > 0) {
     zoneTimer -= dt;
     if (zoneTimer <= 0) { ui.zone.style.transition = 'opacity .3s'; ui.zone.style.opacity = 0; }
@@ -2522,7 +2530,7 @@ function frame(tick) {
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, liftStart, padObjs, pickupMeshes, physics, onMessage, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { aiming = v; }, get composer() { return composer; }, set composer(v) { composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and
