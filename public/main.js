@@ -239,9 +239,11 @@ if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage
   setTimeout(next, 800);
 }
 
-// ---- Local cache: three.js, sounds and the game files are kept on this device ----
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+// ---- The game used to plan an offline cache (a service worker). It never switched on and the
+// browser's own cache does the job, so any copy left on a device is removed. ----
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
+  if (self.caches) caches.keys().then((keys) => keys.filter((k) => k.startsWith('arena-')).forEach((k) => caches.delete(k))).catch(() => {});
 }
 
 syncSetup();
