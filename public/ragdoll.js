@@ -43,24 +43,37 @@ const PUSH = { pistol: 30, rifle: 40, sniper: 80, shotgun: 110, knife: 15, rpg: 
 
 export const ragdollReady = () => !!world;
 
-// boxes: the map's solid boxes ({minX, maxX, minY, maxY, minZ, maxZ}). Doors and lifts move and are left out.
-export async function loadRagdoll(boxes, { max = 5 } = {}) {
+// boxes: the map's solid boxes ({minX, maxX, minY, maxY, minZ, maxZ}). Door leaves come through ragdollDoors; lifts are left out.
+export async function loadRagdoll(boxes, { max = 5, doors = null } = {}) {
   if (world) return;
   MAX_ACTIVE = max;
+  if (doors && !doorBoxes) doorBoxes = doors;
   try {
     const mod = await import('/vendor/rapier.mjs');
     const R = mod.default || mod;
     await R.init();
     const w = new R.World({ x: 0, y: -9.81, z: 0 });
     w.numSolverIterations = 8;
-    for (const b of boxes) {
-      const hx = (b.maxX - b.minX) / 2, hy = (b.maxY - b.minY) / 2, hz = (b.maxZ - b.minZ) / 2;
-      if (!(hx > 0 && hy > 0 && hz > 0)) continue;
-      w.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(b.minX + hx, b.minY + hy, b.minZ + hz)
-        .setFriction(0.9).setCollisionGroups(0x0001ffff));
-    }
-    RAPIER = R; world = w;
+    RAPIER = R;
+    for (const b of boxes) solid(w, b);
+    world = w;
+    if (doorBoxes) ragdollDoors(doorBoxes);
   } catch (e) { console.warn('ragdoll physics', e.message || e); }
+}
+
+function solid(w, b) {
+  const hx = (b.maxX - b.minX) / 2, hy = (b.maxY - b.minY) / 2, hz = (b.maxZ - b.minZ) / 2;
+  if (!(hx > 0 && hy > 0 && hz > 0)) return null;
+  return w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(b.minX + hx, b.minY + hy, b.minZ + hz)
+    .setFriction(0.9).setCollisionGroups(0x0001ffff));
+}
+// Door leaves as they stand now. Call again whenever a door opens or closes.
+let doorBoxes = null, doorSolids = [];
+export function ragdollDoors(boxes) {
+  doorBoxes = boxes;
+  if (!world) return;
+  for (const c of doorSolids) world.removeCollider(c, true);
+  doorSolids = boxes.map((b) => solid(world, b)).filter(Boolean);
 }
 
 const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v = new THREE.Vector3(), v2 = new THREE.Vector3();
@@ -134,7 +147,12 @@ export function startRagdoll(S, rig, push) {
     const blast = push.w === 'rpg' || push.w === 'grenade', k = PUSH[push.w] || 50;
     const d = v.copy(push.dir).setY(blast ? 0.9 : 0.12).normalize().multiplyScalar(k);
     if (blast) for (const n of ['Hips', 'Spine01']) parts[n].body.applyImpulse({ x: d.x / 2, y: d.y / 2, z: d.z / 2 }, true);
-    else (parts[ZONE_PART[push.zone]] || parts.Spine01).body.applyImpulse({ x: d.x, y: d.y, z: d.z }, true);
+    else if (push.over) {
+      // the shot throws the body back over the sill: the chest goes out, the hips are lifted after it
+      const o = v2.copy(push.dir).setY(0).normalize(), s = Math.max(k, 70);
+      parts.Spine01.body.applyImpulse({ x: o.x * s * 1.6, y: s * 1.2, z: o.z * s * 1.6 }, true);
+      parts.Hips.body.applyImpulse({ x: o.x * s * 0.5, y: s * 1.2, z: o.z * s * 0.5 }, true);
+    } else (parts[ZONE_PART[push.zone]] || parts.Spine01).body.applyImpulse({ x: d.x, y: d.y, z: d.z }, true);
   }
   S.rag = { list, t: 0, still: 0 };
   S.ragTrack = null;
