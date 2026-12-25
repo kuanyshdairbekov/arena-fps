@@ -1,0 +1,175 @@
+// The real server, started on a spare port: does it come up, serve the page, let people into
+// public matches and friend rooms, run bots, and stay alive when it is sent rubbish.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { WebSocket } from 'ws';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let proc, port, log = '', exited = null;
+const http = (p) => fetch(`http://127.0.0.1:${port}${p}`);
+
+before(async () => {
+  port = await new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done(p)); }); });
+  proc = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  proc.stdout.on('data', (d) => { log += d; });
+  proc.stderr.on('data', (d) => { log += d; });
+  proc.on('exit', (code, signal) => { exited = { code, signal }; });
+  const until = Date.now() + 90000;
+  for (;;) {
+    if (exited) throw new Error(`the server stopped while starting:\n${log.slice(-2000)}`);
+    try { if ((await http('/health')).ok) return; } catch { /* not up yet */ }
+    if (Date.now() > until) throw new Error(`the server did not start in 90 s:\n${log.slice(-2000)}`);
+    await sleep(200);
+  }
+}, { timeout: 100000 });
+after(() => { proc?.kill(); });
+
+const alive = () => assert.equal(exited, null, `the server crashed:\n${log.slice(-3000)}`);
+
+// A player: connects, joins, keeps every message it was sent.
+function player(query, name = 'tester', { join = true } = {}) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/?${query}`);
+  const c = { ws, got: [], closed: false, id: 0, seq: 0, last: null };
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.t === 'snap') { c.last = m; return; }
+    c.got.push(m);
+    if (m.t === 'welcome') c.id = m.id;
+    if (m.t === 'spawn' && m.id === c.id) { c.seq = m.seq; c.pos = m.p; }
+  });
+  ws.on('close', () => { c.closed = true; });
+  ws.on('error', () => { c.closed = true; });
+  ws.on('open', () => { if (join) ws.send(JSON.stringify({ t: 'join', name })); });
+  c.send = (m) => ws.send(typeof m === 'string' ? m : JSON.stringify(m));
+  c.find = (t) => c.got.find((m) => m.t === t);
+  // waits until `what()` gives something, or fails with what was received instead
+  c.wait = async (what, why, ms = 5000) => {
+    const until = Date.now() + ms;
+    for (;;) {
+      const v = what();
+      if (v) return v;
+      alive();
+      if (Date.now() > until) assert.fail(`${why}: nothing in ${ms} ms. Got: ${JSON.stringify(c.got.map((m) => m.t))}`);
+      await sleep(25);
+    }
+  };
+  c.close = () => ws.close();
+  return c;
+}
+const inSnap = (c, id) => c.last?.players.find((p) => p.id === id);
+
+test('the page and the status addresses are served', async () => {
+  const page = await http('/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-type'), /text\/html/);
+  assert.match(await page.text(), /<script[^>]+src="\/main\.js"/);
+  for (const p of ['/main.js', '/map.js', '/config.js', '/vendor/three.module.js', '/vendor/jsm/loaders/GLTFLoader.js', '/vendor/rapier.mjs']) {
+    const r = await http(p);
+    assert.equal(r.status, 200, p);
+    assert.match(r.headers.get('content-type'), /javascript/, p);
+    await r.arrayBuffer();
+  }
+  assert.equal((await http('/no-such-file.js')).status, 404);
+  assert.notEqual((await http('/..%2f..%2fpackage.json')).status, 200, 'files outside public/ are not given out');
+  assert.notEqual((await http('/%2e%2e/server.js')).status, 200);
+  const stats = await (await http('/stats')).json();
+  assert.ok(Number.isInteger(stats.players) && Number.isInteger(stats.rooms) && stats.maxRooms > 0);
+  assert.ok(Array.isArray((await (await http('/rooms')).json()).list));
+});
+
+for (const map of ['villa', 'desert', 'fort']) {
+  test(`public match on ${map}: join, spawn, snapshots, bots`, async () => {
+    const a = player(`map=${map}&mode=ffa`, 'Тест <script>');
+    try {
+      const w = await a.wait(() => a.find('welcome'), 'welcome');
+      assert.ok(w.id > 0 && w.mode === 'ffa' && Array.isArray(w.pk));
+      const sp = await a.wait(() => a.got.find((m) => m.t === 'spawn' && m.id === w.id), 'my spawn');
+      assert.ok(sp.p.length === 3 && sp.p.every(Number.isFinite) && sp.seq > 0);
+      const me = await a.wait(() => inSnap(a, w.id), 'me in a snapshot');
+      assert.equal(me.a, true); assert.equal(me.hp, 100);
+      assert.ok(!JSON.stringify([a.got, a.last]).includes('<script'), 'a name is cleaned before it is shown to others');
+
+      a.send({ t: 'bots', action: 'add', n: 3, difficulty: 'hard' });
+      const bots = () => (a.last?.players || []).filter((p) => p.b);
+      await a.wait(() => bots().length === 3, 'three bots');
+      const start = new Map(bots().map((b) => [b.id, b.p]));
+      await sleep(2500);
+      alive();
+      const moved = bots().filter((b) => start.has(b.id) && Math.hypot(b.p[0] - start.get(b.id)[0], b.p[2] - start.get(b.id)[2]) > 0.5);
+      assert.ok(moved.length >= 2, `bots walk (${moved.length} of 3 moved)`);
+      for (const b of bots()) assert.ok(b.p.every(Number.isFinite) && b.p[1] > -5, 'a bot is on the map');
+      a.send({ t: 'bots', action: 'clear' });
+      await a.wait(() => a.last && bots().length === 0, 'bots removed');
+    } finally { a.close(); }
+  });
+}
+
+test('two players see each other; one leaving is announced', async () => {
+  const a = player('map=villa&mode=tdm', 'one'), b = player('map=villa&mode=tdm', 'two');
+  try {
+    const wa = await a.wait(() => a.find('welcome'), 'welcome a'), wb = await b.wait(() => b.find('welcome'), 'welcome b');
+    assert.notEqual(wa.id, wb.id);
+    assert.notEqual(wa.team, wb.team, 'the second player goes to the smaller team');
+    await a.wait(() => inSnap(a, wb.id), 'a sees b');
+    await b.wait(() => inSnap(b, wa.id), 'b sees a');
+    assert.equal((await (await http('/stats')).json()).players, 2);
+    b.close();
+    await a.wait(() => a.got.find((m) => m.t === 'leave' && m.id === wb.id), 'leave');
+    await a.wait(() => a.last && !inSnap(a, wb.id), 'b gone from snapshots');
+  } finally { a.close(); b.close(); }
+});
+
+test('friend rooms: made with a code, joined by it, refused without it', async () => {
+  const host = player('room=new&map=fort&mode=ffa', 'host');
+  const made = [host];
+  try {
+    const w = await host.wait(() => host.find('welcome'), 'welcome');
+    assert.match(String(w.room), /^\d{4}$/);
+    const guest = player(`room=${w.room}&map=fort`, 'guest'); made.push(guest);
+    const wg = await guest.wait(() => guest.find('welcome'), 'guest welcome');
+    assert.equal(wg.room, w.room);
+    await host.wait(() => inSnap(host, wg.id), 'host sees the guest');
+
+    const wrongMap = player(`room=${w.room}&map=villa`, 'x'); made.push(wrongMap);
+    const mv = await wrongMap.wait(() => wrongMap.find('move'), 'told where the room plays');
+    assert.equal(mv.map, 'fort');
+    const bad = w.room === '0000' ? '0001' : '0000';
+    const noRoom = player(`room=${bad}&map=fort`, 'x'); made.push(noRoom);
+    await noRoom.wait(() => noRoom.find('noroom'), 'no such room');
+    await noRoom.wait(() => noRoom.closed, 'and the connection is closed');
+
+    const list = (await (await http('/rooms')).json()).list;
+    const row = list.find((r) => !r.pub && r.players === 2);
+    assert.ok(row && row.map === 'fort' && !row.open && row.code === undefined, 'a closed room is listed without its code');
+  } finally { for (const c of made) c.close(); }
+});
+
+test('rubbish from a client does not stop the server', async () => {
+  const a = player('map=villa', 'noise');
+  try {
+    await a.wait(() => a.seq, 'spawn');
+    for (const m of ['', 'not json', '{', '[]', '42', '"text"', '{}', '{"t":"no-such"}', '{"t":"state"}', '{"t":"shoot"}', '{"t":"melee"}', '{"t":"nade"}',
+      '{"t":"door"}', '{"t":"team"}', '{"t":"skin"}', '{"t":"bots"}', '{"t":"roomset"}', '{"t":"ping"}', '{"t":"join"}',
+      JSON.stringify({ t: 'state', seq: a.seq, p: ['a', null, {}], yaw: 'x', pitch: 1e999, w: 'constructor' }),
+      JSON.stringify({ t: 'shoot', w: 'rifle', o: [0, 0], d: 'up', n: -1 }),
+      JSON.stringify({ t: 'shoot', w: 'nope', o: [0, 1, 0], d: [0, 0, -1], n: 1 }),
+      JSON.stringify({ t: 'nade', o: [NaN, 0, 0], d: [0, 0, 0] }),
+      JSON.stringify({ t: 'door', i: 9999 }), JSON.stringify({ t: 'bots', action: 'add', n: 1e9, difficulty: '__proto__' }),
+      JSON.stringify({ t: 'skin', ch: { length: 1e9 } }), JSON.stringify({ t: 'team', team: 77 })]) a.send(m);
+    const silent = player('map=villa', '', { join: false });
+    await sleep(100);
+    silent.send({ t: 'state', seq: 1, p: [0, 0, 0] }); silent.send({ t: 'shoot' }); // before joining
+    await sleep(600);
+    alive();
+    const mark = a.last.ts;
+    await a.wait(() => a.last.ts > mark, 'snapshots keep coming');
+    assert.equal(a.closed, false);
+    assert.ok((await http('/health')).ok);
+    silent.close();
+  } finally { a.close(); }
+});
