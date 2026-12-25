@@ -21,6 +21,21 @@ export const MODEL_SIZE = {
   bench: [1.47, 0.95, 0.83],
   workbench: [1.66, 1.15, 1.1],
   stove: [0.71, 1.1, 0.57],
+  // the office
+  desk: [1.56, 1.2, 0.76],
+  officechair: [0.69, 1.1, 0.67],
+  sofa: [2.05, 0.8, 0.84],
+  meetingtable: [1.3, 0.78, 3.4],
+  reception: [2.1, 1.14, 1.6],
+  rack: [0.7, 2.0, 1.0],
+  vending: [1.0, 1.85, 0.85],
+  cooler: [0.46, 1.3, 0.4],
+  cabinet: [0.84, 1.6, 0.67],
+  copier: [0.76, 1.15, 0.65],
+  kitchen: [2.2, 1.4, 0.83],
+  planter: [2.13, 1.1, 0.78],
+  whiteboard: [1.64, 1.9, 0.78],
+  shelf: [1.3, 2.0, 0.43],
 };
 // Part of the footprint that stops you, where the model is mostly air (leaves)
 const CORE = { plant: 0.42, lamp: 0.5 };
@@ -31,11 +46,12 @@ const CORE = { plant: 0.42, lamp: 0.5 };
 //   size: scale of the whole prop
 // box(x0, x1, y0, y1, z0, z1) adds the collision box and returns nothing we need.
 export function modelPlacer(models, box) {
-  return (name, x, z, { turn = 0, y = 0, solid = true, size = 1 } = {}) => {
+  // skew: extra turn for the drawing only (a chair left askew); tint: [r, g, b] the model's colours are multiplied by
+  return (name, x, z, { turn = 0, y = 0, solid = true, size = 1, skew = 0, tint } = {}) => {
     const [w, h, d] = MODEL_SIZE[name].map((v) => v * size);
     const bw = turn % 2 ? d : w, bd = turn % 2 ? w : d;
     const k = (CORE[name] || 1) / 2;
     if (solid) box(x - bw * k, x + bw * k, y, y + h, z - bd * k, z + bd * k);
-    models.push({ name, x, y, z, turn, w, h, d });
+    models.push({ name, x, y, z, turn: turn + skew, w, h, d, ...(tint && { tint }) });
   };
 }

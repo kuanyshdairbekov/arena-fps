@@ -50,5 +50,22 @@ export const LIGHT = {
   "voxel": 0.5,
   "cols": 5,
   "max": 3
+ },
+ "office": {
+  "file": "office-e8943cef.png",
+  "hash": "e8943cef",
+  "min": [
+   -26,
+   -1.5,
+   -18
+  ],
+  "size": [
+   104,
+   21,
+   72
+  ],
+  "voxel": 0.5,
+  "cols": 3,
+  "max": 3
  }
 };
