@@ -19,6 +19,7 @@ ap.add_argument('--tris', type=int, default=3000)
 ap.add_argument('--tex', type=int, default=1024, help='colour texture; relief and roughness get half of it')
 ap.add_argument('--turn', type=float, default=-90, help='degrees about the vertical, to bring the front to +z (generated models face +x)')
 ap.add_argument('--rough', type=float, default=0.3, help='lifts the roughness: generated finishes are too glossy')
+ap.add_argument('--metal', type=float, default=1, help='scales the metalness: bare steel turns black where there is little to reflect (indoors)')
 ap.add_argument('--sharp', type=float, default=0, help='degrees: edges folded harder than this stay crisp (for furniture with flat sides); 0 = smooth everywhere')
 ap.add_argument('--low', type=float, default=0.4, help='share of the triangles kept in <name>-low.glb; 0 = do not write it')
 a = ap.parse_args(argv)
@@ -89,9 +90,10 @@ if a.sharp: prop.data.set_sharp_from_angle(angle=math.radians(a.sharp))
 prop.name = prop.data.name = 'prop'
 
 for im in bpy.data.images:
-    if im.name.startswith('ORM') and a.rough:
+    if im.name.startswith('ORM') and (a.rough or a.metal < 1):
         px = np.empty(im.size[0] * im.size[1] * 4, 'f'); im.pixels.foreach_get(px); px = px.reshape(-1, 4)
         px[:, 1] = a.rough + px[:, 1] * (1 - a.rough)
+        px[:, 2] *= a.metal
         im.pixels.foreach_set(px.ravel()); im.update()
 for o in list(bpy.context.scene.objects):
     if o is not prop: bpy.data.objects.remove(o)

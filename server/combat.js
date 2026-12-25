@@ -6,7 +6,7 @@ import { RESPAWN_MS, r2, ownKey } from './common.js';
 
 export function installCombat(G) {
 const { teams, players, nades, rockets, teamScore, SOLIDS, enemies, broadcast, spawn } = G;
-Object.assign(G, { lineOfSight, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode });
+Object.assign(G, { lineOfSight, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver });
 
 // ---------- geometry ----------
 // Ray vs AABB (slab method). Returns distance or Infinity.
@@ -121,6 +121,12 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
     const seq = victim.seq;
     setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
   }
+}
+
+// Hit by a train (server/world.js): thrown the way the train goes; no shield helps
+function runOver(victim, tr) {
+  victim.fx.shield = 0;
+  applyDamage(victim, victim, 1000, 'train', false, [victim.p[0] - tr.dir * 3, victim.p[1] + 0.6, tr.z], 'chest');
 }
 
 function canFire(p, w, ms, now) {

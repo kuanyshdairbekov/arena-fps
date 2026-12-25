@@ -151,7 +151,7 @@ SOLDIER.userData.look = 'rim';
 // Both maps use photo-scanned materials and a real sky panorama for light and reflections
 // (loaded on its own: if anything here fails, the map falls back to the drawn textures instead of the game not starting)
 const PHOTO = await import('../photo.js')
-  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK && MAP.theme !== 'ski', fort: MAP.theme === 'fort', office: MAP.theme === 'office', ski: MAP.theme === 'ski', set: MAP.photo })), mod }))
+  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK && MAP.theme !== 'ski', fort: MAP.theme === 'fort', office: MAP.theme === 'office', metro: MAP.theme === 'metro', ski: MAP.theme === 'ski', set: MAP.photo })), mod }))
   .catch((e) => { console.warn('photo materials', e); return null; });
 if (PHOTO) {
   scene.environment = PHOTO.env;

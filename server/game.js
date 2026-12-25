@@ -34,7 +34,9 @@ const doorBoxes = MAP.doors.map((d) => d.leaves.map((l) => ({ ...leafBox(l, fals
 // Jump pads and lifts (the Fort has them); a lift is a solid that changes height
 const PADS = MAP.pads || [], LIFTS = MAP.lifts || [];
 const liftBoxes = LIFTS.map(liftBox), liftAt = LIFTS.map(() => 0); // when each lift's trip started (0: at rest)
-const SOLIDS = MAP.boxes.concat(doorBoxes.flat(), liftBoxes);
+// a train is a solid that moves (server/world.js keeps it where the timetable says); parked far below while it is away
+const trainBoxes = (MAP.trains || []).map(() => ({ minX: 0, maxX: 0, minY: -999, maxY: -998, minZ: 0, maxZ: 0, train: true }));
+const SOLIDS = MAP.boxes.concat(doorBoxes.flat(), liftBoxes, trainBoxes);
 // What a player's device reports about its own movement is checked against what the game allows (guard.js)
 const moves = createMoveCheck(MAP, MAP.boxes.concat(doorBoxes.flat()), LIFTS);
 const TRUST_MOVES = process.env.TRUST_MOVES === '1'; // for test scripts that put a player where they need them
@@ -137,7 +139,7 @@ function spawn(p) {
 }
 Object.assign(G, {
   MAP, players, pickups, bots, TEAM_NAMES, teams, humans, away, AWAY_MS, nades, rockets, teamScore, doorOpen,
-  doorBoxes, PADS, LIFTS, liftBoxes, liftAt, SOLIDS, moves, TRUST_MOVES, LOADOUT, doorCenter, enemies,
+  doorBoxes, PADS, LIFTS, liftBoxes, liftAt, trainBoxes, SOLIDS, moves, TRUST_MOVES, LOADOUT, doorCenter, enemies,
 });
 
 installCombat(G);
@@ -147,7 +149,7 @@ installWorld(G);
 installBots(G);
 
 installPlayers(G);
-const { rocketTick, toggleDoor, explode, pickupTick, liftTick, charOf, botRespawn, botTick, connect } = G;
+const { rocketTick, toggleDoor, explode, pickupTick, liftTick, trainTick, charOf, botRespawn, botTick, connect } = G;
 
 // ---------- simulation loop ----------
 // What the others need to know about a player besides where he is; sent only when it changes
@@ -177,6 +179,7 @@ function tick() {
   if (!players.size) return;
   roundTick(now);
   liftTick(now);
+  trainTick(now);
   for (const b of bots()) botTick(b, now, dt);
   pickupTick(now);
 

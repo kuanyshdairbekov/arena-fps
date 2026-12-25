@@ -36,6 +36,13 @@ export const MODEL_SIZE = {
   planter: [2.13, 1.1, 0.78],
   whiteboard: [1.64, 1.9, 0.78],
   shelf: [1.3, 2.0, 0.43],
+  // the metro
+  metrobench: [1.77, 0.85, 0.64],
+  turnstile: [0.86, 1.0, 1.23],
+  ticketmachine: [0.89, 1.8, 0.75],
+  bin: [0.41, 0.8, 0.41],
+  infostand: [1.02, 2.0, 0.54],
+  scrubber: [0.67, 1.1, 1.31],
   // Baikonur
   tankwagon: [8.3, 4.0, 2.45],
   flatcar: [7.8, 1.7, 2.4],

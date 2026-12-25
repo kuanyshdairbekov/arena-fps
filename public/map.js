@@ -8,6 +8,7 @@
 import { DESERT } from './map-desert.js';
 import { FORT } from './map-fort.js';
 import { OFFICE } from './map-office.js';
+import { METRO } from './map-metro.js';
 import { BAIKONUR } from './map-baikonur.js';
 import { SKI } from './map-ski.js';
 import { modelPlacer } from './map-models.js';
@@ -405,7 +406,7 @@ const VILLA = {
 
 // All maps. The server runs every map at once; the page builds the one picked in the menu
 // (?map=… in the address, or the last choice saved on this device).
-export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT, office: OFFICE, ski: SKI, baikonur: BAIKONUR };
+export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT, office: OFFICE, metro: METRO, ski: SKI, baikonur: BAIKONUR };
 const wanted = typeof location !== 'undefined'
   ? new URLSearchParams(location.search).get('map') || globalThis.localStorage?.getItem('arena-map')
   : null;

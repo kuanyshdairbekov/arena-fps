@@ -21,6 +21,7 @@ const old = (base) => [`/sounds/${base}.mp3`];
 // name: [files, longest length in seconds (clips are cut to it, leading silence is always cut)]
 export const BANK = {
   ui_click: [one('ui_click'), 0.12], // first: the menu needs it before anything else
+  train_pass: [one('train_pass'), 9], train_horn: [one('train_horn'), 2.5], // the Metro's trains
   rifle: [takes('rifle', 3), 0.6], pistol: [takes('pistol', 3), 0.55], shotgun: [takes('shotgun', 2), 1],
   sniper: [takes('sniper', 1), 1.6], rpg: [one('rpg'), 1.5], explosion: [takes('explosion', 2), 2.4],
   empty: [old('empty'), 0.3], knife_swing: [old('knife_swing'), 0.45], knife_hit: [old('knife_hit'), 0.5],
@@ -55,11 +56,12 @@ export const TRACKS = {
   desert: { url: '/music/desert.mp3', gain: 0.7 },
   fort: { url: '/music/fort.mp3', gain: 1 },
   office: { url: '/music/office.mp3', gain: 0.75 },
+  metro: { url: '/music/metro.mp3', gain: 0.75 },
   baikonur: { url: '/music/baikonur.mp3', gain: 0.75 },
   ski: { url: '/music/ski.mp3', gain: 0.75 },
 };
 export const STINGS = { intro: { url: '/music/intro.mp3', gain: 0.9 }, victory: { url: '/music/victory.mp3', gain: 0.9 }, defeat: { url: '/music/defeat.mp3', gain: 1.8 } };
-export const AMBIENCE = { villa: 0.5, desert: 0.55, fort: 0.4, office: 0.35, ski: 0.6, baikonur: 0.5 }; // map id: level of /sounds/v2/amb_<id>.mp3
+export const AMBIENCE = { villa: 0.5, desert: 0.55, fort: 0.4, office: 0.35, metro: 0.3, ski: 0.6, baikonur: 0.5 }; // map id: level of /sounds/v2/amb_<id>.mp3
 
 // Loud sounds carry: they get the distance filter and the room echo
 const LOUD = new Set(['rifle', 'pistol', 'shotgun', 'sniper', 'rpg', 'explosion']);
@@ -405,7 +407,7 @@ function closeDeck(d, sec) {
   setTimeout(() => { d.el.pause(); d.el.removeAttribute('src'); d.gain.disconnect(); }, sec * 1000 + 100);
 }
 
-/** playMusic('menu' | 'villa' | 'desert' | 'fort' | 'office' | a file url). Safe to call before the first tap: it starts once sound is unlocked. */
+/** playMusic('menu' | 'villa' | 'desert' | 'fort' | 'office' | 'metro' | a file url). Safe to call before the first tap: it starts once sound is unlocked. */
 export function playMusic(key) {
   wanted = key;
   if (!ctx || !key || settings.music <= 0) return;

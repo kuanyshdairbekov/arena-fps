@@ -426,6 +426,10 @@ const themeLook = MAP.theme !== 'ski' ? null : await import('../ski-look.js').th
 // every frame: whatever a map's own look animates. Returns how thick the weather is, 0 to 1
 const animateTheme = (dt, now) => (themeLook ? themeLook(dt, now, globalThis.__stormMs ?? serverNow()) : 0); // __stormMs: a test sets the weather's clock
 
+// the Metro's vaults, columns, rails, lamps, boards and trains (metro-look.js)
+let animateMetro = () => {};
+if (MAP.theme === 'metro') await import('../metro-look.js').then((m) => m.buildMetro(scene, MAP, { sun: scene.userData.sun, look: gfx, low: IS_TOUCH || LOW, mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k], clock: () => (shared.clockOffset === null ? 0 : performance.now() - shared.clockOffset), play, camera })).then((m) => { animateMetro = m.animate; }).catch((e) => console.warn('metro look', e));
+
 // ---- Lifts and jump pads (added after the merge: they move or glow) ----
 const glowMat = (color, k = 2.2) => new THREE.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: k, roughness: 0.4 });
 const liftStart = LIFTS.map(() => 0); // server time each lift's trip began (0: at rest)
@@ -625,5 +629,5 @@ function flashLightAt(pos, color, power, dist, life) {
 
 export {
   doorOpen, doorBoxes, LIFTS, PADS, solids, worldMeshes, waterMeshes, trees, animateDust, setDoor, animateDoors, nearDoor,
-  glowMat, liftStart, updateLifts, padObjs, animateRuin, animatePads, flashLightAt, animateTheme,
+  glowMat, liftStart, updateLifts, padObjs, animateRuin, animateMetro, animatePads, flashLightAt, animateTheme,
 };

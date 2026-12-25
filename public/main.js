@@ -20,7 +20,7 @@ import { me } from './client/player.js';
 import { syncSetup } from './client/ui.js';
 import { renderer, scene, camera, gfx, adaptQuality } from './client/scene.js';
 import {
-  doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin, animateTheme,
+  doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin, animateMetro, animateTheme,
   animatePads,
 } from './client/world.js';
 import { viewmodels, flash } from './client/viewmodel.js';
@@ -162,6 +162,7 @@ function frame(tick) {
   animatePickups(now);
   animatePads(now);
   animateRuin(now);
+  animateMetro(dt, now);
   shared.weather = animateTheme(Math.min(dt, 0.05), now); // 0 to 1: how thick the snowstorm is (ski-look.js)
   if (MAP.storm) ambienceLevel(1 + 1.3 * shared.weather);
   for (const w of waterMeshes) w.position.y = (MAP.id === 'villa' ? -0.45 : w.userData.y) + Math.sin(now / 900) * 0.012;
