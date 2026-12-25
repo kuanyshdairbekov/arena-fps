@@ -26,6 +26,9 @@ export const ACTIONS = [
   { id: 'slot6', label: 'Граната', code: 'Digit6' },
   { id: 'slot7', label: 'Гранатомёт', code: 'Digit7' },
   { id: 'score', label: 'Счёт', code: 'Tab' },
+  { id: 'muteOwn', label: 'Голос своего бойца: вкл/выкл', code: 'KeyK' },
+  { id: 'muteOthers', label: 'Голоса других бойцов: вкл/выкл', code: 'KeyJ' },
+  { id: 'muteAll', label: 'Все голоса и диктор: вкл/выкл', code: 'KeyM' },
 ];
 
 export const DEFAULT_BINDS = Object.fromEntries(ACTIONS.map((a) => [a.id, a.code]));

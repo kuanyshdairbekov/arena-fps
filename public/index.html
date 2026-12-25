@@ -137,6 +137,13 @@
   .tb { position: absolute; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 20px; touch-action: none; padding: 0; }
   body.touch #hud { bottom: auto; top: calc(8px + env(safe-area-inset-top)); left: 50%; right: auto; transform: translateX(-50%) scale(.8); transform-origin: top center; gap: 12px; }
   body.touch #killfeed { top: 92px; }
+  #voicekeys { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: 42%; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #fff; opacity: .85; pointer-events: none; align-items: flex-end; }
+  #voicekeys div { display: flex; align-items: center; gap: 6px; padding: 3px 5px 3px 8px; border-radius: 5px; background: rgba(8,10,14,.55); }
+  #voicekeys b { order: 3; min-width: 20px; padding: 1px 5px; border: 1px solid rgba(255,255,255,.55); border-radius: 4px; text-align: center; background: rgba(0,0,0,.35); }
+  #voicekeys i { font-style: normal; opacity: .75; }
+  #voicekeys .off { color: #ff9a8a; }
+  #voicekeys .off i { opacity: 1; font-weight: 700; }
+  body.touch #voicekeys, body:not(.playing) #voicekeys { display: none; }
   body.touch .big { font-size: 26px; }
   #radar { position: fixed; display: none; top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); width: clamp(150px, 24vh, 230px); height: clamp(150px, 24vh, 230px); pointer-events: none; }
   body.radar #radar { display: block; }
@@ -198,6 +205,7 @@
   <div id="damage"></div>
   <div id="flashbang"></div>
   <div id="killfeed"></div>
+  <div id="voicekeys"></div>
   <div id="center-msg"></div>
   <canvas id="radar"></canvas>
   <div id="stats"></div>

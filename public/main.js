@@ -5,8 +5,8 @@ import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physi
 import { SERVER_URL } from './config.js';
 import { room, initRoom, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from './room.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
-import { binds, actionOf, keyName, buildKeybindForm } from './keybinds.js';
-import { initAudio, play, setListener, startMusic } from './audio.js';
+import { binds, actionOf, keyName, buildKeybindForm, onBindsChange } from './keybinds.js';
+import { initAudio, play, setListener, playMusic, startAmbience, setSurface, cancelReload, bulletFx, say, cry, announce, myKill, myDeath, setVitals, sting, bindUiSounds, mutes, toggleMute } from './audio.js';
 import { touch, setupTouch, enterMobileFullscreen, IS_TOUCH, releaseAllTouches } from './touch.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1374,6 +1374,7 @@ function sampleRemote(r, rt) {
 const fx = [];
 const sparkGeo = new THREE.SphereGeometry(0.05, 6, 6);
 function tracer(from, to, color = 0xffe08a, life = 0.08) {
+  bulletFx(from, to);
   if (document.hidden || fx.length > 150) return; // nothing to see; don't pile up effects
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]),
     new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
@@ -1703,6 +1704,25 @@ const posOf = (id) => {
   return r ? [r.group.position.x, r.group.position.y + 1, r.group.position.z] : null;
 };
 
+// ---- Voices and the announcer: who speaks, and what a kill or the end of a round sounds like ----
+const whoOf = (id) => ({ id, skin: id === me.id ? choice.skin : remotes.get(id)?.skin || 'm' });
+let firstBlood = false; // armed when a round starts in front of us
+function killSound(m) {
+  const own = m.killer === m.victim, vp = posOf(m.victim);
+  if (m.victim === me.id) { cry(whoOf(me.id), 'death'); myDeath(); }
+  else if (vp) cry(whoOf(m.victim), 'death', { at: vp });
+  if (firstBlood && !own) { firstBlood = false; announce('firstblood'); }
+  if (own) return;
+  if (m.killer === me.id) { myKill(m.head); say(whoOf(me.id), 'kill', { chance: 0.4 }); }
+  else { const kp = posOf(m.killer); if (kp) say(whoOf(m.killer), 'kill', { at: kp, chance: 0.5 }); }
+}
+function endSound(m) {
+  const draw = m.winner === -1 || m.winner == null;
+  const won = !draw && (m.mode === 'tdm' ? me.team === m.winner : m.winner === me.id);
+  sting(won || draw ? 'victory' : 'defeat');
+  announce(draw ? 'draw' : won ? 'victory' : 'defeat');
+}
+
 // ================= Networking =================
 let movedBots = null;
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
@@ -1799,19 +1819,20 @@ function onMessage(m) {
     case 'lift':
       if (LIFTS[m.i]) { liftStart[m.i] = m.ts; play('lift', { at: [LIFTS[m.i].x, LIFTS[m.i].y0 + 1, LIFTS[m.i].z], vol: 1, maxDist: 40 }); }
       break;
-    case 'end': showEndScreen(m); break;
+    case 'end': showEndScreen(m); endSound(m); break;
     case 'round':
       hideEndScreen();
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       liftStart.fill(0);
       for (const [id, k] of rocketObjs) { dropRocket(k); rocketObjs.delete(id); }
       killfeed('<span style="opacity:.85">Новый раунд!</span>');
+      firstBlood = true; play('horn', { vol: 0.7 }); announce('start');
       break;
     case 'rf': {
       const mine = m.id === me.id && localRockets.get(m.k);
       if (mine) { localRockets.delete(m.k); rocketObjs.set(m.n, mine); break; }
       if (!rocketObjs.has(m.n) && m.p && m.v) rocketObjs.set(m.n, addRocket(m.p, m.v));
-      play('shotgun', { at: m.p, vol: 1, rate: 0.6, maxDist: 120 });
+      play('rpg', { at: m.p, vol: 1, maxDist: 120 });
       break;
     }
     case 'rx': {
@@ -1835,7 +1856,7 @@ function onMessage(m) {
       if (m.kind === 'mega') { play('power', { vol: 0.9 }); me.hp = m.hp; toast(`Мегаздоровье: +${BOOST.megaHp}`); break; }
       if (POWERUPS[m.kind]) {
         const d = POWERUPS[m.kind];
-        play('power', { vol: 1 });
+        play('power', { vol: 1 }); if (m.kind === 'quad') announce('quad');
         me.fx[m.kind] = performance.now() + d.ms;
         toast(`${d.name}: ${d.hint}, ${d.ms / 1000} с`);
         break;
@@ -1869,6 +1890,7 @@ function onMessage(m) {
         refillAmmo();
         damage.reset();
         ui.center.textContent = '';
+        play('respawn', { vol: 0.5 }); say(whoOf(me.id), 'go', { chance: 0.3 });
       } else {
         damage.respawned(m.id);
         const r = remotes.get(m.id);
@@ -1881,7 +1903,7 @@ function onMessage(m) {
       clockOffset = clockOffset === null || off < clockOffset ? off : clockOffset + (off - clockOffset) * 0.02;
       lastSnap = m.players;
       if (m.sc) teamScore = m.sc;
-      if (Number.isFinite(m.tl)) timeLeft = m.tl;
+      if (Number.isFinite(m.tl)) { if (m.tl <= 60 && m.tl > 50 && timeLeft > 60) announce('minute'); timeLeft = m.tl; }
       const seen = new Set();
       for (const p of m.players) {
         seen.add(p.id);
@@ -1931,7 +1953,7 @@ function onMessage(m) {
       const mine = m.id === me.id && localNades.get(m.k);
       if (mine) { localNades.delete(m.k); nadeObjs.set(m.n, mine); break; }
       if (!nadeObjs.has(m.n) && m.p && m.v) nadeObjs.set(m.n, addNade(m.p, m.v));
-      if (m.id !== me.id) { const p = posOf(m.id); if (p) play('pin', { at: p, vol: 0.7 }); }
+      if (m.id !== me.id) { const p = posOf(m.id); if (p) { play('pin', { at: p, vol: 0.7 }); say(whoOf(m.id), 'nade', { at: p, chance: 0.7 }); } }
       break;
     }
     case 'boom': {
@@ -1949,11 +1971,16 @@ function onMessage(m) {
         damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
+      if (m.target !== me.id && m.hp > 0) { // the one who was hit: a thud, a grunt, and a call for help when badly hurt
+        const p = posOf(m.target);
+        if (p) { play('flesh', { at: p, vol: 0.9, maxDist: 30 }); if (m.hp <= 35) say(whoOf(m.target), 'hurt', { at: p, chance: 0.5 }); cry(whoOf(m.target), 'pain', { at: p }); }
+      }
       if (m.target === me.id) {
         me.hp = m.hp;
         if (m.by !== me.id) damage.add('in', m.by, nameOf(m.by), m.d, m.head);
         flashScreen(ui.dmg, 1, 0.5);
         play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
+        if (m.hp > 0) { play('flesh', { vol: 0.8 }); cry(whoOf(me.id), 'pain'); }
       }
       break;
 
@@ -1962,6 +1989,7 @@ function onMessage(m) {
       killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
       const vr = remotes.get(m.victim);
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
+      killSound(m);
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; aiming = false; me.nadeAiming = false; me.fx = {};
         me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
@@ -2002,7 +2030,7 @@ function switchTo(w) {
   if (w === 'grenade' && me.nades <= 0) return;
   me.prevW = me.w;
   me.w = w;
-  me.reloading = false;
+  me.reloading = false; cancelReload(); play('draw', { vol: 0.5 });
   me.switchEnd = performance.now() + 350;
   if (WEAPONS[w].type !== 'gun') aiming = false;
   semiLatch = true;
@@ -2020,7 +2048,7 @@ function startReload(now = performance.now()) {
   me.reloading = true;
   me.reloadEnd = now + def.reloadMs;
   aiming = false;
-  play('reload', { vol: 0.6 });
+  play('reload_' + me.w, { vol: 0.6 }); say(whoOf(me.id), 'reload', { chance: 0.35 });
 }
 
 function aimDir() {
@@ -2119,7 +2147,7 @@ function fireRocket(def, origin, base, spread) {
     const off = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.4, Math.random() - 0.5).multiplyScalar(0.8);
     puff(back, 0xcfc9bf, { t: 1.4, max: 1.4, base: 0.8, grow: 2, op: 0.5, off });
   }
-  play('shotgun', { vol: 0.9, rate: 0.6 });
+  play('rpg', { vol: 0.9 });
   if (me.ammo[me.w] === 0) startReload(performance.now() + 250);
 }
 
@@ -2217,6 +2245,7 @@ function throwNade(now) {
   const k = nadeToken++;
   localNades.set(k, addNade(o, v));
   sendMsg({ t: 'nade', o, v, k });
+  say(whoOf(me.id), 'nade', { chance: 0.6 });
   if (me.quickFrom) {
     const back = me.quickFrom;
     me.quickFrom = null;
@@ -2317,9 +2346,20 @@ function hideMenu() {
   ui.overlay.style.display = 'none';
 }
 
+// Sound stays locked until the first tap or key press. From then on the menu has its music and
+// every button clicks; the map's own track takes over when the match starts.
+setSurface(MAP.steps);
+bindUiSounds();
+const unlockAudio = () => {
+  removeEventListener('pointerdown', unlockAudio, true); removeEventListener('keydown', unlockAudio, true);
+  initAudio(); // the menu theme and the intro sting wait for this (menu.js)
+};
+addEventListener('pointerdown', unlockAudio, true);
+addEventListener('keydown', unlockAudio, true);
+
 ui.play.onclick = () => {
   initAudio();
-  if (MAP.music && settings.music > 0) startMusic(MAP.music);
+  playMusic(MAP.music); startAmbience(MAP.id);
   if (!ws) connect();
   if (IS_TOUCH) {
     enterMobileFullscreen();
@@ -2379,6 +2419,17 @@ document.addEventListener('mousemove', (e) => {
   look(dx, dy, 0.0022 * settings.sens);
 });
 // Keys and mouse buttons go through the same bindings (keybinds.js)
+// Voice switches: a small panel shows the key of each and whether it is on
+const MUTE_OF = { muteOwn: 'own', muteOthers: 'others', muteAll: 'all' };
+const MUTE_LABEL = { muteOwn: 'мой голос', muteOthers: 'голоса других', muteAll: 'все голоса' };
+function drawMutes() {
+  $('voicekeys').innerHTML = Object.keys(MUTE_OF).map((a) => {
+    const off = mutes[MUTE_OF[a]] || (a !== 'muteAll' && mutes.all);
+    return `<div class="${off ? 'off' : ''}"><b>${esc(keyName(binds[a]))}</b>${MUTE_LABEL[a]}<i>${off ? 'выкл' : 'вкл'}</i></div>`;
+  }).join('');
+}
+drawMutes(); onBindsChange(drawMutes);
+
 function pressInput(code, repeat) {
   keys.add(code);
   const a = actionOf(code);
@@ -2390,6 +2441,7 @@ function pressInput(code, repeat) {
   else if (a === 'use') { if (!repeat) useDoor(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);
   else if (a === 'score') scoreboardOpen = true;
+  else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
   else if (a.startsWith('slot')) {
     const n = Number(a.slice(4));
     const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);
@@ -2581,6 +2633,7 @@ function frame(tick) {
 
   updateLifts();
   if (me.alive) physics(dt, playing);
+  if (me.landed) play('land', { vol: Math.min(1, me.landed / 14) });
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
   { // the view follows the recoil pattern: up quickly with each shot, back down as the gun settles
@@ -2617,6 +2670,7 @@ function frame(tick) {
     camera.updateProjectionMatrix();
   }
   setListener(camera.position, me.yaw);
+  setVitals(me.hp, me.alive || me.seq === 0);
   scene.userData.sky.position.copy(camera.position);
 
   // Viewmodel
