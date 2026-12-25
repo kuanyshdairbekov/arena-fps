@@ -8,7 +8,7 @@ import { createRadar } from '../radar.js';
 import { shared, late } from './state.js';
 import { me, owns } from './player.js';
 import { ui, setText, setHTML, setStyle } from './ui.js';
-import { camera } from './scene.js';
+import { camera, renderer } from './scene.js';
 import { doorOpen, solids, nearDoor } from './world.js';
 import { remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, fmtTime } from './remotes.js';
 import { pickupMeshes, esc } from './feedback.js';
@@ -32,6 +32,13 @@ applyCrosshair();
 onChange(applyCrosshair);
 
 let fpsAcc = 0, fpsFrames = 0, fps = 0, lastNadeShown = -1;
+// For "show FPS": the slowest half-second of the last ten, how long the game took to open and
+// how much it fetched over the network to do so (little on a repeat visit: the rest came from the cache).
+const fpsLog = [];
+const loadInfo = () => { // noted by menu.js when the menu appears
+  const L = window.__load;
+  return L?.readyAt ? ` · Загрузка ${(L.readyAt / 1000).toFixed(1)} с, ${(L.readyBytes / 1048576).toFixed(1)} МБ` : '';
+};
 const radar = createRadar(document.getElementById('radar'), { map: MAP, me, remotes, solids, isTouch: IS_TOUCH, pickupOn: (i) => pickupMeshes[i].visible });
 const bases = (MAP.teamSpawns || []).map((l, i) => ({ x: l.reduce((s, p) => s + p[0], 0) / l.length, z: l.reduce((s, p) => s + p[2], 0) / l.length, color: '#' + TEAM_COLOR[i].toString(16).padStart(6, '0') }));
 function updateHUD(now, dt) {
@@ -74,7 +81,8 @@ function updateHUD(now, dt) {
   if (fpsAcc >= 0.5) {
     fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0;
     ui.stats.style.display = settings.showStats ? 'block' : 'none';
-    ui.stats.textContent = `FPS ${fps} · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}`;
+    fpsLog.push(fps); if (fpsLog.length > 20) fpsLog.shift();
+    ui.stats.textContent = `FPS ${fps} (мин ${Math.min(...fpsLog)}) · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}${loadInfo()} · Текстур ${renderer.info.memory.textures}`;
     const nb = shared.lastSnap.filter((p) => p.b).length;
     ui.botCount.textContent = nb ? `(в игре: ${nb})` : '';
   }

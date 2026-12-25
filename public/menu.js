@@ -110,6 +110,8 @@ function finishLoad() {
     loaderEl.classList.add('out');
     root.classList.remove('loading');
     document.body.classList.add('ready');
+    // for the "show FPS" line (client/hud.js): how long the game took to open and how much it fetched
+    load.readyAt = performance.now(); load.readyBytes = performance.getEntriesByType('resource').reduce((n, e) => n + (e.transferSize || 0), 0);
     setTimeout(() => loaderEl.classList.remove('out'), 600);
     if (!root.classList.contains('intro')) playTheme();
   }, 350);
