@@ -18,6 +18,7 @@ const old = (base) => [`/sounds/${base}.mp3`];
 
 // name: [files, longest length in seconds (clips are cut to it, leading silence is always cut)]
 export const BANK = {
+  ui_click: [one('ui_click'), 0.12], // first: the menu needs it before anything else
   rifle: [takes('rifle', 3), 0.6], pistol: [takes('pistol', 3), 0.55], shotgun: [takes('shotgun', 2), 1],
   sniper: [takes('sniper', 1), 1.6], rpg: [one('rpg'), 1.5], explosion: [takes('explosion', 2), 2.4],
   empty: [old('empty'), 0.3], knife_swing: [old('knife_swing'), 0.45], knife_hit: [old('knife_hit'), 0.5],
@@ -29,7 +30,7 @@ export const BANK = {
   draw: [takes('draw', 2), 0.4], pin: [old('pin'), 0.8], bounce: [old('bounce'), 0.35],
   pickup: [old('pickup'), 0.9], door: [old('door'), 1.2], pad: [old('pad'), 1], lift: [old('lift'), 3],
   power: [old('power'), 2], gunpick: [old('gunpick'), 0.6],
-  ui_click: [one('ui_click'), 0.12], killding: [one('killding'), 0.4], horn: [one('horn'), 1.4],
+  killding: [one('killding'), 0.4], horn: [one('horn'), 1.4],
   respawn: [one('respawn'), 0.8], heart: [one('heart'), 0.7],
   pain_m: [takes('pain_m', 3), 0.5], death_m: [takes('death_m', 2), 1.2],
   pain_f: [takes('pain_f', 4), 0.5], death_f: [takes('death_f', 3), 1.5],
@@ -149,7 +150,12 @@ export function initAudio() {
 
   if (wanted) playMusic(wanted);
   if (wantedAmb) startAmbience(wantedAmb);
+  for (const fn of waiting.splice(0)) fn();
 }
+
+// Runs fn once sound is unlocked: now if it already is, otherwise on the first tap or key
+const waiting = [];
+export function whenUnlocked(fn) { if (ctx) fn(); else waiting.push(fn); }
 
 // listener: { pos: THREE.Vector3, yaw }
 let listener = null;

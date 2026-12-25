@@ -2195,8 +2195,7 @@ setSurface(MAP.steps);
 bindUiSounds();
 const unlockAudio = () => {
   removeEventListener('pointerdown', unlockAudio, true); removeEventListener('keydown', unlockAudio, true);
-  initAudio();
-  if (!me.id) playMusic('menu');
+  initAudio(); // the menu theme and the intro sting wait for this (menu.js)
 };
 addEventListener('pointerdown', unlockAudio, true);
 addEventListener('keydown', unlockAudio, true);

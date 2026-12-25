@@ -2,7 +2,7 @@
 // the credits, and the menu's music and interface sounds. The game itself (main.js) only reports
 // its loading stages through window.__load and keeps handling the buttons it always handled.
 import { BRAND, MARKS, STUDIO_MARK } from './brand.js';
-import { settings, onChange } from './settings.js';
+import { playMusic, sting, ui, whenUnlocked } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -24,31 +24,13 @@ function fillBrand(scope = document) {
 fillBrand();
 document.title = `${BRAND.name} · ${BRAND.studio}`;
 
-// ---------- Sound hooks (silent until brand.js names the files) ----------
-const vol = (k = 1) => Math.max(0, Math.min(1, settings.volume * k));
-let theme = null, themeWanted = false;
-function playTheme() {
-  themeWanted = true;
-  if (!BRAND.music.menu || settings.music <= 0) return;
-  if (!theme) { theme = new Audio(BRAND.music.menu); theme.loop = true; }
-  theme.volume = vol(settings.music);
-  theme.play().catch(() => {}); // refused before the first tap or key: tried again on it
-}
-function stopTheme() { themeWanted = false; if (theme) theme.pause(); }
-onChange(() => { if (theme) theme.volume = vol(settings.music); });
-function once(url, k = 1) {
-  if (!url) return;
-  const a = new Audio(url);
-  a.volume = vol(k);
-  a.play().catch(() => {});
-}
-const uiSound = (name) => once(BRAND.sounds[name], 0.6);
-addEventListener('pointerdown', () => { if (themeWanted && theme?.paused) playTheme(); }, true);
-addEventListener('keydown', () => { if (themeWanted && theme?.paused) playTheme(); }, true);
-// the menu theme belongs to the menu before a match; in a match the map's own music takes over
-new MutationObserver(() => {
-  if (document.body.classList.contains('playing')) stopTheme();
-}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+// ---------- Sound: the menu theme and the intro sting are played by audio.js ----------
+// Browsers keep sound locked until the first tap or key, so the theme starts on it, and the
+// studio sting sounds with that first tap (or at once where the browser already allows sound).
+function playTheme() { if (BRAND.music.menu) playMusic(BRAND.music.menu); }
+function once(key) { if (key) whenUnlocked(() => sting(key)); }
+// buttons click and tick by themselves (bindUiSounds in main.js); this is for what is not a button
+const uiSound = (name) => { if (BRAND.sounds[name]) ui(BRAND.sounds[name]); };
 
 // ---------- Loading screen ----------
 // Stages in the order the game goes through them, with their share of the bar.
@@ -188,7 +170,7 @@ function skipIntro(e) {
 }
 if (root.classList.contains('intro')) {
   root.classList.add('intro-run');
-  once(BRAND.music.intro, settings.music);
+  once(BRAND.music.intro);
   introTimer = setTimeout(endIntro, 7600);
   addEventListener('keydown', skipIntro, true);
   introEl.addEventListener('pointerdown', skipIntro);
