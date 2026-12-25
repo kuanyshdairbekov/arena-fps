@@ -1,0 +1,149 @@
+// The page around the game: menu elements, the choice of map, mode, side and character, small page helpers.
+import { MAP } from '../map.js';
+import { room } from '../room.js';
+import { SKINS, SKIN, skinFor } from '../skins.js';
+import { applyHands } from '../people.js';
+import { shared, late } from './state.js';
+import { me } from './player.js';
+
+// ================= DOM =================
+const $ = (id) => document.getElementById(id);
+const ui = {
+  overlay: $('overlay'), name: $('name'), play: $('play'), status: $('status'),
+  settingsBtn: $('open-settings'), settings: $('settings'),
+  hp: $('hp'), hpfill: $('hpfill'), ammo: $('ammo'), wname: $('wname'), slots: $('slots'),
+  hit: $('hitmarker'), zone: $('hitzone'), dmg: $('damage'), flash: $('flashbang'), feed: $('killfeed'), center: $('center-msg'),
+  sb: $('scoreboard'), sbBody: $('sb-body'), sbStats: $('sb-stats'), stats: $('stats'), scope: $('scope'), crosshair: $('crosshair'),
+  toast: $('toast'), boosts: $('boosts'), fxglow: $('fxglow'), botDiff: $('bot-diff'), botAdd: $('bot-add'), botAdd3: $('bot-add3'), botClear: $('bot-clear'), botCount: $('bot-count'),
+  setup: $('setup'), teamRow: $('team-row'), teamScore: $('teamscore'), hint: $('hint'), sub: $('sub'),
+  end: $('endscreen'), endTitle: $('end-title'), endSub: $('end-sub'), endBody: $('end-body'), endTimer: $('end-timer'),
+  scoreBtn: $('open-score'), sbClose: $('sb-close'),
+};
+// Match choices made in the menu before joining
+shared.teamMode = false;
+const choice = {
+  mode: localStorage.getItem('arena-mode') === 'tdm' ? 'tdm' : 'ffa',
+  team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
+  // one chosen character per side, and which of the two I wear in a match without teams
+  // (with teams the team decides)
+  chs: (() => {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem('arena-chars')) || []; } catch { /* first visit */ }
+    const f = localStorage.getItem('arena-skin') === 'f'; // the choice made before there were skins
+    return [0, 1].map((s) => skinFor(saved[s] || (f ? ['gang-f', 'police-f'][s] : undefined), s).id);
+  })(),
+  look: ['0', '1'].includes(localStorage.getItem('arena-look')) ? Number(localStorage.getItem('arena-look')) : Math.random() < 0.5 ? 0 : 1,
+};
+// The same rows work before joining (choices are remembered) and in the pause menu, where nothing
+// happens until the player confirms with the button below them
+const SIDE_NAMES = ['Террористы', 'Спецназ'];
+// where each side starts, by map
+const SIDES_OF = { villa: ['дом', 'улица'], desert: ['север', 'юг'], fort: ['север', 'юг'] };
+const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт' };
+const segs = [];
+shared.pickedMap = MAP.id;
+function syncSetup() {
+  for (const f of segs) f();
+  ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
+  const tb = $('team-seg').querySelectorAll('button');
+  (SIDES_OF[shared.pickedMap] || SIDES_OF.desert).forEach((where, i) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${where}`; });
+  // characters: any of the four without teams; with teams only those of the chosen side
+  const tdm = choice.mode === 'tdm', side = tdm ? choice.team : choice.look;
+  for (const b of $('char-seg').querySelectorAll('button')) {
+    const s = SKIN[b.dataset.v].side;
+    b.style.display = tdm && side >= 0 && s !== side ? 'none' : '';
+    b.classList.toggle('on', b.dataset.v === choice.chs[s] && (side < 0 || s === side));
+  }
+  $('char-note').textContent = tdm && side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте' : '';
+  const inGame = !!me.id, moving = inGame && (shared.pickedMap !== MAP.id || (choice.mode === 'tdm') !== shared.teamMode);
+  const changed = moving || (inGame && shared.teamMode && choice.team !== me.team);
+  ui.setup.classList.toggle('ingame', inGame);
+  ui.setup.classList.toggle('changed', changed);
+  if (changed) $('apply').textContent = moving
+    ? `${room.code ? 'Перенести комнату' : 'Перейти'}: ${(MAP_LABEL[shared.pickedMap] || shared.pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
+}
+function bindSeg(id, key, store, parse = (v) => v) {
+  const seg = $(id);
+  segs.push(() => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', parse(b.dataset.v) === choice[key]); });
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    choice[key] = parse(b.dataset.v);
+    if (key === 'mode' && me.id && choice.team < 0) choice.team = 0;
+    if (!me.id) localStorage.setItem(store, b.dataset.v);
+    syncSetup();
+  });
+}
+// The page is built for one map, so another map (or mode) means loading the page again
+function openMap(id) {
+  localStorage.setItem('arena-map', id);
+  localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
+  const u = new URL(location.href);
+  u.searchParams.set('map', id);
+  u.searchParams.delete('room'); // a room plays on its own map; picking another one here means a public match
+  location.href = u.toString();
+}
+{
+  const seg = $('map-seg');
+  segs.push(() => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === shared.pickedMap); });
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.dataset.v === shared.pickedMap) return;
+    if (!me.id) { openMap(b.dataset.v); return; }
+    shared.pickedMap = b.dataset.v;
+    syncSetup();
+  });
+  ui.sub.textContent = `Карта: ${MAP.name}`;
+}
+$('apply').onclick = () => {
+  if (shared.pickedMap === MAP.id && (choice.mode === 'tdm') === shared.teamMode) {
+    late.sendMsg({ t: 'team', team: choice.team });
+    ui.play.click(); // back into the match
+    return;
+  }
+  localStorage.setItem('arena-mode', choice.mode);
+  if (choice.mode === 'tdm') localStorage.setItem('arena-team', choice.team);
+  // someone who played with bots and nobody else gets the same number of bots over there
+  const nb = shared.lastSnap.filter((p) => p.b).length;
+  if (nb && shared.lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
+  // a room moves as a whole: the server sends everyone in it to the new map
+  if (room.code) { late.sendMsg({ t: 'roomset', map: shared.pickedMap, mode: choice.mode }); return; }
+  late.hangUp();
+  openMap(shared.pickedMap);
+};
+bindSeg('mode-seg', 'mode', 'arena-mode');
+bindSeg('team-seg', 'team', 'arena-team', Number);
+// The character I wear right now, and first-person hands to match
+const myChar = () => SKIN[choice.chs[shared.teamMode ? me.team ?? 0 : choice.look]];
+function myHands() { const c = myChar(); applyHands(me.id, c.f ? 'f' : 'm', c.side, c.hands); }
+$('char-seg').innerHTML = SKINS.map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b></button>`).join('');
+$('char-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const s = SKIN[b.dataset.v].side;
+  choice.chs[s] = b.dataset.v;
+  localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
+  if (choice.mode !== 'tdm') { choice.look = s; localStorage.setItem('arena-look', s); }
+  if (me.id) { // already in a match: the others see the new character at once
+    late.sendMsg({ t: 'skin', ch: choice.chs, look: choice.look });
+    myHands();
+  }
+  syncSetup();
+});
+ui.name.value = localStorage.getItem('arena-name') || '';
+
+function flashScreen(el, opacity, fade) {
+  el.style.transition = 'none';
+  el.style.opacity = opacity;
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}s`; el.style.opacity = 0; }));
+}
+// Bots: added on the server, shared by everyone in the match
+const pendingBots = [];
+// The HUD is written every frame, but the page is only touched when a value changes:
+// rewriting text, HTML or styles forces the browser to recalculate layout each frame.
+const setText = (el, v) => { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } };
+const setHTML = (el, v) => { if (el._h !== v) { el._h = v; el.innerHTML = v; } };
+const setStyle = (el, k, v) => { if (el.style[k] !== v) el.style[k] = v; };
+
+export { $, ui, choice, MAP_LABEL, syncSetup, myChar, myHands, flashScreen, pendingBots, setText, setHTML, setStyle };

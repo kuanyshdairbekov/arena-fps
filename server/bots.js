@@ -1,0 +1,297 @@
+// Bots: who they are, how they see, walk, aim and shoot.
+import { PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST } from '../public/map.js';
+import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
+import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
+import { navFor } from '../nav-cache.js';
+import { SKINS, SKIN, skinsOf, skinFor } from '../public/skins.js';
+import { RESPAWN_MS, ids } from './common.js';
+
+export function installBots(G) {
+const {
+  mapId, TEAM_NAMES, teams, players, doorOpen, doorBoxes, PADS, LIFTS, liftBoxes, SOLIDS, LOADOUT, pickups,
+  enemies, send, broadcast, bots, spawn, lineOfSight, eyeOf, recordHistory, handleShoot, toggleDoor, GUN_RANK,
+  liftUnder,
+} = G;
+Object.assign(G, { smallerTeam, handleTeam, addBot, removeBot, botRespawn, botTick });
+
+// ---------- bots ----------
+const BOT_NAMES = ['Жнец', 'Призрак', 'Ворон', 'Кошмар', 'Тень', 'Палач', 'Шакал', 'Демон', 'Чума', 'Мрак'];
+const MAX_BOTS = 10;
+const DIFF = {
+  easy: { react: 750, aimErr: 0.06, turn: 4, range: 40, fov: 0.55, rate: 2.2, head: 0, comp: 0.35 },
+  normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, fov: 0.35, rate: 1.5, head: 0.12, comp: 0.7 },
+  hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, fov: 0.15, rate: 1.15, head: 0.3, comp: 0.9 },
+};
+const BOT_GUNS = [['rifle', 0.42], ['pistol', 0.18], ['shotgun', 0.17], ['sniper', 0.15], ['rpg', 0.08]];
+// Team mode: newcomers (and bots) go to the smaller team
+function smallerTeam() {
+  const n = [0, 0];
+  for (const p of players.values()) n[p.team]++;
+  return n[0] <= n[1] ? 0 : 1;
+}
+// Change sides mid-round: the player drops out and comes back at the new base after the usual delay.
+// Not a death in the score, but no quick escape from a fight either.
+const SWITCH_MS = 5000;
+// A player keeps one chosen character per side: with teams the team decides which is worn,
+// without teams the player's own pick (look) does.
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const readChars = (ch) => [0, 1].map((s) => skinFor(Array.isArray(ch) ? ch[s] : undefined, s).id);
+const charOf = (p) => SKIN[p.chs[teams ? p.team : p.look]] || SKINS[0];
+function moveTeam(p, team) {
+  p.team = team;
+  if (!p.alive) return; // already waiting: the pending respawn uses the new side
+  p.alive = false;
+  const seq = p.seq;
+  setTimeout(() => { if (players.has(p.id) && p.seq === seq && !p.alive) spawn(p); }, RESPAWN_MS);
+}
+function handleTeam(p, team, now) {
+  if (!teams || (team !== 0 && team !== 1) || team === p.team) return;
+  const wait = SWITCH_MS - (now - (p.lastSwitch || 0));
+  if (wait > 0) { send(p.ws, { t: 'chat', text: `Сменить команду можно через ${Math.ceil(wait / 1000)} сек` }); return; }
+  p.lastSwitch = now;
+  moveTeam(p, team);
+  send(p.ws, { t: 'team', team });
+  broadcast({ t: 'chat', text: `${p.name} теперь в команде «${TEAM_NAMES[team]}»` });
+  // keep the sides even: a bot goes the other way if the new team became too big
+  const count = (t) => [...players.values()].filter((q) => q.team === t).length;
+  const bot = count(team) - count(1 - team) > 1 && bots().find((b) => b.team === team);
+  if (bot) moveTeam(bot, 1 - team);
+}
+const DIFF_NAME = { easy: 'лёгкий', normal: 'обычный', hard: 'сложный' };
+
+function addBot(diff) {
+  if (!G.nav) ({ nav: G.nav, ROAM: G.ROAM } = navFor(mapId));
+  const used = new Set(bots().map((b) => b.name));
+  const name = BOT_NAMES.find((n) => !used.has(n)) || `Бот${ids.next}`;
+  const b = {
+    id: ids.next++, ws: null, isBot: true, name,
+    p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
+    hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
+    kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
+    team: teams ? smallerTeam() : 0, chs: [0, 1].map((s) => pick(skinsOf(s)).id), look: Math.random() < 0.5 ? 0 : 1,
+    bot: { diff: DIFF[diff] ? diff : 'normal' },
+  };
+  players.set(b.id, b);
+  spawn(b);
+  return b;
+}
+function removeBot(b) {
+  players.delete(b.id);
+  broadcast({ t: 'leave', id: b.id });
+}
+
+function botRespawn(b) {
+  let r = Math.random(), w = 'rifle';
+  for (const [name, chance] of BOT_GUNS) { if ((r -= chance) <= 0) { w = name; break; } }
+  if (LOADOUT) w = LOADOUT[0]; // starts like everybody else and looks for something better
+  b.w = w;
+  Object.assign(b.bot, {
+    st: { pos: { x: b.p[0], y: b.p[1], z: b.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false },
+    path: null, pi: 0, nextPath: 0, target: null, visible: false, reactAt: 0,
+    lastSeen: null, lastSeenAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeUntil: 0,
+    ammo: WEAPONS[w].mag, reloadUntil: 0, nextShot: 0, nextSense: 0, burst: 4,
+    stuckAt: Date.now() + 1000, stuckPos: b.p.slice(), stuck: 0, lastHurtBy: null, hurtAt: 0, idleUntil: 0,
+  });
+}
+
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+
+// Can a bot walk straight from its place to a nearby point? (steps don't count as obstacles)
+function clearWalk(p, x, z) {
+  const d = Math.hypot(x - p[0], z - p[2]), n = Math.max(1, Math.ceil(d / 0.15));
+  for (let i = 1; i <= n; i++) if (hitWorld(SOLIDS, p[0] + (x - p[0]) * i / n, p[1] + 0.56, p[2] + (z - p[2]) * i / n, 1.1)) return false;
+  return true;
+}
+// The closest point of the graph on this side of walls and doors
+function botNode(b) {
+  const near = G.nav.nodes[G.nav.nearest(b.p)];
+  if (!near || clearWalk(b.p, near.x, near.z)) return near ? near.id : -1;
+  let best = near.id, bd = Infinity;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const n = G.nav.nodes[G.nav.nearest([Math.round(b.p[0]) + dx, b.p[1], Math.round(b.p[2]) + dz])];
+    if (!n) continue;
+    const d = Math.hypot(n.x - b.p[0], n.z - b.p[2]);
+    if (d < bd && n.edges.length && clearWalk(b.p, n.x, n.z)) { bd = d; best = n.id; }
+  }
+  return best;
+}
+function botPathTo(b, pos, now) {
+  const B = b.bot;
+  if (now < B.nextPath) return;
+  B.nextPath = now + 900;
+  const path = G.nav.path(botNode(b), G.nav.nearest(pos, 4));
+  B.path = path && path.length ? path : null;
+  B.pi = 0;
+  // don't step back to the first point when the second is already in reach
+  const second = B.path && G.nav.nodes[B.path[1]];
+  if (second && Math.abs(second.y - b.p[1]) < 0.3 && clearWalk(b.p, second.x, second.z)) B.pi = 1;
+}
+
+function botTick(b, now, dt) {
+  const B = b.bot, D = DIFF[B.diff];
+  if (!b.alive) return;
+  const eye = eyeOf(b);
+
+  // ---- perception (10 Hz): nearest visible enemy, attackers are noticed from any side
+  if (now >= B.nextSense) {
+    B.nextSense = now + 100;
+    const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+    let best = null, bestScore = Infinity;
+    for (const v of players.values()) {
+      if (!enemies(v, b) || !v.alive) continue;
+      const tp = [v.p[0], v.p[1] + (v.c ? 0.9 : 1.4), v.p[2]];
+      const dx = tp[0] - eye[0], dz = tp[2] - eye[2];
+      const dist = Math.hypot(dx, tp[1] - eye[1], dz);
+      if (dist > D.range) continue;
+      if (v.fx.invis > now && dist > 7 && now - (v.shotAt || 0) > 900) continue; // unseen until close or firing
+      const hurt = B.lastHurtBy === v.id && now - B.hurtAt < 2500;
+      const facing = (fx * dx + fz * dz) / Math.max(1e-6, Math.hypot(dx, dz));
+      if (!hurt && dist > 6 && facing < D.fov) continue;
+      if (!lineOfSight(eye, tp)) continue;
+      const score = dist - (hurt ? 25 : 0) - (v.id === B.target ? 6 : 0);
+      if (score < bestScore) { bestScore = score; best = v; }
+    }
+    if (best) {
+      if (B.target !== best.id || now - B.lastSeenAt > 1500) {
+        B.reactAt = now + D.react * (0.7 + Math.random() * 0.6);
+        B.headAim = Math.random() < D.head;
+      }
+      B.target = best.id; B.visible = true;
+      B.lastSeen = best.p.slice(); B.lastSeenAt = now;
+    } else {
+      B.visible = false;
+    }
+  }
+  let target = B.visible ? players.get(B.target) : null;
+  if (target && !target.alive) { target = null; B.visible = false; B.lastSeenAt = 0; }
+
+  // ---- reload
+  const def = WEAPONS[b.w];
+  if (B.ammo <= 0 && !B.reloadUntil) B.reloadUntil = now + def.reloadMs;
+  if (B.reloadUntil && now >= B.reloadUntil) { B.reloadUntil = 0; B.ammo = def.mag; }
+
+  // ---- movement intent
+  let mx = 0, mz = 0, speedMul = 1;
+  const followPath = () => {
+    if (!B.path) return false;
+    let node = G.nav.nodes[B.path[B.pi]];
+    while (node && Math.hypot(node.x - b.p[0], node.z - b.p[2]) < 0.45 && Math.abs(node.y - b.p[1]) < 1.2) {
+      B.pi++;
+      node = G.nav.nodes[B.path[B.pi]];
+    }
+    if (!node) { B.path = null; return false; }
+    if (LIFTS.length) {
+      const on = liftUnder(b.p);
+      if (on >= 0 && node.y > b.p[1] + 0.6) return true;                                     // riding: stand still until the top
+      if (on < 0 && node.lift !== undefined && liftBoxes[node.lift].maxY > LIFTS[node.lift].y0 + 0.05) return true; // the lift is away: wait for it
+    }
+    const dx = node.x - b.p[0], dz = node.z - b.p[2], d = Math.hypot(dx, dz) || 1;
+    mx = dx / d; mz = dz / d;
+    return true;
+  };
+  if (target) {
+    const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
+    const want = { shotgun: 5, pistol: 14, sniper: 30, rifle: 18 }[b.w] ?? 15;
+    if (dist > want + 10) {
+      botPathTo(b, target.p, now);
+      followPath();
+      speedMul = 0.85;
+    } else {
+      if (now >= B.strafeUntil) { B.strafe = -B.strafe; B.strafeUntil = now + 500 + Math.random() * 1100; }
+      const ux = dx / dist, uz = dz / dist;
+      const approach = dist > want ? 0.5 : dist < want * 0.5 ? -0.4 : 0;
+      mx = -uz * B.strafe + ux * approach;
+      mz = ux * B.strafe + uz * approach;
+      const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
+      speedMul = 0.65;
+      B.path = null;
+      // a wall or a door in the way: sidestep the other way instead of pushing against it
+      if (!clearWalk(b.p, b.p[0] + mx * 0.5, b.p[2] + mz * 0.5)) {
+        const sx = uz * B.strafe, sz = -ux * B.strafe;
+        if (clearWalk(b.p, b.p[0] + sx * 0.5, b.p[2] + sz * 0.5)) { mx = sx; mz = sz; B.strafe = -B.strafe; B.strafeUntil = now + 500 + Math.random() * 700; } else { mx = 0; mz = 0; }
+      }
+    }
+  } else if (B.lastSeen && now - B.lastSeenAt < 7000) {
+    // Hunt: go where the enemy was last seen
+    if (!B.path) botPathTo(b, B.lastSeen, now);
+    if (!followPath()) B.lastSeenAt = 0;
+  } else {
+    // Roam between random reachable points; where guns and boosts lie around, often go and get one
+    if (!B.path && now >= B.idleUntil) {
+      const better = (pk) => pk.active && pk.type === 'gun' && GUN_RANK[pk.w] > (GUN_RANK[b.w] ?? 0);
+      const far = (pk) => Math.hypot(pk.p[0] - b.p[0], (pk.p[1] - b.p[1]) * 2, pk.p[2] - b.p[2]);
+      let wanted = [];
+      if (LOADOUT && b.w === LOADOUT[0] && Math.random() < 0.9) wanted = pickups.filter(better).sort((p, q) => far(p) - far(q)).slice(0, 1); // first of all, a real gun
+      else if (LOADOUT && Math.random() < 0.5) wanted = pickups.filter((pk) => better(pk) || (pk.active && (pk.type === 'mega' ? b.hp < BOOST.megaMax : !!POWERUPS[pk.type])));
+      const goal = G.nav.nodes[G.ROAM[Math.floor(Math.random() * G.ROAM.length)]];
+      B.nextPath = 0;
+      botPathTo(b, wanted.length ? wanted[Math.floor(Math.random() * wanted.length)].p : [goal.x, goal.y, goal.z], now);
+    }
+    if (!followPath() && B.idleUntil < now) B.idleUntil = now + 300 + Math.random() * 1200;
+  }
+
+  // ---- stuck detection: find a new way, then jump, then give up on the goal
+  let jump = false;
+  if (now >= B.stuckAt) {
+    const moved = Math.hypot(b.p[0] - B.stuckPos[0], b.p[2] - B.stuckPos[2]);
+    if (B.path && (mx || mz) && moved < 0.5 && B.st.onGround) { // sidestepping in a fight is not being stuck
+      B.stuck++;
+      if (B.stuck === 1) { B.path = null; B.nextPath = 0; } else jump = true;
+      if (B.stuck >= 3) { B.path = null; B.stuck = 0; B.nextPath = 0; B.lastSeenAt = 0; }
+    } else B.stuck = 0;
+    B.stuckAt = now + 1000;
+    B.stuckPos = b.p.slice();
+  }
+
+  // ---- aim: smooth turn towards the target, or the walking direction
+  let wantYaw = b.yaw, wantPitch = 0;
+  if (target) {
+    const aimY = target.c ? (B.headAim ? HITBOX.crouchHeadY : 0.7) : (B.headAim ? HITBOX.headY : 1.15);
+    const dx = target.p[0] - eye[0], dy = target.p[1] + aimY - eye[1], dz = target.p[2] - eye[2];
+    wantYaw = Math.atan2(-dx, -dz);
+    wantPitch = Math.atan2(dy, Math.hypot(dx, dz));
+  } else if (mx || mz) {
+    wantYaw = Math.atan2(-mx, -mz);
+  }
+  const k = Math.min(1, D.turn * dt);
+  b.yaw = wrapAngle(b.yaw + wrapAngle(wantYaw - b.yaw) * k);
+  b.pitch += (wantPitch - b.pitch) * k;
+
+  // ---- shoot
+  if (target && now >= B.reactAt && !B.reloadUntil && now >= B.nextShot) {
+    const err = Math.abs(wrapAngle(wantYaw - b.yaw)) + Math.abs(wantPitch - b.pitch);
+    if (err < 0.15) {
+      // Bots get the same recoil and spread as people. They pull against the climb as well as their skill allows
+      // and fire automatic guns in bursts, letting the gun settle in between.
+      const punch = punchOf(def, b.heatW === b.w ? heatNow(def, b.heat, b.heatAt, now) : 0, {});
+      const d = dirOf(b.yaw + gauss() * D.aimErr - punch[0] * D.comp, b.pitch + gauss() * D.aimErr - punch[1] * D.comp);
+      B.ammo--;
+      B.nextShot = now + def.fireMs * D.rate * (def.auto ? 1 : 1.3);
+      if (def.auto && !(--B.burst > 0)) { B.burst = 3 + Math.floor(Math.random() * 5); B.nextShot += 260 + Math.random() * 240; }
+      handleShoot(b, { w: b.w, o: eye, d }, now);
+    }
+  }
+
+  // ---- doors: open a closed door the bot is walking into
+  if ((mx || mz) && b.p[1] < 2) {
+    for (let i = 0; i < doorOpen.length; i++) {
+      if (doorOpen[i]) continue;
+      const near = doorBoxes[i].some((bb) => {
+        const dx = Math.min(Math.max(b.p[0], bb.minX), bb.maxX) - b.p[0], dz = Math.min(Math.max(b.p[2], bb.minZ), bb.maxZ) - b.p[2], d = Math.hypot(dx, dz);
+        return d < 1 && dx * mx + dz * mz > d * 0.5; // heading for it, not just passing by
+      });
+      if (near && now - (b.lastDoor || 0) > 800) { b.lastDoor = now; toggleDoor(i, null); }
+    }
+  }
+
+  // ---- physics (same code as the players' client)
+  const speed = PLAYER.speed * def.speedMul * speedMul * (b.fx.haste > now ? BOOST.speed : 1);
+  touchPad(B.st, PADS);
+  stepPlayer(B.st, { wx: mx, wz: mz, speed, jump, crouch: false }, dt, SOLIDS);
+  if (B.st.pos.y < -20) { spawn(b); return; }
+  b.p = [B.st.pos.x, B.st.pos.y, B.st.pos.z];
+  recordHistory(b, now);
+}
+Object.assign(G, { charOf, MAX_BOTS, DIFF, readChars, DIFF_NAME });
+}
