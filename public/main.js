@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, C, leafBox, DOOR, POWERUPS, BOOST, liftTop, liftBox } from './map.js';
+import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT, ZONE_NAME } from './ballistics.js';
 import { hitWorld, stepPlayer, stepNade, CROUCH, touchPad, PAD_R } from './physics.js';
 import { SERVER_URL } from './config.js';
 import { settings, onChange, buildSettingsForm } from './settings.js';
@@ -32,7 +33,7 @@ const ui = {
   overlay: $('overlay'), name: $('name'), play: $('play'), status: $('status'),
   settingsBtn: $('open-settings'), settings: $('settings'),
   hp: $('hp'), hpfill: $('hpfill'), ammo: $('ammo'), wname: $('wname'), slots: $('slots'),
-  hit: $('hitmarker'), dmg: $('damage'), flash: $('flashbang'), feed: $('killfeed'), center: $('center-msg'),
+  hit: $('hitmarker'), zone: $('hitzone'), dmg: $('damage'), flash: $('flashbang'), feed: $('killfeed'), center: $('center-msg'),
   sb: $('scoreboard'), sbBody: $('sb-body'), sbStats: $('sb-stats'), stats: $('stats'), scope: $('scope'), crosshair: $('crosshair'),
   toast: $('toast'), boosts: $('boosts'), fxglow: $('fxglow'), botDiff: $('bot-diff'), botAdd: $('bot-add'), botAdd3: $('bot-add3'), botClear: $('bot-clear'), botCount: $('bot-count'),
   setup: $('setup'), teamRow: $('team-row'), teamScore: $('teamscore'), hint: $('hint'), sub: $('sub'),
@@ -833,7 +834,7 @@ const me = {
   w: 'rifle', prevW: 'pistol',
   ammo: {}, reserve: {}, nades: 0,
   reloading: false, reloadEnd: 0, switchEnd: 0,
-  lastFire: 0, recoil: 0, sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
+  lastFire: 0, recoil: 0, heat: 0, heatAt: 0, heatW: null, shotN: 0, punch: [0, 0], sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
   jumpQueued: false,
   pace: 1, crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
   nadeAiming: false, quickFrom: null,
@@ -1351,9 +1352,10 @@ function toast(text) {
   toastTimer = setTimeout(() => { ui.toast.style.opacity = 0; }, 1600);
 }
 
-let hitTimer = 0;
-function showHitmarker(head) {
+let hitTimer = 0, zoneTimer = 0, spreadNow = 0, gapShown = -1;
+function showHitmarker(head, zone) {
   ui.hit.classList.toggle('head', head);
+  if (ZONE_NAME[zone]) { ui.zone.textContent = ZONE_NAME[zone]; ui.zone.classList.toggle('head', !!head); ui.zone.style.transition = 'none'; ui.zone.style.opacity = 0.95; zoneTimer = 0.45; }
   ui.hit.style.transition = 'none';
   ui.hit.style.opacity = 1;
   hitTimer = 0.12;
@@ -1507,7 +1509,7 @@ function onMessage(m) {
         me.pos.fromArray(m.p);
         me.vel.set(0, 0, 0);
         me.yaw = m.yaw; me.pitch = 0;
-        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq;
+        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.punch[0] = me.punch[1] = 0;
         me.reloading = false; me.w = LOADOUT ? LOADOUT[0] : 'rifle'; me.prevW = LOADOUT ? 'knife' : 'pistol';
         me.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
         me.fx = {}; me.fly = false;
@@ -1586,8 +1588,9 @@ function onMessage(m) {
     }
 
     case 'hit':
+      if (m.at && m.target !== me.id) puff(new THREE.Vector3().fromArray(m.at), 0x8a1410, { t: 0.3, max: 0.3, base: 0.05, grow: 1.1, op: 0.7, off: new THREE.Vector3(0, -0.15, 0) });
       if (m.by === me.id && m.target !== me.id) {
-        showHitmarker(m.head);
+        showHitmarker(m.head, m.z);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
       }
       if (m.target === me.id) {
@@ -1668,6 +1671,12 @@ function aimDir() {
   return tmpV.clone();
 }
 
+// How far into a spray the gun in hand is, and how steady the shooter is
+function gunHeat(def, now) { return me.heatW === me.w ? heatNow(def, me.heat, me.heatAt, now) : 0; }
+function stance(def, now, ads) {
+  return { ads, speed: Math.hypot(me.vel.x, me.vel.z), air: !me.onGround, crouch: me.crouch, heat: gunHeat(def, now) };
+}
+
 function fireGun(def, now) {
   if (me.ammo[me.w] <= 0) {
     me.lastFire = now;
@@ -1681,40 +1690,47 @@ function fireGun(def, now) {
 
   camera.getWorldPosition(tmpO);
   const origin = tmpO.clone();
-  const base = aimDir();
-  const moving = Math.hypot(me.vel.x, me.vel.z) > 1;
   const scoped = aiming && camera.fov < def.adsFov + 5;
-  let spread = (scoped ? def.adsSpread : def.spread) + (moving ? def.moveSpread : 0) + (me.onGround ? 0 : 0.03);
-  if (def.auto) spread += me.recoil * 0.004;
-  if (me.crouch && me.onGround) spread *= 0.6;
+  // Where the bullets go is worked out by the same code the server uses (ballistics.js): the aim, plus how far
+  // the spray has climbed, plus the spread. Only the aim is sent, the server does the rest itself.
+  const heat = gunHeat(def, now);
+  const st = stance(def, now, scoped);
+  const cone = coneOf(def, st);
+  const n = ++me.shotN;
+  me.heat = Math.min(MAX_HEAT, heat + 1); me.heatAt = now; me.heatW = me.w;
 
-  if (def.proj) { fireRocket(def, origin, base, spread); return; }
+  if (def.proj) { fireRocket(def, origin, new THREE.Vector3(...dirOf(me.yaw + me.punch[0], me.pitch + me.punch[1])), cone); return; }
 
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+  const aim = dirOf(me.yaw, me.pitch).map(r4), o = origin.toArray().map(r4), h = Math.round(heat * 100) / 100, c = r4(cone);
   const targets = [...worldMeshes];
   for (const r of remotes.values()) if (r.group.visible && !(teamMode && r.team === me.team)) targets.push(r.group);
   const muzzle = new THREE.Vector3();
   viewmodels[me.w].userData.muzzle.getWorldPosition(muzzle);
 
-  const dirs = [];
-  for (let i = 0; i < (def.pellets || 1); i++) {
-    const d = base.clone();
-    d.x += (Math.random() - 0.5) * spread * 2;
-    d.y += (Math.random() - 0.5) * spread * 2;
-    d.z += (Math.random() - 0.5) * spread * 2;
-    d.normalize();
-    dirs.push(d.toArray().map((v) => Math.round(v * 10000) / 10000));
+  for (const dir of shotDirs(def, aim, punchOf(def, h, st), c, shotSeed(me.id, n))) {
+    const d = new THREE.Vector3(...dir);
     raycaster.set(origin, d);
     raycaster.far = def.range;
     const hit = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
-    const end = hit ? hit.point : origin.clone().addScaledVector(d, def.range);
+    let end = hit ? hit.point : origin.clone().addScaledVector(d, def.range);
+    if (def.pierce) { // through a door or a thin wall: the tracer carries on to where the bullet really stops
+      const w = traceWorld(solids, o, dir, def.range, def.pierce);
+      if (w.holes.length && (!hit || w.holes[0][0] < hit.distance + 0.3)) {
+        const far = origin.clone().addScaledVector(d, w.holes[0][1] + 0.02);
+        raycaster.set(far, d); raycaster.far = Math.max(0.01, w.t - w.holes[0][1]);
+        const hit2 = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
+        const out = origin.clone().addScaledVector(d, w.holes[0][1]);
+        puff(out, 0xcfc4b4, { t: 0.35, max: 0.35, base: 0.06, grow: 1.2, op: 0.45, off: new THREE.Vector3(0, 0.1, 0) });
+        end = hit2 ? hit2.point : origin.clone().addScaledVector(d, w.t);
+      }
+    }
     const from = scoped && me.w === 'sniper' ? origin.clone().addScaledVector(d, 1) : muzzle;
     tracer(from, end, me.w === 'sniper' ? 0xffffff : 0xffe08a, me.w === 'sniper' ? 0.25 : 0.06);
   }
-  sendMsg({ t: 'shoot', w: me.w, o: origin.toArray(), d: dirs });
+  sendMsg({ t: 'shoot', w: me.w, o, d: aim, n, h, c, a: scoped ? 1 : 0 });
 
-  // Recoil and effects
-  me.pitch = Math.min(Math.PI / 2 - 0.01, me.pitch + def.recoil * (aiming ? 0.6 : 1));
-  me.yaw += (Math.random() - 0.5) * def.recoil * 0.5;
+  // Effects. The view climbs with the spray and comes back by itself (see viewPunch in the frame loop).
   me.recoil = Math.min(me.recoil + 1, 6);
   viewmodels[me.w].userData.muzzle.add(flash);
   flash.visible = true;
@@ -1737,8 +1753,7 @@ function fireRocket(def, origin, base, spread) {
   const dir = d.toArray().map(r4);
   const k = rocketToken++;
   localRockets.set(k, addRocket(o, dir.map((c) => c * def.speed)));
-  sendMsg({ t: 'shoot', w: me.w, o, d: [dir], k });
-  me.pitch = Math.min(Math.PI / 2 - 0.01, me.pitch + def.recoil);
+  sendMsg({ t: 'shoot', w: me.w, o, d: dir, k });
   me.recoil = Math.min(me.recoil + 1, 6);
   shake = Math.max(shake, 0.35);
   // back-blast smoke behind the shooter
@@ -2061,6 +2076,7 @@ for (const w of WEAPON_ORDER) {
   ui.slots.append(el);
   slotEls[w] = el;
 }
+const crossArms = [...ui.crosshair.querySelectorAll('line')];
 const applyCrosshair = () => ui.crosshair.setAttribute('stroke', settings.crosshair);
 applyCrosshair();
 onChange(applyCrosshair);
@@ -2158,6 +2174,18 @@ function updateHUD(now, dt) {
     hitTimer -= dt;
     if (hitTimer <= 0) { ui.hit.style.transition = 'opacity .15s'; ui.hit.style.opacity = 0; }
   }
+  if (zoneTimer > 0) {
+    zoneTimer -= dt;
+    if (zoneTimer <= 0) { ui.zone.style.transition = 'opacity .3s'; ui.zone.style.opacity = 0; }
+  }
+  { // the crosshair opens up with the spread: tight when standing still, wide on the run, in the air or deep in a spray
+    const px = spreadNow / (camera.fov * Math.PI / 360) * innerHeight / 2; // the cone's radius on the screen
+    const gap = Math.round(Math.max(0, Math.min(40, px - 4)));
+    if (gap !== gapShown) {
+      gapShown = gap;
+      crossArms.forEach((l, i) => l.setAttribute('transform', `translate(${[0, 0, -gap, gap][i]} ${[-gap, gap, 0, 0][i]})`));
+    }
+  }
 }
 
 // ================= Main loop =================
@@ -2182,6 +2210,12 @@ function frame(tick) {
   if (me.alive) physics(dt, playing);
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
+  { // the view follows the recoil pattern: up quickly with each shot, back down as the gun settles
+    const gd = WEAPONS[me.w], on = me.alive && gd.type === 'gun';
+    const want = on ? punchOf(gd, gunHeat(gd, now), { ads: aiming, crouch: me.crouch }) : [0, 0];
+    for (let i = 0; i < 2; i++) me.punch[i] += (want[i] - me.punch[i]) * (1 - Math.exp(-(Math.abs(want[i]) > Math.abs(me.punch[i]) ? 34 : 13) * dt));
+    spreadNow = on ? coneOf(gd, stance(gd, now, false)) : 0;
+  }
 
   // Camera
   if (me.seq === 0) {
@@ -2198,7 +2232,7 @@ function frame(tick) {
     camera.position.y = Math.max(me.pos.y + 0.4, camera.position.y - dt * 2);
   }
   const sh = shake * 0.03;
-  camera.rotation.set(me.pitch + (Math.random() - 0.5) * sh, me.yaw + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
+  camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
   shake = Math.max(0, shake - dt * 2.5);
 
   const def = WEAPONS[me.w];

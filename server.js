@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MAPS, PLAYER, HITBOX, WEAPONS, NET, leafBox, POWERUPS, BOOST, fxBits, liftTop, liftTrip, liftBox } from './public/map.js';
+import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, hitBody, bulletDamage, MAX_HEAT } from './public/ballistics.js';
 import { CROUCH, stepPlayer, stepNade, hitWorld, touchPad } from './public/physics.js';
 import { buildNav } from './nav.js';
 
@@ -271,21 +272,21 @@ const isVec = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFini
 // ---------- lag compensation ----------
 // Each player keeps ~1 s of positions; hits are tested where the shooter saw them.
 function recordHistory(p, now) {
-  p.hist.push({ t: now, p: p.p.slice(), c: p.c });
+  p.hist.push({ t: now, p: p.p.slice(), c: p.c, y: p.yaw || 0 });
   while (p.hist.length && now - p.hist[0].t > 1000) p.hist.shift();
 }
 function stateAt(p, t) {
   const h = p.hist;
-  if (!h.length || t >= h[h.length - 1].t) return { p: p.p, c: p.c };
+  if (!h.length || t >= h[h.length - 1].t) return { p: p.p, c: p.c, y: p.yaw || 0 };
   if (t <= h[0].t) return h[0];
   for (let i = h.length - 1; i > 0; i--) {
     const a = h[i - 1], b = h[i];
     if (a.t <= t && t <= b.t) {
       const k = (t - a.t) / Math.max(1, b.t - a.t);
-      return { p: [a.p[0] + (b.p[0] - a.p[0]) * k, a.p[1] + (b.p[1] - a.p[1]) * k, a.p[2] + (b.p[2] - a.p[2]) * k], c: k < 0.5 ? a.c : b.c };
+      return { p: [a.p[0] + (b.p[0] - a.p[0]) * k, a.p[1] + (b.p[1] - a.p[1]) * k, a.p[2] + (b.p[2] - a.p[2]) * k], c: k < 0.5 ? a.c : b.c, y: k < 0.5 ? a.y : b.y };
     }
   }
-  return { p: p.p, c: p.c };
+  return { p: p.p, c: p.c, y: p.yaw || 0 };
 }
 // Where a human most likely is right now: what the server knows is half a ping old.
 function leadOf(p) {
@@ -311,13 +312,14 @@ function rewindTime(shooter, now) {
 }
 
 // ---------- damage ----------
-function applyDamage(victim, attacker, dmg, w, head, from) {
+// zone: where the bullet landed (head, chest, stomach, arm, leg), at: the point, for the reaction and the fall
+function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
   if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
   victim.hp = Math.max(0, victim.hp - Math.round(dmg));
   if (victim.isBot && attacker !== victim) { victim.bot.lastHurtBy = attacker.id; victim.bot.hurtAt = Date.now(); }
-  broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, head, w, from });
+  broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, head, w, from, z: zone, at });
   if (victim.hp <= 0) {
     victim.alive = false;
     victim.deaths++;
@@ -325,7 +327,7 @@ function applyDamage(victim, attacker, dmg, w, head, from) {
       attacker.kills++;
       if (teams) teamScore[attacker.team]++;
     } else attacker.kills = Math.max(0, attacker.kills - 1);
-    broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w });
+    broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
     const seq = victim.seq;
     setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
   }
@@ -348,9 +350,26 @@ function handleShoot(shooter, msg, now) {
   if (!isVec(o)) return;
   const eye = eyeOf(shooter);
   if (Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 2.5) return;
-  const dirs = (Array.isArray(msg.d) ? msg.d : []).slice(0, def.pellets || 1).map(norm).filter(Boolean);
-  if (!dirs.length) return;
-  if (def.proj) { fireRocket(shooter, o, dirs[0], now, msg.k); return; }
+  if (def.proj) {
+    const d = norm(Array.isArray(msg.d) && Array.isArray(msg.d[0]) ? msg.d[0] : msg.d);
+    if (d) fireRocket(shooter, o, d, now, msg.k);
+    return;
+  }
+  // The player only says where they look. Recoil and spread are worked out here, so they cannot be switched off.
+  const aim = norm(Array.isArray(msg.d) && Array.isArray(msg.d[0]) ? msg.d[0] : msg.d);
+  if (!aim) return;
+  const st = stanceOf(shooter, msg);
+  const mine = shooter.heatW === msg.w ? heatNow(def, shooter.heat, shooter.heatAt, now) : 0;
+  // the client counts its own spray; its number is used while it agrees with ours, so its tracers match the hits
+  const heat = Number.isFinite(msg.h) && Math.abs(msg.h - mine) <= 1.5 ? Math.max(0, msg.h) : mine;
+  shooter.heat = Math.min(MAX_HEAT, mine + 1); shooter.heatAt = now; shooter.heatW = msg.w;
+  st.heat = heat;
+  const ours = coneOf(def, st);
+  const cone = Number.isFinite(msg.c) ? Math.max(ours * 0.8, Math.min(msg.c, ours * 2 + 0.01)) : ours;
+  const last = shooter.shotN || 0;
+  const n = Number.isInteger(msg.n) && msg.n > last && (msg.n <= last + 6 || !last) ? msg.n : last + 1;
+  shooter.shotN = n;
+  const dirs = shotDirs(def, aim, punchOf(def, heat, st), cone, shotSeed(shooter.id, n));
 
   const t = rewindTime(shooter, now);
   const targets = [];
@@ -359,45 +378,52 @@ function handleShoot(shooter, msg, now) {
   }
 
   const ends = [];
-  const dmgBy = new Map(); // victim -> {dmg, head}
+  const dmgBy = new Map(); // victim -> { dmg, head, zone, at, top }
   for (const d of dirs) {
-    let best = worldHit(o, d, def.range), victim = null, head = false;
+    const world = traceWorld(SOLIDS, o, d, def.range, def.pierce || 0);
+    let best = world.t, victim = null, zone = null;
     for (const { p, s } of targets) {
-      const [x, y, z] = s.p;
-      const headY = s.c ? HITBOX.crouchHeadY : HITBOX.headY;
-      const top = s.c ? HITBOX.crouchTop : HITBOX.bodyTop;
-      const th = raySphere(o, d, [x, y + headY, z], HITBOX.headR);
-      if (th < best) { best = th; victim = p; head = true; }
-      const h = HITBOX.bodyHalf;
-      const tb = rayBox(o, d, x - h, y, z - h, x + h, y + top, z + h);
-      if (tb < best) { best = tb; victim = p; head = false; }
+      const h = hitBody(o, d, s.p, s.y, s.c, best);
+      if (h && h.t < best) { best = h.t; victim = p; zone = h.zone; }
     }
-    ends.push([o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best]);
+    const at = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
+    ends.push(at);
     if (victim) {
-      let dmg = def.dmg * (head ? def.headMul : 1);
-      if (def.falloffStart && best > def.falloffStart) {
-        dmg *= Math.max(0.3, 1 - (best - def.falloffStart) / (def.range - def.falloffStart));
-      }
-      const acc = dmgBy.get(victim) || { dmg: 0, head: false };
-      acc.dmg += dmg; acc.head = acc.head || head;
+      const dmg = bulletDamage(def, zone, best, world.holes.filter((w) => w[0] < best).length);
+      const acc = dmgBy.get(victim) || { dmg: 0, head: false, top: 0 };
+      acc.dmg += dmg; acc.head = acc.head || zone === 'head';
+      if (dmg > acc.top) { acc.top = dmg; acc.zone = zone; acc.at = at.map((v) => Math.round(v * 100) / 100); } // the reaction follows the hardest pellet
       dmgBy.set(victim, acc);
     }
   }
   broadcast({ t: 'shot', id: shooter.id, w: msg.w, o, e: ends }, shooter.id);
-  for (const [victim, { dmg, head }] of dmgBy) applyDamage(victim, shooter, dmg, msg.w, head, eye);
+  for (const [victim, a] of dmgBy) applyDamage(victim, shooter, a.dmg, msg.w, a.head, eye, a.zone, a.at);
 }
 
-// Ray against a player's hitboxes as they were at time t. Returns { t, head } or null.
+// How steady the shooter is: speed over the ground and whether they are in the air, from where they have just been.
+function stanceOf(p, msg) {
+  let speed = 0, air = false;
+  if (p.isBot) {
+    const v = p.bot.st.vel;
+    speed = Math.hypot(v.x, v.z); air = !p.bot.st.onGround;
+  } else {
+    const h = p.hist, b = h[h.length - 1];
+    let i = h.length - 1;
+    while (i > 0 && b.t - h[i].t < 100) i--;
+    const a = h[i], dt = b ? (b.t - a.t) / 1000 : 0;
+    if (dt > 0.03) {
+      speed = Math.hypot(b.p[0] - a.p[0], b.p[2] - a.p[2]) / dt;
+      air = Math.abs(b.p[1] - a.p[1]) / dt > 2.5; // stairs and ramps are slower than this, a jump or a fall is faster
+    }
+  }
+  return { ads: !!msg.a, speed, air, crouch: !!p.c };
+}
+
+// Ray against a player's body as it was at time t. Returns { t, head, zone } or null.
 function rayPlayer(o, d, v, t, max) {
   const s = stateAt(v, t);
-  const [x, y, z] = s.p;
-  let best = max, head = false, hit = false;
-  const th = raySphere(o, d, [x, y + (s.c ? HITBOX.crouchHeadY : HITBOX.headY), z], HITBOX.headR);
-  if (th < best) { best = th; head = true; hit = true; }
-  const h = HITBOX.bodyHalf;
-  const tb = rayBox(o, d, x - h, y, z - h, x + h, y + (s.c ? HITBOX.crouchTop : HITBOX.bodyTop), z + h);
-  if (tb < best) { best = tb; head = false; hit = true; }
-  return hit ? { t: best, head } : null;
+  const h = hitBody(o, d, s.p, s.y, s.c, max);
+  return h ? { t: h.t, head: h.zone === 'head', zone: h.zone } : null;
 }
 
 // ---------- rocket launcher: a rocket flies almost straight and explodes on impact ----------
@@ -631,9 +657,9 @@ const liftUnder = (p) => LIFTS.findIndex((l) => Math.abs(p[0] - l.x) < l.half &&
 const BOT_NAMES = ['Жнец', 'Призрак', 'Ворон', 'Кошмар', 'Тень', 'Палач', 'Шакал', 'Демон', 'Чума', 'Мрак'];
 const MAX_BOTS = 10;
 const DIFF = {
-  easy: { react: 750, aimErr: 0.06, turn: 4, range: 40, fov: 0.55, rate: 2.2, head: 0 },
-  normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, fov: 0.35, rate: 1.5, head: 0.12 },
-  hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, fov: 0.15, rate: 1.15, head: 0.3 },
+  easy: { react: 750, aimErr: 0.06, turn: 4, range: 40, fov: 0.55, rate: 2.2, head: 0, comp: 0.35 },
+  normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, fov: 0.35, rate: 1.5, head: 0.12, comp: 0.7 },
+  hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, fov: 0.15, rate: 1.15, head: 0.3, comp: 0.9 },
 };
 const BOT_GUNS = [['rifle', 0.42], ['pistol', 0.18], ['shotgun', 0.17], ['sniper', 0.15], ['rpg', 0.08]];
 // Team mode: newcomers (and bots) go to the smaller team
@@ -696,7 +722,7 @@ function botRespawn(b) {
     st: { pos: { x: b.p[0], y: b.p[1], z: b.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false },
     path: null, pi: 0, nextPath: 0, target: null, visible: false, reactAt: 0,
     lastSeen: null, lastSeenAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeUntil: 0,
-    ammo: WEAPONS[w].mag, reloadUntil: 0, nextShot: 0, nextSense: 0,
+    ammo: WEAPONS[w].mag, reloadUntil: 0, nextShot: 0, nextSense: 0, burst: 4,
     stuckAt: Date.now() + 1000, stuckPos: b.p.slice(), stuck: 0, lastHurtBy: null, hurtAt: 0, idleUntil: 0,
   });
 }
@@ -869,15 +895,14 @@ function botTick(b, now, dt) {
   if (target && now >= B.reactAt && !B.reloadUntil && now >= B.nextShot) {
     const err = Math.abs(wrapAngle(wantYaw - b.yaw)) + Math.abs(wantPitch - b.pitch);
     if (err < 0.15) {
-      const dirs = [];
-      for (let i = 0; i < (def.pellets || 1); i++) {
-        const y = b.yaw + gauss() * D.aimErr + (def.pellets ? (Math.random() - 0.5) * def.spread * 2 : 0);
-        const pi = b.pitch + gauss() * D.aimErr + (def.pellets ? (Math.random() - 0.5) * def.spread * 2 : 0);
-        dirs.push([-Math.sin(y) * Math.cos(pi), Math.sin(pi), -Math.cos(y) * Math.cos(pi)]);
-      }
+      // Bots get the same recoil and spread as people. They pull against the climb as well as their skill allows
+      // and fire automatic guns in bursts, letting the gun settle in between.
+      const punch = punchOf(def, b.heatW === b.w ? heatNow(def, b.heat, b.heatAt, now) : 0, {});
+      const d = dirOf(b.yaw + gauss() * D.aimErr - punch[0] * D.comp, b.pitch + gauss() * D.aimErr - punch[1] * D.comp);
       B.ammo--;
-      B.nextShot = now + def.fireMs * D.rate * (def.auto ? 1 : 1.3) + (def.auto && Math.random() < 0.15 ? 350 : 0);
-      handleShoot(b, { w: b.w, o: eye, d: dirs }, now);
+      B.nextShot = now + def.fireMs * D.rate * (def.auto ? 1 : 1.3);
+      if (def.auto && !(--B.burst > 0)) { B.burst = 3 + Math.floor(Math.random() * 5); B.nextShot += 260 + Math.random() * 240; }
+      handleShoot(b, { w: b.w, o: eye, d }, now);
     }
   }
 
@@ -948,12 +973,12 @@ function connect(ws) {
       case 'state':
         // Ignore stale updates from before the latest respawn
         if (!me.alive || msg.seq !== me.seq) return;
+        if (Number.isFinite(msg.yaw)) me.yaw = msg.yaw;
         if (isVec(msg.p)) {
           me.p = msg.p;
           me.c = !!msg.c;
           recordHistory(me, now);
         }
-        if (Number.isFinite(msg.yaw)) me.yaw = msg.yaw;
         if (Number.isFinite(msg.pitch)) me.pitch = msg.pitch;
         if (WEAPONS[msg.w] && (!me.has || me.has[msg.w])) me.w = msg.w;
         me.na = !!msg.na;
