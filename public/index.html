@@ -2,13 +2,26 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Arena FPS</title>
+<title>MD Games</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0d12">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/ui/icon-192.png">
+<link rel="preload" href="/fonts/tektur-lat.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Loading progress, shared by the page and the game code: the game reports each finished stage
+  // with __load.step(name), menu.js draws the bar. The intro plays once per browser tab.
+  window.__load = { done: new Set(), subs: [], net: null,
+    step(k) { this.done.add(k); this.emit(); },
+    wait(title, note) { this.net = title ? { title, note, at: Date.now() } : null; this.emit(); },
+    emit() { for (const f of this.subs) f(); } };
+  document.documentElement.classList.add('loading');
+  try { if (!sessionStorage.getItem('arena-intro') && !/[?&](debug|nointro)\b/.test(location.search)) document.documentElement.classList.add('intro'); } catch (e) { /* storage is off */ }
+</script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
@@ -81,20 +94,6 @@
   #fxglow { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s, box-shadow .3s; }
   body.touch #boosts { bottom: auto; top: 96px; }
   #toast { position: fixed; left: 50%; top: 62%; transform: translateX(-50%); font-size: 18px; font-weight: 700; color: #a7f3d0; text-shadow: 0 1px 3px #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
-  #bots { display: flex; flex-direction: column; align-items: center; gap: 8px; background: #141821; border-radius: 12px; padding: 12px 16px; width: min(420px, 92vw); }
-  #bots .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
-  #bots select { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 6px; font-size: 14px; }
-  #bots .btn-secondary { min-width: 0; padding: 8px 14px; }
-  #bots .title { font-size: 13px; opacity: .7; }
-  #setup { display: flex; flex-direction: column; gap: 8px; background: #141821; border-radius: 12px; padding: 12px 16px; width: min(520px, 94vw); }
-  #setup .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
-  #setup .lbl { font-size: 13px; opacity: .7; min-width: 64px; }
-  #apply { display: none; min-width: 0; background: #14532d; border-color: #22c55e; font-weight: 700; }
-  #setup.changed #apply { display: block; }
-  #setup.ingame #skin-row, #setup.ingame [data-v="-1"] { display: none; }
-  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
-  .seg button { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
-  .seg button.on { background: #e11d48; border-color: #e11d48; font-weight: 700; }
   #teamscore { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; gap: 2px; font-size: 16px; font-weight: 700; pointer-events: none; text-shadow: 0 1px 3px #000; }
   #teamscore span { padding: 5px 14px; background: rgba(0,0,0,.45); }
   #teamscore .t0 { color: #fca5a5; border-radius: 8px 0 0 8px; border-bottom: 3px solid #d83a3a; }
@@ -107,25 +106,6 @@
   body.near-door #t-use { display: flex !important; }
 
   /* ---------- Menu ---------- */
-  #overlay { position: fixed; inset: 0; background: rgba(8,10,15,.82); display: flex; align-items: center; justify-content: center; z-index: 20; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  .menu { display: flex; flex-direction: column; align-items: center; gap: 14px; max-height: 100%; overflow-y: auto; padding: 16px; }
-  .menu h1 { margin: 0; font-size: 52px; letter-spacing: .06em; }
-  .menu .sub { margin-top: -10px; opacity: .6; font-size: 14px; }
-  #name { font-size: 18px; padding: 10px 14px; border-radius: 8px; border: 1px solid #444; background: #1b1e26; color: #fff; width: 260px; text-align: center; }
-  .btn { font-size: 18px; padding: 12px 40px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; font-weight: 700; cursor: pointer; min-width: 260px; }
-  .btn:hover { background: #f43f5e; }
-  .btn-secondary { font-size: 15px; padding: 10px 24px; border: 1px solid #555; border-radius: 8px; background: #1b1e26; color: #fff; cursor: pointer; min-width: 260px; }
-  #controls { font-size: 13px; opacity: .7; text-align: center; line-height: 1.7; max-width: 560px; }
-  #status { font-size: 14px; color: #fca5a5; min-height: 18px; text-align: center; }
-  #settings { display: none; width: min(560px, 92vw); background: #141821; border-radius: 12px; padding: 16px 20px; flex-direction: column; gap: 10px; }
-  #settings.open { display: flex; }
-  .set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
-  .set-ctl { display: flex; align-items: center; gap: 8px; }
-  .set-ctl input[type=range] { width: 170px; }
-  .set-val { width: 42px; text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
-  .set-row select, .set-row input[type=color] { background: #1b1e26; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 4px; }
-  #ios-hint { display: none; font-size: 13px; opacity: .8; text-align: center; max-width: 320px; }
-  body.ios #ios-hint { display: block; }
   #rotate { display: none; position: fixed; inset: 0; z-index: 30; background: #0b0d12; align-items: center; justify-content: center; flex-direction: column; gap: 12px; font-size: 18px; text-align: center; padding: 24px; }
   #rotate .ico { font-size: 56px; animation: rot 1.6s ease-in-out infinite; }
   @keyframes rot { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
@@ -134,7 +114,6 @@
   /* ---------- Touch controls ---------- */
   #touch { display: none; position: fixed; inset: 0; z-index: 5; }
   body.touch.playing #touch { display: block; }
-  body.touch #controls { display: none; }
   body.touch #crosshair { transform: translate(-50%, -50%) scale(.85); }
   #t-look { position: absolute; top: 0; bottom: 0; right: 0; width: 58%; touch-action: none; }
   #t-joyzone { position: absolute; top: 25%; bottom: 0; left: 0; width: 42%; touch-action: none; }
@@ -190,6 +169,7 @@
   body.ios #t-crouch { right: calc(40px + env(safe-area-inset-right)); bottom: calc(210px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 15px; }
   body.ios #t-pause { left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 46px; height: 30px; border-radius: 15px; font-size: 12px; }
 </style>
+<link rel="stylesheet" href="/brand.css">
 <script type="importmap">
   { "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/jsm/" } }
 </script>
@@ -237,48 +217,105 @@
   <div id="touch"></div>
   <div id="rotate"><div class="ico">📱</div>Поверните телефон горизонтально</div>
   <div id="overlay">
-    <div class="menu">
-      <h1>ARENA</h1>
-      <div class="sub" id="sub">Карта: Вилла</div>
-      <input id="name" maxlength="16" placeholder="Ваш ник" autocomplete="off">
-      <div id="setup">
-        <div class="row"><span class="lbl">Карта</span>
-          <div class="seg" id="map-seg"><button data-v="villa">🏡 Вилла</button><button data-v="desert">🏜 Пустыня</button><button data-v="fort">🏰 Форт</button></div></div>
-        <div class="row"><span class="lbl">Режим</span>
-          <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button></div></div>
-        <div class="row" id="team-row"><span class="lbl">Сторона</span>
-          <div class="seg" id="team-seg"><button data-v="0">🏠 Дом (банда)</button><button data-v="1">🚓 Улица (полиция)</button><button data-v="-1">Авто</button></div></div>
-        <div class="row" id="skin-row"><span class="lbl">Скин</span>
-          <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
-        <button class="btn-secondary" id="apply"></button>
-      </div>
-      <button class="btn" id="play">ИГРАТЬ</button>
-      <div id="bots">
-        <div class="title">Боты <span id="bot-count"></span></div>
-        <div class="row">
-          <select id="bot-diff" aria-label="Сложность ботов">
-            <option value="easy">Лёгкие</option>
-            <option value="normal" selected>Обычные</option>
-            <option value="hard">Сложные</option>
-          </select>
-          <button class="btn-secondary" id="bot-add">+1 бот</button>
-          <button class="btn-secondary" id="bot-add3">+3 бота</button>
-          <button class="btn-secondary" id="bot-clear">Убрать</button>
-        </div>
-      </div>
-      <button class="btn-secondary" id="open-score" style="display:none">Счёт матча</button>
-      <button class="btn-secondary" id="open-settings">Настройки</button>
-      <div id="settings"></div>
-      <div id="status"></div>
-      <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
-      <div id="controls">
-        WASD — движение · Пробел — прыжок · Shift — бег · C — присесть · ЛКМ — огонь · ПКМ — прицел / сильный удар ножом<br>
-        1–7 или колесо — оружие (7 — Гранатомёт) · Q — прошлое оружие · G (удерживать) — граната с прицелом · R — перезарядка<br>
-        E — открыть/закрыть дверь · Tab — счёт · Esc — меню · Раунд длится 20 минут, затем итоги<br>
-        Ящики с патронами и аптечки на карте восстанавливаются каждые 20 сек
-      </div>
+    <div class="m-wrap">
+      <aside class="m-side">
+        <header class="m-brand">
+          <span class="mark" data-brand="mark"></span>
+          <div><div class="wordmark" data-brand="name"></div><div class="tagline" data-brand="tagline"></div></div>
+        </header>
+        <div id="sub"></div>
+        <nav class="m-nav">
+          <button class="btn" id="play">ИГРАТЬ</button>
+          <button class="nav on" data-tab="match">Матч</button>
+          <button class="nav" data-tab="bots">Боты</button>
+          <button class="nav" data-tab="settings" id="open-settings">Настройки</button>
+          <button class="nav" data-tab="controls">Управление</button>
+          <button class="nav" id="open-score" style="display:none">Счёт матча</button>
+          <button class="nav" id="open-credits">Титры</button>
+        </nav>
+        <div id="status"></div>
+      </aside>
+      <main class="m-panel">
+        <section class="on" data-panel="match">
+          <label class="field">Позывной<input id="name" maxlength="16" placeholder="Ваш ник" autocomplete="off"></label>
+          <div id="setup">
+            <div class="row"><span class="lbl">Карта</span>
+              <div class="seg" id="map-seg">
+                <button data-v="villa" style="background-image:url(/ui/map-villa.jpg)"><b>Вилла</b><i>Дом, двор и улица</i></button>
+                <button data-v="desert" style="background-image:url(/ui/map-desert.jpg)"><b>Пустыня</b><i>Песок и руины</i></button>
+                <button data-v="fort" style="background-image:url(/ui/map-fort.jpg)"><b>Форт</b><i>Лифты и усиления</i></button>
+              </div></div>
+            <div class="row"><span class="lbl">Режим</span>
+              <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button></div></div>
+            <div class="row" id="team-row"><span class="lbl">Сторона</span>
+              <div class="seg" id="team-seg"><button data-v="0">Дом (банда)</button><button data-v="1">Улица (полиция)</button><button data-v="-1">Авто</button></div></div>
+            <div class="row" id="skin-row"><span class="lbl">Боец</span>
+              <div class="seg" id="skin-seg"><button data-v="m">Мужской</button><button data-v="f">Женский</button></div></div>
+            <button class="btn-secondary" id="apply"></button>
+          </div>
+          <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
+        </section>
+        <section data-panel="bots">
+          <div id="bots">
+            <div class="title">Боты в матче <span id="bot-count"></span></div>
+            <div class="row">
+              <select id="bot-diff" aria-label="Сложность ботов">
+                <option value="easy">Лёгкие</option>
+                <option value="normal" selected>Обычные</option>
+                <option value="hard">Сложные</option>
+              </select>
+              <button class="btn-secondary" id="bot-add">+1 бот</button>
+              <button class="btn-secondary" id="bot-add3">+3 бота</button>
+              <button class="btn-secondary" id="bot-clear">Убрать</button>
+            </div>
+            <div class="note">Боты общие для всех в матче. Добавить их можно и до входа: они появятся, когда вы начнёте игру.</div>
+          </div>
+        </section>
+        <section data-panel="settings"><div id="settings"></div></section>
+        <section data-panel="controls">
+          <div id="controls">
+            <kbd>W A S D</kbd><span>Движение</span>
+            <kbd>Пробел</kbd><span>Прыжок</span>
+            <kbd>Shift</kbd><span>Бег</span>
+            <kbd>C</kbd><span>Присесть</span>
+            <kbd>ЛКМ</kbd><span>Огонь</span>
+            <kbd>ПКМ</kbd><span>Прицел, сильный удар ножом</span>
+            <kbd>1–7 · колесо</kbd><span>Оружие (7 — гранатомёт)</span>
+            <kbd>Q</kbd><span>Прошлое оружие</span>
+            <kbd>G</kbd><span>Удерживать: граната с прицелом</span>
+            <kbd>R</kbd><span>Перезарядка</span>
+            <kbd>E</kbd><span>Открыть или закрыть дверь</span>
+            <kbd>Tab</kbd><span>Счёт</span>
+            <kbd>Esc</kbd><span>Меню</span>
+            <p>Раунд длится 20 минут, затем итоги. Ящики с патронами и аптечки на карте восстанавливаются каждые 20 секунд.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <footer class="m-foot">
+      <span class="by"><span class="studio-mark" data-brand="studio-mark"></span><span><b data-brand="studio"></b> · автор игры <b data-brand="author"></b></span></span>
+      <span class="ver">© <span data-brand="year"></span> · версия <span data-brand="version"></span></span>
+    </footer>
+  </div>
+  <div id="netwait"><span id="nw-t"></span><div class="l-bar ind"><i></i></div><small id="nw-s"></small></div>
+  <div id="loader">
+    <div class="l-brand"><span class="mark" data-brand="mark"></span><div class="wordmark" data-brand="name"></div></div>
+    <div class="l-box">
+      <div class="l-row"><span id="l-stage">Загрузка…</span><b id="l-pct">0%</b></div>
+      <div class="l-bar"><i></i></div>
+      <ul id="l-steps"></ul>
+      <div id="l-tip"></div>
     </div>
   </div>
+  <div id="credits"></div>
+  <div id="intro">
+    <div class="scene s1"><span class="studio-mark" data-brand="studio-mark"></span><div class="studio" data-brand="studio"></div><div class="cap">представляет</div></div>
+    <div class="scene s2"><div class="cap">автор игры</div><div class="author" data-brand="author"></div><div class="cap" data-brand="author-latin"></div></div>
+    <div class="scene s3"><span class="mark" data-brand="mark"></span><div class="wordmark" data-brand="name"></div><div class="tagline" data-brand="tagline"></div></div>
+    <div class="skip">Любая клавиша или касание: пропустить</div>
+    <div class="l-bar"><i></i></div>
+  </div>
+  <script type="module" src="/menu.js"></script>
   <script type="module" src="/main.js"></script>
 </body>
 </html>
