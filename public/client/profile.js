@@ -36,7 +36,7 @@ const listeners = []; // called when what is open may have changed
 const onProgress = (fn) => listeners.push(fn);
 
 // ---------- the server says what was earned ----------
-const WHY = { kill: 'убийство', head: 'в голову', knife: 'ножом', round: 'раунд сыгран', win: 'победа в раунде' };
+const WHY = { kill: 'убийство', head: 'в голову', knife: 'ножом', round: 'раунд сыгран', win: 'победа в раунде', plant: 'бомба заложена', defuse: 'бомба обезврежена' };
 let popTimer = 0, popSum = 0, bannerTimer = 0;
 function takeXp(m) {
   const before = profile.me;
@@ -93,7 +93,7 @@ function draw() {
   $('pg-free').checked = profile.free;
 }
 $('pg-rules').textContent = `Убийство игрока: ${XP.kill} опыта, бота: ${XP.bot.easy}–${XP.bot.hard} по сложности. В голову: +${XP.head}, ножом: +${XP.knife}. `
-  + `Раунд, сыгранный до конца: +${XP.round}, победа: ещё +${XP.win}.`;
+  + `Раунд, сыгранный до конца: +${XP.round}, победа: ещё +${XP.win}. Заложенная бомба: +${XP.plant}, обезвреженная: +${XP.defuse}.`;
 $('pg-free').onchange = () => {
   profile.free = $('pg-free').checked;
   put(KEY_FREE, profile.free ? '1' : '0');

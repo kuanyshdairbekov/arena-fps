@@ -1,19 +1,20 @@
 // The heads-up display: health, ammo, timer, scoreboard, radar, crosshair.
-import { MAP, WEAPONS, WEAPON_ORDER, POWERUPS, GUN_RACE, raceNeed } from '../map.js';
+import { MAP, WEAPONS, WEAPON_ORDER, POWERUPS, GUN_RACE, raceNeed, NADES, NADE_KINDS, SITE_NAME } from '../map.js';
 import { room } from '../room.js';
 import { settings, onChange } from '../settings.js';
 import { binds, keyName } from '../keybinds.js';
 import { IS_TOUCH } from '../touch.js';
 import { createRadar } from '../radar.js';
 import { shared, late } from './state.js';
-import { me, owns } from './player.js';
+import { me, owns, nadesOf, nadesAll, keepNadeKind } from './player.js';
+import { bomb, bombBar, SITES } from './bomb.js';
 import { ui, setText, setHTML, setStyle } from './ui.js';
 import { camera, renderer } from './scene.js';
 import { doorOpen, solids, nearDoor } from './world.js';
 import { remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, fmtTime } from './remotes.js';
 import { pickupMeshes, esc } from './feedback.js';
 import { rtt } from './net.js';
-import { switchTo } from './weapons.js';
+import { switchTo, cycleNade } from './weapons.js';
 import './input.js'; // loaded first
 
 // ================= HUD =================
@@ -31,7 +32,11 @@ const applyCrosshair = () => ui.crosshair.setAttribute('stroke', settings.crossh
 applyCrosshair();
 onChange(applyCrosshair);
 
-let fpsAcc = 0, fpsFrames = 0, fps = 0, lastNadeShown = -1;
+let fpsAcc = 0, fpsFrames = 0, fps = 0, lastNadeShown = '';
+// which grenade the button on a phone throws: a tap on the small button beside it takes the next kind
+const kindBtn = document.getElementById('t-nk');
+kindBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cycleNade(); });
+const NADE_ICON = { he: '💥', smoke: '☁', flash: '✦' };
 // For "show FPS": the slowest half-second of the last ten, how long the game took to open and
 // how much it fetched over the network to do so (little on a repeat visit: the rest came from the cache).
 const fpsLog = [];
@@ -54,7 +59,12 @@ function raceBar(timer) {
 function updateHUD(now, dt) {
   const radarOn = settings.showRadar && me.seq > 0 && !shared.endShown;
   document.body.classList.toggle('radar', radarOn);
-  if (radarOn) radar.update(now, { teams: shared.teamMode, myTeam: me.team, foe: shared.teamMode && me.team !== null ? bases[1 - me.team] : null });
+  if (radarOn) radar.update(now, {
+    teams: shared.teamMode, myTeam: me.team, foe: shared.teamMode && !bomb.on && me.team !== null ? bases[1 - me.team] : null,
+    // «Бомба»: the two points, and the bomb once it is set (or lies where a terrorist can see it)
+    marks: bomb.on ? SITES.map((p, i) => ({ x: p[0], z: p[2], text: SITE_NAME[i], color: bomb.pl && bomb.site === i ? '#ff3d2e' : '#ffa726' }))
+      .concat(bomb.at && (bomb.pl || me.team === 0) ? [{ x: bomb.at[0], z: bomb.at[2], text: '●', color: '#ff3d2e', small: true }] : []) : null,
+  });
   setText(ui.hp, me.hp);
   setStyle(ui.hpfill, 'width', `${Math.min(100, me.hp)}%`);
   setStyle(ui.hpfill, 'background', me.hp > 100 ? '#38bdf8' : me.hp > 60 ? '#4ade80' : me.hp > 30 ? '#facc15' : '#ef4444');
@@ -73,14 +83,19 @@ function updateHUD(now, dt) {
   const def = WEAPONS[me.w];
   setText(ui.wname, me.reloading ? `Перезарядка ${Math.max(0, (me.reloadEnd - now) / 1000).toFixed(1)}с` : def.name);
   setText(ui.ammo, def.type === 'gun' ? `${me.ammo[me.w]} / ${me.reserve[me.w]}`
-    : def.type === 'nade' ? `× ${me.nades}` : '∞');
+    : def.type === 'nade' ? `${NADES[me.nk].short} × ${nadesOf()}` : '∞');
   for (const w of WEAPON_ORDER) {
     slotEls[w].classList.toggle('on', w === me.w);
-    slotEls[w].classList.toggle('off', !owns(w) || (w === 'grenade' && me.nades <= 0));
+    slotEls[w].classList.toggle('off', !owns(w) || (w === 'grenade' && nadesAll() <= 0));
   }
-  if (lastNadeShown !== me.nades) {
-    lastNadeShown = me.nades;
-    slotEls.grenade.innerHTML = `<b>${WEAPONS.grenade.slot}</b>Граната ×${me.nades}`;
+  if (me.w !== 'grenade' || !me.nadeAiming) keepNadeKind();
+  const nadeKey = `${me.nk}${me.nades}${me.sm}${me.fl}`;
+  if (lastNadeShown !== nadeKey) {
+    lastNadeShown = nadeKey;
+    // all three kinds with what is left of each; the one in the hand is bright
+    slotEls.grenade.innerHTML = `<b>${WEAPONS.grenade.slot}</b>` + NADE_KINDS.map((k) => `<i class="nk${k === me.nk ? ' on' : ''}${nadesOf(k) ? '' : ' no'}">${NADES[k].short} ${nadesOf(k)}</i>`).join('');
+    if (kindBtn) { kindBtn.textContent = NADE_ICON[me.nk]; kindBtn.dataset.k = me.nk; }
+    const g = document.getElementById('t-nade'); if (g) g.dataset.k = me.nk;
   }
 
   const scoped = me.w === 'sniper' && shared.aiming && camera.fov < 30;
@@ -98,15 +113,20 @@ function updateHUD(now, dt) {
   }
 
   // Round timer (and team score) at the top of the screen
-  setStyle(ui.teamScore, 'display', me.seq > 0 && shared.timeLeft !== null ? 'flex' : 'none');
+  setStyle(ui.teamScore, 'display', (me.seq > 0 || bomb.on) && shared.timeLeft !== null ? 'flex' : 'none');
   if (shared.timeLeft !== null) {
     const t = shared.timeLeft >= 0 ? fmtTime(shared.timeLeft) : 'итоги';
     const timer = `<span class="time${shared.timeLeft >= 0 && shared.timeLeft <= 60 ? ' low' : ''}">${t}</span>`;
-    setHTML(ui.teamScore, shared.teamMode
+    const bb = bomb.on && shared.timeLeft >= 0 ? bombBar(fmtTime) : null; // «Бомба»: rounds won, the round's clock, who is still alive
+    const men = (n) => `<i class="men">${'●'.repeat(Math.min(n, 8))}${n ? '' : '—'}</i>`;
+    setHTML(ui.teamScore, bb
+      ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${men(bb.alive[0])}${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${bb.clock}`
+        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}${men(bb.alive[1])}</span>`
+      : shared.teamMode
       ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${timer}`
         + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>`
       : shared.mode === 'gun' ? raceBar(timer) : timer);
-    if (shared.endShown && shared.timeLeft < 0) setText(ui.endTimer, `Новый раунд через ${-shared.timeLeft} сек`);
+    if (shared.endShown && shared.timeLeft < 0) setText(ui.endTimer, `${bomb.on ? 'Новый матч' : 'Новый раунд'} через ${-shared.timeLeft} сек`);
   }
   // Door hint
   const dIdx = shared.playing ? nearDoor() : -1;
@@ -123,12 +143,12 @@ function updateHUD(now, dt) {
     setHTML(ui.sbStats, `${room.code ? `<span>Комната <b>${room.code}</b></span>` : ''}<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${shared.lastSnap.length - people}</b></span>`
       + (shared.teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${shared.teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${shared.teamScore[1]}</b></span>` : '')
-      + (shared.timeLeft !== null && shared.timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(shared.timeLeft)}</b></span>` : ''));
+      + (shared.timeLeft !== null && shared.timeLeft >= 0 ? `<span>Раунд <b>${bomb.on ? bomb.n : fmtTime(shared.timeLeft)}</b></span>` : ''));
     const rows = [...shared.lastSnap].sort((a, b) => (shared.teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || (b.lv ?? 0) - (a.lv ?? 0) || b.k - a.k || a.d - b.d);
     setHTML(ui.sbBody, rows.map((p) => {
       const ping = p.b ? 'BOT' : p.id === me.id ? Math.round(rtt) : p.r;
       const style = shared.teamMode ? ` style="border-left:4px solid ${TEAM_CSS[p.tm ?? 0]}"` : '';
-      return `<tr class="${p.id === me.id ? 'me' : ''}${p.b ? ' bot' : ''}"><td${style}>${esc(p.n)}${p.s === 'f' ? ' ♀' : ''}</td>`
+      return `<tr class="${p.id === me.id ? 'me' : ''}${p.b ? ' bot' : ''}${bomb.on && !p.a ? ' out' : ''}"><td${style}>${esc(p.n)}${p.s === 'f' ? ' ♀' : ''}</td>`
         + `<td class="n rc">${p.lv === undefined ? '' : `${p.lv + 1} · ${WEAPONS[GUN_RACE.ladder[p.lv]].name}`}</td>`
         + `<td class="n">${p.k}</td><td class="n">${p.d}</td><td class="n">${ping}</td></tr>`;
     }).join(''));

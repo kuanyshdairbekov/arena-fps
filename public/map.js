@@ -505,8 +505,60 @@ export const WEAPONS = {
 // the knife at the end takes one, and that one wins the round.
 export const GUN_RACE = { ladder: ['rifle', 'shotgun', 'rpg', 'sniper', 'pistol', 'knife'], kills: 2 };
 export const raceNeed = (lv) => (lv >= GUN_RACE.ladder.length - 1 ? 1 : GUN_RACE.kills);
-export const MODES = ['ffa', 'tdm', 'gun'];
-export const MODE_NAME = { ffa: 'все против всех', tdm: 'команда на команду', gun: 'гонка вооружений' };
+export const MODES = ['ffa', 'tdm', 'gun', 'bomb'];
+export const MODE_NAME = { ffa: 'все против всех', tdm: 'команда на команду', gun: 'гонка вооружений', bomb: 'бомба' };
+// Modes with two sides
+export const teamsIn = (mode) => mode === 'tdm' || mode === 'bomb';
+// «Бомба»: short rounds with one life. Террористы (team 0) carry a bomb to one of two points and set it,
+// Спецназ (team 1) stop them or take the bomb apart. The first side to win `wins` rounds takes the match.
+// Times are in ms. siteR: how far from the middle of a point the bomb can be set; reach: how close to
+// the bomb a player must stand to take it apart (or pick it up); dmg and radius: the explosion.
+export const BOMB = {
+  wins: 6, freezeMs: 5000, roundMs: 120000, overMs: 6000, plantMs: 3200, defuseMs: 6000, fuseMs: 40000,
+  siteR: 4.5, reach: 1.9, still: 0.7, dmg: 420, radius: 17,
+};
+// Where the points are, per map. swap: the sides start at each other's bases (on the Villa the
+// terrorists come from the street and the bomb is set at the house).
+export const BOMB_SITES = {
+  villa: { swap: true, sites: [[-27, 0, -7], [26, 0, -4]] },
+  desert: { sites: [[-16, 0, 20], [22, 0, 16]] },
+  fort: { sites: [[-19, 4, 19], [19, 4, 19]] },
+  office: { sites: [[17, 4, 11], [18, 4, -12]] },
+  metro: { sites: [[13, 0, -2], [29, 4.6, -3]] },
+  ski: { sites: [[-27, 0, 2], [6, 0, 12]] },
+  baikonur: { sites: [[-26, 0, 13], [29, 0, 14]] },
+};
+export const SITE_NAME = ['A', 'B'];
+// The point a place belongs to (its number), or -1
+export function siteAt(mapId, p) {
+  return BOMB_SITES[mapId].sites.findIndex((s) => Math.hypot(p[0] - s[0], p[2] - s[2]) <= BOMB.siteR && Math.abs(p[1] - s[1]) < 1.5);
+}
+// Grenades besides the ordinary one (WEAPONS.grenade): both are thrown the same way.
+// smoke: a cloud of `radius` that stands for `ms`; flash: blinds whoever sees it go off within `radius`, for up to `ms`.
+export const NADE_KINDS = ['he', 'smoke', 'flash'];
+export const NADES = {
+  he: { name: 'Осколочная', short: 'Граната' }, // its numbers are WEAPONS.grenade
+  smoke: { name: 'Дымовая', short: 'Дым', count: 1, fuseMs: 1700, radius: 5.5, ms: 16000 },
+  flash: { name: 'Световая', short: 'Свет', count: 1, fuseMs: 1500, radius: 30, ms: 4200 },
+};
+// Does the straight line from a to b pass through a cloud of smoke? smokes: [{ p: [x, y, z] }]
+export function smokeBetween(smokes, a, b) {
+  const r = NADES.smoke.radius * 0.85;
+  for (const s of smokes) {
+    const c = [s.p[0], s.p[1] + 1.2, s.p[2]];
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1e-9;
+    const k = Math.max(0, Math.min(1, ((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1] + (c[2] - a[2]) * d[2]) / len2));
+    if (Math.hypot(a[0] + d[0] * k - c[0], a[1] + d[1] * k - c[1], a[2] + d[2] * k - c[2]) < r) return true;
+  }
+  return false;
+}
+// How badly a flash blinds: 0 to 1. dist: metres to it; facing: cosine between the look and the direction to it.
+export function flashPower(dist, facing) {
+  if (dist > NADES.flash.radius) return 0;
+  const near = 1 - (dist / NADES.flash.radius) ** 2;
+  const look = facing > 0.35 ? 1 : facing > -0.2 ? 0.55 : 0.22;
+  return look * (0.3 + 0.7 * near);
+}
 export const WEAPON_ORDER = Object.keys(WEAPONS).sort((a, b) => WEAPONS[a].slot - WEAPONS[b].slot);
 
 export const NET = {

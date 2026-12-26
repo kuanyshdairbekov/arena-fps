@@ -215,7 +215,9 @@ function deathCam(dt, now) {
   const left = Math.max(1, Math.ceil(NET.respawnMs / 1000 - t));
   if (left !== K.left) {
     K.left = left;
-    ui.center.innerHTML = `${K.who}<br><span style="font-size:17px;opacity:.8">Возрождение через ${left} сек…</span><br>${K.tail || ''}`;
+    const once = shared.bomb?.on && shared.bomb.ph !== 'warm'; // «Бомба»: one life a round
+    ui.center.innerHTML = `${K.who}<br><span style="font-size:17px;opacity:.8">${once ? 'Вы выбыли до конца раунда' : `Возрождение через ${left} сек…`}</span><br>${K.tail || ''}`;
+    if (once) setTimeout(() => { if (!me.alive && me.killed === K) ui.center.textContent = ''; }, 3400);
   }
 }
 // How far the camera can back away from a point at this angle before it meets a wall, floor or ceiling

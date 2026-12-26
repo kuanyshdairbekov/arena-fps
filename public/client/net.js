@@ -1,6 +1,6 @@
 // The connection to the game server: joining, reconnecting, and every message the server sends.
 import * as THREE from 'three';
-import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, POWERUPS, BOOST, GUN_RACE, raceNeed, MODE_NAME } from '../map.js';
+import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, POWERUPS, BOOST, GUN_RACE, raceNeed, MODE_NAME, teamsIn } from '../map.js';
 import { SERVER_URL } from '../config.js';
 import { room, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from '../room.js';
 import { play, say, cry, announce, cancelReload } from '../audio.js';
@@ -14,8 +14,9 @@ import { LIFTS, setDoor, liftStart } from './world.js';
 import { remotes, TEAM_CSS, TEAM_NAME, makeRemote, wearFinishes, endDeathCam, pushOn, removeRemote } from './remotes.js';
 import {
   tracer, puff, blastFx, rocketObjs, localRockets, addRocket, dropRocket, nadeObjs, localNades, addNade, dropNade,
-  syncNades,
+  syncNades, addSmoke, clearSmokes, flashFx, blind,
 } from './effects.js';
+import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { proof, takeXp } from './profile.js';
 import { pickupMeshes, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
 
@@ -114,7 +115,7 @@ function joinSide(team, note = '') {
   choice.team = team ?? choice.team;
   myHands();
   ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${shared.teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : MODE_NAME[shared.mode]}`;
-  if (!shared.teamMode) return;
+  if (!shared.teamMode || (shared.mode === 'bomb' && !note)) return; // a bomb round says what to do itself
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
   setTimeout(() => { if (me.alive) ui.center.textContent = ''; }, 4000);
@@ -139,8 +140,9 @@ function onMessage(m) {
         killfeed('<span style="opacity:.9">Связь восстановлена</span>');
       }
       me.id = m.id;
-      shared.teamMode = m.mode === 'tdm'; shared.mode = m.mode;
+      shared.teamMode = teamsIn(m.mode); shared.mode = m.mode;
       document.body.classList.toggle('race', m.mode === 'gun');
+      bombOff(); clearSmokes(); // the server says anew what stands and how the round is going
       choice.mode = m.mode;
       if (m.room) {
         if (room.want === 'new') killfeed(`<span style="opacity:.9">${m.open ? 'Открытая комната создана: она видна всем в списке игр' : `Закрытая комната создана. Код для друзей: <b>${m.room}</b> (он есть в меню)`}</span>`);
@@ -171,7 +173,7 @@ function onMessage(m) {
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; shared.aiming = false; me.nadeAiming = false; }
       localStorage.setItem('arena-team', m.team);
-      joinSide(m.team, 'Появитесь на своей базе через 5 сек…');
+      joinSide(m.team, shared.mode === 'bomb' && bomb.ph !== 'warm' ? 'Вы появитесь на новой стороне в следующем раунде' : 'Появитесь на своей базе через 5 сек…');
       syncSetup();
       break;
     case 'door': setDoor(m.i, !!m.o); break;
@@ -179,6 +181,14 @@ function onMessage(m) {
       if (LIFTS[m.i]) { liftStart[m.i] = m.ts; play('lift', { at: [LIFTS[m.i].x, LIFTS[m.i].y0 + 1, LIFTS[m.i].z], vol: 1, maxDist: 40 }); }
       break;
     case 'end': late.showEndScreen(m); endSound(m); break;
+    // «Бомба»: the round, hands on the bomb, the explosion (client/bomb.js)
+    case 'bomb': onBomb(m); break;
+    case 'bact': onAct(m); break;
+    case 'bboom': onBoom(m); break;
+    // smoke and flash grenades
+    case 'smoke': if (m.clear) clearSmokes(); else if (Array.isArray(m.p)) addSmoke(m.n, m.p, m.ms); break;
+    case 'flash': if (Array.isArray(m.p)) flashFx(m.n, m.p); break;
+    case 'blind': if (me.alive) blind(m.k, m.ms); break;
     case 'xp': takeXp(m); break; // experience and levels (client/profile.js)
     case 'round':
       late.hideEndScreen();
@@ -299,7 +309,7 @@ function onMessage(m) {
       const seen = new Set();
       for (const p of m.players) {
         seen.add(p.id);
-        if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; continue; }
+        if (p.id === me.id) { me.hp = p.hp; me.nades = p.g; me.sm = p.gs ?? 0; me.fl = p.gf ?? 0; continue; }
         { // changed sides or character: new clothes and tag
           const old = remotes.get(p.id);
           if (old && (old.team !== p.tm || (p.ch && old.ch !== p.ch))) removeRemote(p.id);
@@ -348,7 +358,7 @@ function onMessage(m) {
     case 'throw': {
       const mine = m.id === me.id && localNades.get(m.k);
       if (mine) { localNades.delete(m.k); nadeObjs.set(m.n, mine); break; }
-      if (!nadeObjs.has(m.n) && m.p && m.v) nadeObjs.set(m.n, addNade(m.p, m.v));
+      if (!nadeObjs.has(m.n) && m.p && m.v) nadeObjs.set(m.n, addNade(m.p, m.v, m.kd));
       if (m.id !== me.id) { const p = posOf(m.id); if (p) { play('pin', { at: p, vol: 0.7 }); say(whoOf(m.id), 'nade', { at: p, chance: 0.7 }); } }
       break;
     }
@@ -381,14 +391,14 @@ function onMessage(m) {
       break;
 
     case 'kill': {
-      const wn = m.w === 'train' ? 'поезд' : WEAPONS[m.w]?.name ?? '';
+      const wn = m.w === 'train' ? 'поезд' : m.w === 'bomb' ? 'бомба' : WEAPONS[m.w]?.name ?? '';
       killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
       const vr = remotes.get(m.victim);
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       killSound(m);
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; shared.aiming = false; me.nadeAiming = false; me.fx = {};
-        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
+        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.w === 'bomb' ? 'Вас накрыло взрывом бомбы' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
           + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);

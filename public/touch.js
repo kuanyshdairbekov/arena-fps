@@ -65,6 +65,7 @@ export function setupTouch(actions) {
     <button class="tb" id="t-jump" aria-label="Прыжок">⤒</button>
     <button class="tb" id="t-reload" aria-label="Перезарядка">R</button>
     <button class="tb" id="t-nade" aria-label="Граната">G</button>
+    <button class="tb" id="t-nk" aria-label="Другая граната">💥</button>
     <button class="tb" id="t-switch" aria-label="Сменить оружие">⇄</button>
     <button class="tb" id="t-crouch" aria-label="Присесть">⤓</button>
     <button class="tb" id="t-use" aria-label="Дверь">🚪</button>

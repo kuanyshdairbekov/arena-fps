@@ -14,7 +14,7 @@ function raceArm(p) {
   const w = LADDER[p.lv];
   p.w = w;
   p.has = { [w]: true, knife: true };
-  p.nades = 0;
+  p.nades = p.sm = p.fl = 0;
   if (p.isBot && p.bot.st) Object.assign(p.bot, { ammo: WEAPONS[w].mag || 0, reloadUntil: 0, nextShot: Date.now() + 500 });
   send(p.ws, { t: 'race', lv: p.lv, n: p.lk });
 }

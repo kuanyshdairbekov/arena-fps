@@ -131,7 +131,7 @@ function killSound(m) {
 }
 function endSound(m) {
   const draw = m.winner === -1 || m.winner == null;
-  const won = !draw && (m.mode === 'tdm' ? me.team === m.winner : m.winner === me.id);
+  const won = !draw && (m.sc ? me.team === m.winner : m.winner === me.id);
   sting(won || draw ? 'victory' : 'defeat');
   announce(draw ? 'draw' : won ? 'victory' : 'defeat');
 }

@@ -27,6 +27,12 @@ function emptied() {
   for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
   G.roundEnd = G.breakUntil = 0;
   G.lastResult = null;
+  G.B.phase = 'idle';
+}
+// What a newcomer cannot see in the snapshots: the smoke that stands now, and how the bomb round is going
+function hello(p, now) {
+  for (const s of G.smokes) send(p.ws, { t: 'smoke', n: s.id, p: s.p, ms: s.until - now });
+  if (G.B.on) G.bombHello(p, now);
 }
 function connect(ws) {
   let me = null;
@@ -65,6 +71,7 @@ function connect(ws) {
         players.set(me.id, me);
         send(ws, welcome(me, now, true));
         if (me.prof) send(ws, { t: 'xp', n: 0, tok: signProgress(me.prof) }); // what was earned while the page was away
+        hello(me, now);
         if (gone) broadcast({ t: 'chat', text: `${me.name} вернулся` });
         room?.touch();
         if (!G.roundEnd) startRound(now);
@@ -86,7 +93,7 @@ function connect(ws) {
         id: ids.next++, ws, name, isBot: false,
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
-        kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
+        kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, sm: 0, fl: 0, na: false, fx: {}, has: null,
         team, chs: null, look: msg.look === 1 ? 1 : 0, wsk: null, key, since: now,
         full: true, // the first snapshot tells him everything about everybody
       };
@@ -94,6 +101,7 @@ function connect(ws) {
       send(ws, welcome(me, now, false));
       G.enroll(me, msg); // experience and levels (server/progress.js)
       G.wear(me, msg);   // the character and finishes asked for, as far as they are opened
+      hello(me, now);
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       if (room && !room.host) room.host = name;
       room?.touch();
@@ -133,9 +141,10 @@ function connect(ws) {
         me.na = !!msg.na;
         break;
       case 'resync': me.full = true; break; // the client met a player it knows nothing about
-      case 'shoot': handleShoot(me, msg, now); break;
-      case 'melee': handleMelee(me, msg, now); break;
-      case 'nade': handleNade(me, msg, now); break;
+      case 'shoot': if (!G.bombBusy()) handleShoot(me, msg, now); break;
+      case 'melee': if (!G.bombBusy()) handleMelee(me, msg, now); break;
+      case 'nade': if (!G.bombBusy()) handleNade(me, msg, now); break;
+      case 'bomb': if (G.B.on && typeof msg.a === 'string') G.bombAct(me, msg.a, now); break; // set it, take it apart, or stop
       case 'door': handleDoor(me, msg, now); break;
       case 'team': handleTeam(me, msg.team, now); break;
       case 'skin': // another character, picked in the pause menu
