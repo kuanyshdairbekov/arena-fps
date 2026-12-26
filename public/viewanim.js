@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { cadence } from './gait.js';
 import { swingPose, swingTwist, SWING_MS } from './knife.js';
-import { inspectPose, inspectMs } from './inspect.js';
+import { inspectPose, inspectMs, inspectByHand } from './inspect.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
@@ -15,8 +15,9 @@ const ELBOW = new THREE.Vector3(0.34, -0.62, 0.12);
 
 export function createViewAnim(viewmodels, poses, weapons) {
   const S = { phase: 0, step: false, aim: 0, sprint: 0, sx: 0, sy: 0, svx: 0, svy: 0, yaw: null, pitch: 0, kz: 0, kzv: 0, kr: 0, krv: 0,
-    dip: 0, dipv: 0, roll: 0, stepOff: 0, py: null, lastFire: 0, t: 0, move: 0, air: 0, ins: [0, 0, 0, 0, 0, 0] };
+    dip: 0, dipv: 0, roll: 0, stepOff: 0, py: null, lastFire: 0, t: 0, move: 0, air: 0, ins: [0, 0, 0, 0, 0, 0], insK: 0, insHand: false };
   const v = new THREE.Vector3(), e = new THREE.Vector3(), up = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
+  const h = new THREE.Vector3(), p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), eu = new THREE.Euler();
   const head = { x: 0, y: 0, roll: 0 };
 
   // Head: returns the camera offset. Runs before anything is aimed.
@@ -105,8 +106,8 @@ export function createViewAnim(viewmodels, poses, weapons) {
     const I = S.ins;
     let ins = me.inspect;
     if (ins && (ins.w !== w || aiming || me.reloading || me.sw || me.nadeAiming || !me.alive || now < me.switchEnd || me.lastFire > ins.at || (ins.t += dt * 1000) >= inspectMs(w))) ins = me.inspect = null;
-    if (ins) inspectPose(w, ins.t, I);
-    else { const f = Math.exp(-16 * dt); for (let i = 0; i < 6; i++) I[i] = (i > 2 ? wrap(I[i]) : I[i]) * f; }
+    if (ins) { inspectPose(w, ins.t, I); S.insHand = inspectByHand(w); S.insK = Math.min(1, ins.t / 280, (inspectMs(w) - ins.t) / 280); }
+    else { S.insK *= Math.exp(-16 * dt); const f = Math.exp(-16 * dt); for (let i = 0; i < 6; i++) I[i] = (i > 2 ? wrap(I[i]) : I[i]) * f; }
     S.sprint += ((sprinting && !ins && !me.reloading && now - me.lastFire > 350 ? 1 : 0) - S.sprint) * k(9);
     if (me.lastFire !== S.lastFire) {
       if (isGun && me.lastFire > S.lastFire && me.fired) { const K = KICK[w]; S.kzv += K[0] * (aiming ? 0.6 : 1); S.krv += K[1] * (aiming ? 0.35 : 1); }
@@ -146,8 +147,37 @@ export function createViewAnim(viewmodels, poses, weapons) {
       x += s[0] - pose.hip[0]; y += s[1] - pose.hip[1]; z += s[2] - pose.hip[2];
       rx += s[3]; ry += s[4] + sp * 0.2; rz += s[5]; y -= sp * 0.03;
     }
-    vm.position.set(x + I[0], y + I[1], z + I[2]);
-    vm.rotation.set(rx + I[3], ry + I[4], rz + I[5]);
+    if (P.armL?.userData.baseQ) P.armL.quaternion.copy(P.armL.userData.baseQ);
+    if (S.insHand && S.insK > 0.001) {
+      // one arm shows the weapon: the hand moves, the wrist bends, the forearm twists about the line to the elbow
+      p0.set(x, y, z); q0.setFromEuler(eu.set(rx, ry, rz));
+      const g = P.armR.userData.base, ik = smooth(S.insK);
+      h.copy(g).applyQuaternion(q0).add(p0); h.x += I[0]; h.y += I[1]; h.z += I[2];
+      if (w === 'knife') { // the wrist tips the blade away from the line of the forearm, the grip does not slip
+        e.copy(ELBOW).sub(h).applyQuaternion(q2.copy(q0).invert()); e.z = 0;
+        vm.quaternion.copy(q0).multiply(q.setFromAxisAngle(v.set(-e.y, e.x, 0).normalize(), I[3]));
+      } else vm.quaternion.setFromEuler(eu.set(rx + I[3], ry + I[4], rz));
+      vm.quaternion.premultiply(q.setFromAxisAngle(v.copy(h).sub(ELBOW).normalize(), I[5]));
+      vm.position.copy(g).applyQuaternion(vm.quaternion).negate().add(h);
+      if (P.armL) { // the other hand lets go and drops out of sight; it does not ride on the gun
+        v.copy(P.armL.position).applyQuaternion(q0).add(p0); v.y -= 0.32 * ik; v.x -= 0.1 * ik; v.z += 0.08 * ik;
+        q2.copy(vm.quaternion).invert();
+        P.armL.position.copy(v.sub(vm.position).applyQuaternion(q2));
+        P.armL.quaternion.copy(q2).multiply(q0).multiply(P.armL.userData.baseQ);
+      }
+      if (w !== 'knife' && P.fore) { // the forearm leaves the wrist towards the elbow
+        const f = P.fore, b = f.userData.base;
+        e.copy(ELBOW).sub(v.copy(b).applyQuaternion(vm.quaternion).add(vm.position)).normalize();
+        q2.copy(vm.quaternion).invert(); e.applyQuaternion(q2); up.set(0, 1, 0).applyQuaternion(q2);
+        m4.lookAt(e, v.set(0, 0, 0), up); q.setFromRotationMatrix(m4);
+        f.quaternion.copy(f.userData.baseQ).slerp(q, ik);
+        S.wrist = f.quaternion.angleTo(f.userData.baseQ);
+      }
+    } else {
+      vm.position.set(x + I[0], y + I[1], z + I[2]);
+      vm.rotation.set(rx + I[3], ry + I[4], rz + I[5]);
+      if (P.fore && w !== 'knife') P.fore.quaternion.copy(P.fore.userData.baseQ);
+    }
     if (w === 'knife') {
       // the wrist turns the blade; the forearm keeps pointing back to the elbow
       e.copy(ELBOW).sub(v.copy(P.armR.userData.base).applyQuaternion(vm.quaternion).add(vm.position)).normalize();

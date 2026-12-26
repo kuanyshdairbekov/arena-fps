@@ -626,8 +626,12 @@ export function buildViewmodel(w) {
   // moving pieces stay separate, everything else becomes one mesh per material
   const parts = { ...info.parts, armR: info.hands[0], armL: info.hands[1] };
   if (w === 'knife') { parts.fore = info.hands[0].userData.fore; info.hands[0].remove(parts.fore); g.add(parts.fore); parts.armR.rotation.set(0, 0, 0); }
+  if (w === 'pistol') { // the forearm turns at the wrist while the weapon is looked over (viewanim.js)
+    const a = parts.armR, f = parts.fore = a.userData.fore;
+    a.updateMatrix(); f.updateMatrix(); f.applyMatrix4(a.matrix); g.add(f);
+  }
   const list = Object.values(parts).filter(Boolean);
-  for (const p of list) p.userData.base = p.position.clone();
+  for (const p of list) { p.userData.base = p.position.clone(); p.userData.baseQ = p.quaternion.clone(); }
   bakeNode(g, [muzzle, ...list]);
   for (const p of list) bakeNode(p);
   for (const c of g.children) if (c.isMesh && !list.includes(c)) c.name = 'stock'; // what a finish repaints or replaces (dressGun)
