@@ -20,7 +20,7 @@ const put = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStora
 const profile = {
   token: get(KEY),
   carried: get(KEY_IN),
-  free: get(KEY_FREE) === '1', // the test switch: everything is open
+  free: get(KEY_FREE) !== '0', // the test switch: everything is open. On until the player turns it off, while the game is being tested
   me: freshProfile(),
 };
 function readMe() {
@@ -96,7 +96,7 @@ $('pg-rules').textContent = `Убийство игрока: ${XP.kill} опыт�
   + `Раунд, сыгранный до конца: +${XP.round}, победа: ещё +${XP.win}.`;
 $('pg-free').onchange = () => {
   profile.free = $('pg-free').checked;
-  put(KEY_FREE, profile.free ? '1' : '');
+  put(KEY_FREE, profile.free ? '1' : '0');
   for (const fn of listeners) fn();
 };
 // To another phone or computer: a link that carries the record
