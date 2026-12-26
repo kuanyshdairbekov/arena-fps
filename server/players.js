@@ -2,13 +2,13 @@
 import { MAPS, PLAYER, WEAPONS, MODES } from '../public/map.js';
 import { createGate } from '../guard.js';
 import { ROOM_MAX_PLAYERS, ids, ownKey, logError } from './common.js';
-import { readWeaponSkins } from '../public/weapon-skins.js';
+import { signProgress } from './progress.js';
 
 export function installPlayers(G) {
 const {
   mode, mapId, room, TEAM_NAMES, teams, players, away, AWAY_MS, teamScore, doorOpen, liftAt, moves, TRUST_MOVES,
   pickups, send, broadcast, humans, bots, pickSpawn, startRound, spawn, isVec, recordHistory, handleShoot,
-  toggleDoor, handleDoor, handleMelee, handleNade, MAX_BOTS, DIFF, smallerTeam, readChars, handleTeam, DIFF_NAME,
+  toggleDoor, handleDoor, handleMelee, handleNade, MAX_BOTS, DIFF, smallerTeam, handleTeam, DIFF_NAME,
   addBot, removeBot,
 } = G;
 Object.assign(G, { connect });
@@ -64,6 +64,7 @@ function connect(ws) {
         me.full = true; me.sent = null; me.sentAt = ''; // both sides are told everything again
         players.set(me.id, me);
         send(ws, welcome(me, now, true));
+        if (me.prof) send(ws, { t: 'xp', n: 0, tok: signProgress(me.prof) }); // what was earned while the page was away
         if (gone) broadcast({ t: 'chat', text: `${me.name} вернулся` });
         room?.touch();
         if (!G.roundEnd) startRound(now);
@@ -86,11 +87,13 @@ function connect(ws) {
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0, wsk: readWeaponSkins(msg.wsk), key,
+        team, chs: null, look: msg.look === 1 ? 1 : 0, wsk: null, key, since: now,
         full: true, // the first snapshot tells him everything about everybody
       };
       players.set(me.id, me);
       send(ws, welcome(me, now, false));
+      G.enroll(me, msg); // experience and levels (server/progress.js)
+      G.wear(me, msg);   // the character and finishes asked for, as far as they are opened
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       if (room && !room.host) room.host = name;
       room?.touch();
@@ -136,9 +139,8 @@ function connect(ws) {
       case 'door': handleDoor(me, msg, now); break;
       case 'team': handleTeam(me, msg.team, now); break;
       case 'skin': // another character, picked in the pause menu
-        me.chs = readChars(msg.ch);
+        G.wear(me, msg); // and other finishes on the weapons; only what the player has opened
         me.look = msg.look === 1 ? 1 : 0;
-        if (msg.wsk !== undefined) me.wsk = readWeaponSkins(msg.wsk); // and other finishes on the weapons
         break;
       // Friends in a room move to another map or mode together and keep their code
       case 'roomset':

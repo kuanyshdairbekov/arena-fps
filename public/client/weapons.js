@@ -189,6 +189,7 @@ function showEndScreen(m) {
       + `<td class="n">${r.k}</td><td class="n">${r.d}</td><td class="n">${kd}</td></tr>`;
   }).join('');
   setText(ui.endTimer, `Новый раунд через ${Math.round(m.ms / 1000)} сек`);
+  document.getElementById('end-xp').textContent = ''; // filled in when the server says what the round gave (client/profile.js)
   ui.end.style.display = 'flex';
 }
 function hideEndScreen() {

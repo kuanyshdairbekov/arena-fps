@@ -16,6 +16,7 @@ import {
   tracer, puff, blastFx, rocketObjs, localRockets, addRocket, dropRocket, nadeObjs, localNades, addNade, dropNade,
   syncNades,
 } from './effects.js';
+import { proof, takeXp } from './profile.js';
 import { pickupMeshes, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
 
 // ================= Networking =================
@@ -55,7 +56,7 @@ function connect(back = false) {
   if (back) tryTimer = setTimeout(() => { if (ws === sock && sock.readyState !== 1) dropped(); }, TRY_MS);
   sock.onopen = () => {
     lastHeard = performance.now();
-    sock.send(JSON.stringify({ t: 'join', name: shared.myName, ch: choice.chs, look: choice.look, wsk: choice.wsk, team: back && shared.teamMode ? me.team ?? choice.team : choice.team, rk: netKey }));
+    sock.send(JSON.stringify({ t: 'join', name: shared.myName, ch: choice.chs, look: choice.look, wsk: choice.wsk, ...proof(), team: back && shared.teamMode ? me.team ?? choice.team : choice.team, rk: netKey }));
     ui.status.textContent = '';
   };
   sock.onclose = () => { if (ws === sock) dropped(); };
@@ -178,6 +179,7 @@ function onMessage(m) {
       if (LIFTS[m.i]) { liftStart[m.i] = m.ts; play('lift', { at: [LIFTS[m.i].x, LIFTS[m.i].y0 + 1, LIFTS[m.i].z], vol: 1, maxDist: 40 }); }
       break;
     case 'end': late.showEndScreen(m); endSound(m); break;
+    case 'xp': takeXp(m); break; // experience and levels (client/profile.js)
     case 'round':
       late.hideEndScreen();
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });

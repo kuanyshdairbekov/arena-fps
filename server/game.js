@@ -12,6 +12,7 @@ import { installWorld } from './world.js';
 import { installBots } from './bots.js';
 import { installPlayers } from './players.js';
 import { installRace } from './race.js';
+import { installProgress } from './progress.js';
 
 export function createGame(mode, mapId, room = null) {
 // Everything the parts of a match share: the map, the players, and each other's functions
@@ -100,6 +101,7 @@ function startRound(now) {
   broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
   for (const p of players.values()) { p.kills = 0; p.deaths = 0; raceReset(p); spawn(p); }
   for (const g of away.values()) { g.p.kills = g.p.deaths = 0; raceReset(g.p); }
+  G.onRoundStart(now);
 }
 // won: in a weapon race, the player whose knife kill ended the round before its time
 function endRound(now, won) {
@@ -117,6 +119,7 @@ function endRound(now, won) {
   for (const p of players.values()) p.alive = false;
   nades.clear(); rockets.clear();
   broadcast(G.lastResult);
+  G.onRoundEnd(now, winner, rows); // experience for the round (server/progress.js)
 }
 function roundTick(now) {
   if (!humans().length) return;
@@ -156,6 +159,8 @@ installCombat(G);
 installWorld(G);
 
 installBots(G);
+
+installProgress(G);
 
 installPlayers(G);
 const { rocketTick, toggleDoor, explode, pickupTick, liftTick, trainTick, charOf, botRespawn, botTick, connect } = G;

@@ -241,6 +241,8 @@
     </div>
   </div>
   <div id="toast"></div>
+  <div id="xp-pop"></div>
+  <div id="xp-up"></div>
   <div id="fxglow"></div>
   <div id="boosts"></div>
   <div id="teamscore"></div>
@@ -250,6 +252,7 @@
     <div id="end-title"></div>
     <div id="end-sub"></div>
     <table><thead><tr><th class="n">#</th><th>Игрок</th><th class="n rc">Оружие</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">У/С</th></tr></thead><tbody id="end-body"></tbody></table>
+    <div id="end-xp"></div>
     <div id="end-timer"></div>
   </div></div>
   <div id="scoreboard">
@@ -270,6 +273,7 @@
         <nav class="m-nav">
           <button class="btn" id="play">ИГРАТЬ</button>
           <button class="nav on" data-tab="match">Матч</button>
+          <button class="nav" data-tab="progress">Прогресс <span id="pg-badge"></span></button>
           <button class="nav" data-tab="bots">Боты</button>
           <button class="nav" data-tab="settings" id="open-settings">Настройки</button>
           <button class="nav" data-tab="controls">Управление</button>
@@ -329,6 +333,20 @@
             </div>
           </div>
           <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
+        </section>
+        <section data-panel="progress">
+          <div class="pg-head">
+            <div class="pg-lv"><small>Уровень</small><b id="pg-level">1</b></div>
+            <div class="pg-meter"><div class="xp-bar big"><i id="pg-bar"></i></div><div id="pg-xp"></div><div id="pg-stats"></div></div>
+          </div>
+          <div class="note" id="pg-rules"></div>
+          <h2>Награды за уровни</h2>
+          <div class="pg-grid" id="pg-levels"></div>
+          <h2>Задания</h2>
+          <div class="pg-grid" id="pg-tasks"></div>
+          <label class="pg-free"><input type="checkbox" id="pg-free"> Тестовый режим: все скины открыты</label>
+          <div class="room-line"><button class="btn-secondary" id="pg-move">Перенести прогресс на другое устройство</button></div>
+          <div class="note" id="pg-move-note">Прогресс хранится на этом устройстве. Ссылка переносит его на другой телефон или компьютер.</div>
         </section>
         <section data-panel="bots">
           <div id="bots">
