@@ -218,7 +218,7 @@ function addSmoke(id, p, ms) {
   if (smokes.some((s) => s.id === id)) return;
   const R = NADES.smoke.radius, group = new THREE.Group(), bits = [];
   for (let i = 0; i < (IS_TOUCH ? 13 : 20); i++) {
-    const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * R * 0.72, shade = 0.46 + Math.random() * 0.22;
+    const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * R * 0.72, shade = 0.3 + Math.random() * 0.18;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: new THREE.Color(shade, shade, shade * 1.03), transparent: true, depthWrite: false, opacity: 0, rotation: Math.random() * 6.283 }));
     s.position.set(Math.cos(a) * d, 0.5 + Math.random() * 2.6, Math.sin(a) * d);
     s.scale.setScalar(R * (1.0 + Math.random() * 0.5));
