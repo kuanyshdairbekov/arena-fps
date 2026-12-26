@@ -2,7 +2,10 @@
 import * as THREE from 'three';
 import { WEAPON_ORDER } from '../map.js';
 import { IS_TOUCH } from '../touch.js';
-import { MAT, box, buildViewmodel, loadGunModels } from '../models.js';
+import { MAT, box, buildViewmodel, loadGunModels, dressGun } from '../models.js';
+import { SKINNED } from '../weapon-skins.js';
+import { late } from './state.js';
+import { choice } from './ui.js';
 import { stage } from './boot.js';
 import { LOW, camera } from './scene.js';
 import './world.js'; // loaded first
@@ -19,6 +22,10 @@ for (const w of WEAPON_ORDER) {
   viewmodels[w].visible = false;
   camera.add(viewmodels[w]);
 }
+// The finishes picked in the menu, on the weapons in my own hands
+function dressMine() { for (const w of SKINNED) if (viewmodels[w]) dressGun(viewmodels[w], w, choice.wsk[w]); }
+dressMine();
+Object.assign(late, { dressMine });
 const flash = new THREE.Mesh(
   new THREE.SphereGeometry(0.05, 8, 8),
   new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 }),

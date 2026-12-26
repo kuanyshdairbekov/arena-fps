@@ -120,7 +120,7 @@ g = section('Движение');
 group(g, 'step_stone', 'Шаг: камень'); group(g, 'step_sand', 'Шаг: песок'); group(g, 'land', 'Приземление');
 g = section('Игра и меню');
 group(g, 'ui_click', 'Кнопка меню'); group(g, 'horn', 'Начало раунда'); group(g, 'respawn', 'Возрождение'); group(g, 'heart', 'Сердце (мало здоровья)');
-for (const [n, l] of [['knife_swing', 'Взмах ножа'], ['knife_hit', 'Удар ножа'], ['pin', 'Чека гранаты'], ['bounce', 'Отскок гранаты'], ['empty', 'Пустой магазин'],
+for (const [n, l] of [['knife_swing', 'Взмах ножа'], ['knife_stab', 'Выпад ножом'], ['knife_hit', 'Нож в теле'], ['knife_scrape', 'Нож по стене'], ['knife_draw', 'Нож из ножен'], ['pin', 'Чека гранаты'], ['bounce', 'Отскок гранаты'], ['empty', 'Пустой магазин'],
   ['pickup', 'Подбор'], ['gunpick', 'Подбор оружия'], ['power', 'Усиление'], ['door', 'Дверь'], ['pad', 'Прыжковая площадка'], ['lift', 'Лифт']]) group(g, n, l);
 </script>
 </body>

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { MAPS, WEAPONS, WEAPON_ORDER, POWERUPS, PLAYER, liftBox, liftTop, liftTrip, leafBox, fxBits } from '../public/map.js';
 import { hitWorld, stepPlayer } from '../public/physics.js';
 import { SKINS, SKIN, skinsOf, skinFor } from '../public/skins.js';
+import { WEAPON_SKINS, SKINNED, weaponSkin, readWeaponSkins, packWeaponSkins, unpackWeaponSkins } from '../public/weapon-skins.js';
 import { buildNav } from '../nav.js';
 
 const solidsOf = (M) => M.boxes.concat((M.lifts || []).map(liftBox));
@@ -147,4 +148,28 @@ test('skins: both sides have characters, with their model and portrait files', a
   assert.equal(skinFor('kz', 0).side, 0, 'a character of the other side is replaced');
   assert.equal(skinFor('no-such', 1).side, 1);
   assert.equal(skinFor(undefined).side, 0);
+});
+
+test('weapon finishes: every one has its files, and a choice survives the trip through the server', async () => {
+  const fs = await import('node:fs');
+  const pub = new URL('../public/', import.meta.url);
+  for (const w of SKINNED) {
+    assert.ok(WEAPONS[w], `${w} is a weapon`);
+    assert.equal(new Set(WEAPON_SKINS[w].map((s) => s.id)).size, WEAPON_SKINS[w].length);
+    assert.ok(fs.existsSync(new URL(`ui/wskin-${w}.jpg`, pub)), `the menu picture of the standard ${w} is missing`);
+    for (const s of WEAPON_SKINS[w]) {
+      assert.ok(s.name && /^[a-z]+$/.test(s.id), `${w} ${s.id}`); // ids travel joined by commas
+      const base = `models/skins/${w}-${s.id}`;
+      const files = w === 'knife' ? [`${base}.glb`, `${base}-low.glb`] : [`${base}.webp`, `${base}-orm.webp`, `${base}-low.webp`, `${base}-orm-low.webp`];
+      for (const f of [...files, `ui/wskin-${w}-${s.id}.jpg`]) assert.ok(fs.existsSync(new URL(f, pub)), `${f} is missing`);
+    }
+  }
+  const mine = { rifle: 'orda', sniper: '', knife: 'qanjar' };
+  assert.deepEqual(unpackWeaponSkins(packWeaponSkins(readWeaponSkins(mine))), mine);
+  // anything else a browser may send becomes the standard look
+  for (const bad of [undefined, null, 7, 'orda', [], { rifle: 'no-such', sniper: 'orda', knife: { length: 1e9 } }]) {
+    assert.deepEqual(readWeaponSkins(bad), { rifle: '', sniper: '', knife: '' });
+  }
+  assert.deepEqual(unpackWeaponSkins(undefined), { rifle: '', sniper: '', knife: '' });
+  assert.equal(weaponSkin('rifle', 'qanjar'), undefined, 'a finish of another weapon');
 });

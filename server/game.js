@@ -6,6 +6,7 @@ import { MAPS, PLAYER, WEAPONS, NET, leafBox, fxBits, liftBox } from '../public/
 import { stepNade, hitWorld } from '../public/physics.js';
 import { createMoveCheck } from '../guard.js';
 import { ROUND_MS, BREAK_MS, r2, logError } from './common.js';
+import { packWeaponSkins } from '../public/weapon-skins.js';
 import { installCombat } from './combat.js';
 import { installWorld } from './world.js';
 import { installBots } from './bots.js';
@@ -157,7 +158,7 @@ function infoOf(p, now) {
   const ch = charOf(p);
   return {
     n: p.name, w: p.w, hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, r: Math.round(p.rtt),
-    c: p.c ? 1 : 0, b: p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
+    c: p.c ? 1 : 0, b: p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', wk: packWeaponSkins(p.wsk), tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
   };
 }
 let sentTl = null, sentSc = null; // the round clock and team score as last sent

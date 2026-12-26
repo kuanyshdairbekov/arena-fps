@@ -32,7 +32,7 @@ function switchTo(w) {
   if (w === 'grenade' && me.nades <= 0) return;
   me.prevW = me.w;
   me.w = w;
-  me.reloading = false; cancelReload(); play('draw', { vol: 0.5 });
+  me.reloading = false; cancelReload(); play(w === 'knife' ? 'knife_draw' : 'draw', { vol: 0.5 });
   me.switchEnd = performance.now() + 350;
   if (WEAPONS[w].type !== 'gun') shared.aiming = false;
   shared.semiLatch = true;
@@ -200,7 +200,7 @@ function melee(heavy, now) {
   me.swings = !heavy && now - (me.swungAt || 0) < 1100 ? me.swings + 1 : 0;
   me.swungAt = now;
   const sw = me.sw = { kind: swingKind(heavy, me.swings), t: 0 };
-  setTimeout(() => play('knife_swing', { vol: 0.7 }), heavy ? 130 : 40);
+  setTimeout(() => play(heavy ? 'knife_stab' : 'knife_swing', { vol: 0.7 }), heavy ? 130 : 40);
   sendMsg({ t: 'melee', heavy, n: me.swings & 1 });
   // the blade scrapes whatever solid thing is in front of it at the moment of contact
   setTimeout(() => {
@@ -211,7 +211,7 @@ function melee(heavy, now) {
     const hit = raycaster.intersectObjects(worldMeshes, true)[0];
     if (!hit) return;
     shared.shake = Math.max(shared.shake, 0.25);
-    play('knife_hit', { vol: 0.3, rate: 1.7 });
+    play('knife_scrape', { vol: 0.5 });
     puff(hit.point.clone().addScaledVector(aimDir(), -0.05), 0xcfc4b4, { t: 0.5, max: 0.5, base: 0.08, grow: 1.5, op: 0.5, off: new THREE.Vector3(0, 0.2, 0) });
   }, heavy ? def.heavyHitMs : def.hitMs);
 }

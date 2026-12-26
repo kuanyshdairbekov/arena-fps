@@ -11,7 +11,7 @@ import { shared, late } from './state.js';
 import { me, LOADOUT, refillAmmo } from './player.js';
 import { ui, choice, MAP_LABEL, syncSetup, myHands, flashScreen, pendingBots } from './ui.js';
 import { LIFTS, setDoor, liftStart } from './world.js';
-import { remotes, TEAM_CSS, TEAM_NAME, makeRemote, endDeathCam, pushOn, removeRemote } from './remotes.js';
+import { remotes, TEAM_CSS, TEAM_NAME, makeRemote, wearFinishes, endDeathCam, pushOn, removeRemote } from './remotes.js';
 import {
   tracer, puff, blastFx, rocketObjs, localRockets, addRocket, dropRocket, nadeObjs, localNades, addNade, dropNade,
   syncNades,
@@ -55,7 +55,7 @@ function connect(back = false) {
   if (back) tryTimer = setTimeout(() => { if (ws === sock && sock.readyState !== 1) dropped(); }, TRY_MS);
   sock.onopen = () => {
     lastHeard = performance.now();
-    sock.send(JSON.stringify({ t: 'join', name: shared.myName, ch: choice.chs, look: choice.look, team: back && shared.teamMode ? me.team ?? choice.team : choice.team, rk: netKey }));
+    sock.send(JSON.stringify({ t: 'join', name: shared.myName, ch: choice.chs, look: choice.look, wsk: choice.wsk, team: back && shared.teamMode ? me.team ?? choice.team : choice.team, rk: netKey }));
     ui.status.textContent = '';
   };
   sock.onclose = () => { if (ws === sock) dropped(); };
@@ -277,6 +277,7 @@ function onMessage(m) {
           if (old && (old.team !== p.tm || (p.ch && old.ch !== p.ch))) removeRemote(p.id);
         }
         const r = remotes.get(p.id) || makeRemote(p.id, p.n, !!p.b, p.ch, p.tm);
+        if (p.wk !== r.wk) wearFinishes(r, p.wk); // other finishes on the weapons
         if (!p.a && r.alive) r.deadT = 0; // a new death starts a new fall
         if (p.a && !r.alive) r.buf.length = 0; // appear at the spawn point, don't slide there from the body
         r.alive = p.a;
@@ -313,7 +314,7 @@ function onMessage(m) {
     case 'swing': {
       const p = posOf(m.id), r = remotes.get(m.id);
       if (r) r.sw = { kind: swingKind(m.h, m.n), t: 0 };
-      if (p) play('knife_swing', { at: p, vol: 0.7 });
+      if (p) play(m.h ? 'knife_stab' : 'knife_swing', { at: p, vol: 0.7 });
       break;
     }
     case 'throw': {

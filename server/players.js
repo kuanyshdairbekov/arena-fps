@@ -2,6 +2,7 @@
 import { MAPS, PLAYER, WEAPONS } from '../public/map.js';
 import { createGate } from '../guard.js';
 import { ROOM_MAX_PLAYERS, ids, ownKey, logError } from './common.js';
+import { readWeaponSkins } from '../public/weapon-skins.js';
 
 export function installPlayers(G) {
 const {
@@ -85,7 +86,7 @@ function connect(ws) {
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
         kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0, key,
+        team, chs: readChars(msg.ch), look: msg.look === 1 ? 1 : 0, wsk: readWeaponSkins(msg.wsk), key,
         full: true, // the first snapshot tells him everything about everybody
       };
       players.set(me.id, me);
@@ -137,6 +138,7 @@ function connect(ws) {
       case 'skin': // another character, picked in the pause menu
         me.chs = readChars(msg.ch);
         me.look = msg.look === 1 ? 1 : 0;
+        if (msg.wsk !== undefined) me.wsk = readWeaponSkins(msg.wsk); // and other finishes on the weapons
         break;
       // Friends in a room move to another map or mode together and keep their code
       case 'roomset':

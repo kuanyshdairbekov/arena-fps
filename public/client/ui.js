@@ -2,6 +2,7 @@
 import { MAP } from '../map.js';
 import { room } from '../room.js';
 import { SKINS, SKIN, skinFor } from '../skins.js';
+import { WEAPON_SKINS, SKINNED, readWeaponSkins } from '../weapon-skins.js';
 import { applyHands } from '../people.js';
 import { shared, late } from './state.js';
 import { me } from './player.js';
@@ -32,6 +33,8 @@ const choice = {
     const f = localStorage.getItem('arena-skin') === 'f'; // the choice made before there were skins
     return [0, 1].map((s) => skinFor(saved[s] || (f ? ['gang-f', 'police-f'][s] : undefined), s).id);
   })(),
+  // the finish on each weapon that has finishes ('' = standard)
+  wsk: (() => { try { return readWeaponSkins(JSON.parse(localStorage.getItem('arena-wskins'))); } catch { return readWeaponSkins(); } })(),
   look: ['0', '1'].includes(localStorage.getItem('arena-look')) ? Number(localStorage.getItem('arena-look')) : Math.random() < 0.5 ? 0 : 1,
 };
 // The same rows work before joining (choices are remembered) and in the pause menu, where nothing
@@ -126,10 +129,27 @@ $('char-seg').addEventListener('click', (e) => {
   localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
   if (choice.mode !== 'tdm') { choice.look = s; localStorage.setItem('arena-look', s); }
   if (me.id) { // already in a match: the others see the new character at once
-    late.sendMsg({ t: 'skin', ch: choice.chs, look: choice.look });
+    late.sendMsg({ t: 'skin', ch: choice.chs, look: choice.look, wsk: choice.wsk });
     myHands();
   }
   syncSetup();
+});
+// Finishes of the weapons: one row of pictures per weapon, the first is the standard look
+const WEAPON_LABEL = { rifle: 'Автомат', sniper: 'Снайперка', knife: 'Нож' };
+$('wskin-seg').innerHTML = SKINNED.map((w) => `<div class="wgroup"><span>${WEAPON_LABEL[w]}</span><div class="seg" data-w="${w}">${
+  [{ id: '', name: 'Стандарт' }, ...WEAPON_SKINS[w]].map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/wskin-${w}${s.id && '-'}${s.id}.jpg)"><b>${s.name}</b></button>`).join('')}</div></div>`).join('');
+function syncFinishes() {
+  for (const b of $('wskin-seg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === choice.wsk[b.parentElement.dataset.w]);
+}
+syncFinishes();
+$('wskin-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  choice.wsk[b.parentElement.dataset.w] = b.dataset.v;
+  localStorage.setItem('arena-wskins', JSON.stringify(choice.wsk));
+  syncFinishes();
+  late.dressMine?.(); // in my hands at once; the others see it with the next snapshot
+  if (me.id) late.sendMsg({ t: 'skin', ch: choice.chs, look: choice.look, wsk: choice.wsk });
 });
 ui.name.value = localStorage.getItem('arena-name') || '';
 
