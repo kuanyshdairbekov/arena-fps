@@ -18,6 +18,7 @@ export const ACTIONS = [
   { id: 'nade', label: 'Удерживать: граната с прицелом', code: 'KeyG' },
   { id: 'use', label: 'Открыть или закрыть дверь', code: 'KeyE' },
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
+  { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },
   { id: 'slot2', label: 'Дробовик', code: 'Digit2' },
   { id: 'slot3', label: 'Снайперка', code: 'Digit3' },
@@ -103,7 +104,7 @@ export function keyName(code) {
 // ---------- The form in the menu ----------
 const GROUPS = [
   ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch']],
-  ['Бой', ['fire', 'aim', 'reload', 'nade', 'lastWeapon']],
+  ['Бой', ['fire', 'aim', 'reload', 'nade', 'lastWeapon', 'inspect']],
   ['Оружие', ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7']],
   ['Прочее', ['use', 'score']],
 ];

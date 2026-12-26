@@ -12,7 +12,7 @@ import { $, ui, choice, syncSetup, pendingBots } from './ui.js';
 import { renderer, camera } from './scene.js';
 import { esc } from './feedback.js';
 import { ws, retry, serverUrl, connect, sendMsg } from './net.js';
-import { switchTo, cycleWeapon, startReload, useDoor, cancelNade, quickNadeDown, quickNadeUp, secondary } from './weapons.js';
+import { switchTo, cycleWeapon, startReload, useDoor, cancelNade, quickNadeDown, quickNadeUp, secondary, inspect } from './weapons.js';
 
 // ================= Input =================
 const canvas = renderer.domElement;
@@ -136,6 +136,7 @@ function pressInput(code, repeat) {
   else if (a === 'reload') startReload();
   else if (a === 'nade') { if (!repeat) quickNadeDown(); }
   else if (a === 'use') { if (!repeat) useDoor(); }
+  else if (a === 'inspect') { if (!repeat) inspect(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);
   else if (a === 'score') shared.scoreboardOpen = true;
   else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
@@ -182,6 +183,7 @@ const actions = {
   nadeUp: () => quickNadeUp(),
   crouch: () => { me.crouchToggle = !me.crouchToggle; return me.crouchToggle; },
   use: () => useDoor(),
+  inspect: () => inspect(),
   score: () => { shared.scoreboardOpen = !shared.scoreboardOpen; return shared.scoreboardOpen; },
   next: () => cycleWeapon(1),
   pause: () => showMenu(),
@@ -191,7 +193,7 @@ info.gyro = gyroStatus;
 onChange(() => { if (IS_TOUCH) enableGyro(); });
 // The same actions from a gamepad; the triggers are held, not tapped
 const padActions = {
-  jump: actions.jump, reload: actions.reload, use: actions.use,
+  jump: actions.jump, reload: actions.reload, use: actions.use, inspect: actions.inspect,
   crouch: () => { if (shared.playing) actions.crouch(); },
   next: () => { if (shared.playing) cycleWeapon(1); }, prev: () => { if (shared.playing) cycleWeapon(-1); },
   aim: (down) => { if (shared.playing) secondary(down); },

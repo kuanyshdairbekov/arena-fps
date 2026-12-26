@@ -11,7 +11,7 @@ export const pad = {
 };
 
 // button index -> action (standard mapping)
-const BUTTONS = { 0: 'jump', 1: 'crouch', 2: 'reload', 3: 'next', 4: 'nade', 5: 'fire', 6: 'aim', 7: 'fire', 8: 'score', 9: 'pause', 12: 'use', 13: 'prev', 14: 'prev', 15: 'next' };
+const BUTTONS = { 0: 'jump', 1: 'crouch', 2: 'reload', 3: 'next', 4: 'nade', 5: 'fire', 6: 'aim', 7: 'fire', 8: 'score', 9: 'pause', 12: 'use', 13: 'inspect', 14: 'prev', 15: 'next' };
 const DEAD = 0.16;
 const stick = (x, y) => {
   const m = Math.hypot(x, y);
