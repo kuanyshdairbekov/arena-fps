@@ -4,6 +4,8 @@ import { room } from '../room.js';
 import { SKINS, SKIN, skinFor } from '../skins.js';
 import { WEAPON_SKINS, SKINNED, readWeaponSkins } from '../weapon-skins.js';
 import { applyHands } from '../people.js';
+import { rewardFor } from '../progress.js';
+import { canWear, proof, onProgress, showReward } from './profile.js';
 import { shared, late } from './state.js';
 import { me } from './player.js';
 
@@ -56,6 +58,7 @@ function syncSetup() {
     const s = SKIN[b.dataset.v].side;
     b.style.display = tdm && side >= 0 && s !== side ? 'none' : '';
     b.classList.toggle('on', b.dataset.v === choice.chs[s] && (side < 0 || s === side));
+    b.classList.toggle('lock', !canWear('char', null, b.dataset.v));
   }
   $('char-note').textContent = tdm && side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте' : '';
   const inGame = !!me.id, moving = inGame && (shared.pickedMap !== MAP.id || (choice.mode === 'tdm') !== shared.teamMode);
@@ -118,18 +121,30 @@ $('apply').onclick = () => {
 bindSeg('mode-seg', 'mode', 'arena-mode');
 bindSeg('team-seg', 'team', 'arena-team', Number);
 // The character I wear right now, and first-person hands to match
+// What is not opened yet (public/progress.js) carries a lock and the level or task that opens it
+const lockTag = (kind, w, id) => { const r = rewardFor(kind, w, id); return r ? `<u>${r.level ? `Ур. ${r.level}` : 'Задание'}</u>` : ''; };
+const skinMsg = () => ({ t: 'skin', ch: choice.chs, look: choice.look, wsk: choice.wsk, ...proof() });
+// Choices that are not open (any more: the test switch was turned off) go back to the standard ones
+function keepOpen() {
+  let changed = false;
+  choice.chs.forEach((id, s) => { if (!canWear('char', null, id)) { choice.chs[s] = skinFor(undefined, s).id; changed = true; } });
+  for (const w of SKINNED) if (choice.wsk[w] && !canWear('wskin', w, choice.wsk[w])) { choice.wsk[w] = ''; changed = true; }
+  return changed;
+}
+keepOpen();
 const myChar = () => SKIN[choice.chs[shared.teamMode ? me.team ?? 0 : choice.look]];
 function myHands() { const c = myChar(); applyHands(me.id, c.f ? 'f' : 'm', c.side, c.hands); }
-$('char-seg').innerHTML = SKINS.map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b></button>`).join('');
+$('char-seg').innerHTML = SKINS.map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b>${lockTag('char', null, s.id)}</button>`).join('');
 $('char-seg').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.classList.contains('lock')) { showReward('char', null, b.dataset.v); return; }
   const s = SKIN[b.dataset.v].side;
   choice.chs[s] = b.dataset.v;
   localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
   if (choice.mode !== 'tdm') { choice.look = s; localStorage.setItem('arena-look', s); }
   if (me.id) { // already in a match: the others see the new character at once
-    late.sendMsg({ t: 'skin', ch: choice.chs, look: choice.look, wsk: choice.wsk });
+    late.sendMsg(skinMsg());
     myHands();
   }
   syncSetup();
@@ -137,19 +152,35 @@ $('char-seg').addEventListener('click', (e) => {
 // Finishes of the weapons: one row of pictures per weapon, the first is the standard look
 const WEAPON_LABEL = { rifle: 'Автомат', sniper: 'Снайперка', knife: 'Нож' };
 $('wskin-seg').innerHTML = SKINNED.map((w) => `<div class="wgroup"><span>${WEAPON_LABEL[w]}</span><div class="seg" data-w="${w}">${
-  [{ id: '', name: 'Стандарт' }, ...WEAPON_SKINS[w]].map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/wskin-${w}${s.id && '-'}${s.id}.jpg)"><b>${s.name}</b></button>`).join('')}</div></div>`).join('');
+  [{ id: '', name: 'Стандарт' }, ...WEAPON_SKINS[w]].map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/wskin-${w}${s.id && '-'}${s.id}.jpg)"><b>${s.name}</b>${lockTag('wskin', w, s.id)}</button>`).join('')}</div></div>`).join('');
 function syncFinishes() {
-  for (const b of $('wskin-seg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === choice.wsk[b.parentElement.dataset.w]);
+  for (const b of $('wskin-seg').querySelectorAll('button')) {
+    b.classList.toggle('on', b.dataset.v === choice.wsk[b.parentElement.dataset.w]);
+    b.classList.toggle('lock', !canWear('wskin', b.parentElement.dataset.w, b.dataset.v));
+  }
 }
 syncFinishes();
 $('wskin-seg').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.classList.contains('lock')) { showReward('wskin', b.parentElement.dataset.w, b.dataset.v); return; }
   choice.wsk[b.parentElement.dataset.w] = b.dataset.v;
   localStorage.setItem('arena-wskins', JSON.stringify(choice.wsk));
   syncFinishes();
   late.dressMine?.(); // in my hands at once; the others see it with the next snapshot
-  if (me.id) late.sendMsg({ t: 'skin', ch: choice.chs, look: choice.look, wsk: choice.wsk });
+  if (me.id) late.sendMsg(skinMsg());
+});
+// A new level, a finished task or the test switch: the locks are drawn again; what closed is taken off
+onProgress(() => {
+  const changed = keepOpen();
+  if (changed) {
+    localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
+    localStorage.setItem('arena-wskins', JSON.stringify(choice.wsk));
+    late.dressMine?.();
+  }
+  if (me.id) { late.sendMsg(skinMsg()); if (changed) myHands(); }
+  syncFinishes();
+  syncSetup();
 });
 ui.name.value = localStorage.getItem('arena-name') || '';
 
