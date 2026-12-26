@@ -22,7 +22,7 @@ const DESERT = {
 // The Fort: brick, stone and iron from the same shelves
 const FORT = {
   paving: 'hf_flagstone', brick: 'brick_wall_001', stone: 'hf_fortstone', plaster: 'white_plaster_rough_01',
-  planks: 'weathered_planks', crate: 'hf_crate', metal: 'hf_steel', grass: 'leafy_grass', tiles: 'floor_tiles_06', asphalt: 'asphalt_02', sandbag: 'hf_sandbags',
+  planks: 'weathered_planks', crate: 'hf_crate', metal: 'hf_steel', grass: 'leafy_grass', tiles: 'hf_slabs', asphalt: 'asphalt_02', sandbag: 'hf_sandbags',
 };
 // The Tower (an office): the usual names stand for office surfaces. paving = polished concrete floor,
 // stone = wall concrete, tiles = ceiling tiles, parquet = walnut slats, asphalt = carpet
@@ -99,8 +99,16 @@ function drawCasement(g, s, normal) {
   g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x0, y0 + s * 0.018, w, s * 0.02); g.fillStyle = '#cfc7b5'; g.fillRect(x0 - s * 0.075, y1, w + s * 0.15, s * 0.035); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x0 - s * 0.07, y1 + s * 0.035, w + s * 0.14, s * 0.03);
 }
 
+// The old maps' ground and walls change material in patches (look.js): which kinds do, the picture
+// that shows through, and [threshold (lower = more), repeats per metre, brightness, edge break-up].
+const MIX = {
+  villa: { A: { kinds: ['grass'], file: 'hf_earth', cfg: [0.53, 1 / 3.2, 1.0, 0.25] }, B: { kinds: ['brick'], file: 'hf_stucco', cfg: [0.67, 1 / 3, 0.95, 0.2] } },
+  desert: { A: { kinds: ['sand'], file: 'hf_dune', cfg: [0.47, 1 / 3.5, 0.95, 0.2] }, B: { kinds: ['sandstone'], file: 'hf_ochre', cfg: [0.54, 1 / 3, 0.9, 0.25] } },
+  fort: { A: { kinds: ['paving'], file: 'hf_mossfloor', cfg: [0.47, 1 / 3, 1.0, 0.3] }, B: { kinds: ['stone'], file: 'hf_mosswall', cfg: [0.5, 1 / 2.6, 1.1, 0.3] } },
+};
+
 // set: a map's own surfaces, { kinds, tint, gain, scale } (MAP.photo, see map-baikonur.js)
-export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false, metro = false, ski = false, set = null } = {}) {
+export async function loadPhoto(renderer, { low = false, villa = false, fort = false, office = false, metro = false, ski = false, set = null, mix = null } = {}) {
   const SETS = set ? set.kinds : ski ? SKI : metro ? METRO : office ? OFFICE : fort ? FORT : villa ? VILLA : DESERT;
   if (office) Object.assign(PHOTO_SCALE, OFFICE_SCALE);
   if (metro) Object.assign(PHOTO_SCALE, METRO_SCALE);
@@ -141,6 +149,11 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
     maps[villa ? 'facade' : 'facadeDesert'] = { map: tex(mk(L.diff), true), normalMap: tex(mk(L.nor, true)), arm: maps.plaster.arm };
   }
 
+  // the second pictures; a map without them simply has none
+  const mixSet = MIX[mix] || {}, mixOf = {}, mixes = [];
+  await Promise.all(Object.entries(mixSet).map(async ([slot, m]) => {
+    try { const t = tex(await img(`/textures/${m.file}_diff_1k.webp`), true); mixes.push([slot, t, m.cfg]); for (const k of m.kinds) mixOf[k] = slot; } catch (e) { console.warn('mix picture', m.file, e); }
+  }));
   const cache = new Map(), white = new THREE.Color(0xffffff);
   function material(kind, color, extra = {}) {
     if (!maps[kind]) return null;
@@ -150,7 +163,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
       cache.set(key, new THREE.MeshStandardMaterial({
         color: white.clone().lerp(new THREE.Color(color), set?.tint?.[kind] || (ski && SKI_TINT[kind]) || (metro && METRO_TINT[kind]) || (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar(set?.gain?.[kind] || (ski && SKI_GAIN[kind]) || (metro && METRO_GAIN[kind]) || (office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
-        roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world' }, ...extra,
+        roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world', ...(mixOf[kind] && { mix: mixOf[kind] }) }, ...extra,
       }));
     }
     return cache.get(key);
@@ -170,7 +183,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
   const env = pmrem.fromEquirectangular(sky).texture;
   pmrem.dispose(); sky.dispose();
   const sunAz = (bu - 0.5) * Math.PI * 2, sunEl = (bv - 0.5) * Math.PI;
-  return { material, env, sunAz, sunEl };
+  return { material, env, sunAz, sunEl, mixes };
 }
 
 // Soft dark bands where walls stand on the ground or on a roof: the light that does not reach
