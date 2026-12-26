@@ -2,7 +2,7 @@
 // Each part imports what it needs from the parts before it; see client/state.js for the two things
 // that go the other way.
 import * as THREE from 'three';
-import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET } from './map.js';
+import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, smokeBetween } from './map.js';
 import { punchOf, coneOf } from './ballistics.js';
 import { hitWorld, CROUCH } from './physics.js';
 import { settings } from './settings.js';
@@ -30,9 +30,10 @@ import {
 } from './client/remotes.js';
 import {
   sparkGeo, puffTex, debrisGeo, rocketTpl, stepRockets, updateFx, nadeTpl, stepNades, arcLine, arcMarker, arcDots,
-  updateArc,
+  updateArc, stepSmokes, smokes,
 } from './client/effects.js';
 import { pickupMeshes, animatePickups, damage } from './client/feedback.js';
+import { specCam, bombFrame } from './client/bomb.js';
 import { onMessage, netTick } from './client/net.js';
 import {
   switchTo, startReload, gunHeat, stance, useDoor, melee, quickNadeDown, quickNadeUp, weaponTick, aimAid, inspect,
@@ -70,7 +71,7 @@ function frame(tick) {
   }
 
   updateLifts();
-  if (me.alive) physics(dt, shared.playing);
+  if (me.alive) physics(dt, shared.playing && !shared.hold); // no walking while the round is being set up or the hands are on the bomb
   if (me.landed) play('land', { vol: Math.min(1, me.landed / 14) });
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
@@ -82,7 +83,10 @@ function frame(tick) {
   }
 
   // Camera
-  if (me.seq === 0) {
+  const watching = specCam(dt, now); // «Бомба»: out until the end of the round, looking over a teammate's shoulder
+  if (watching) {
+    // the camera is already where it should be
+  } else if (me.seq === 0) {
     const a = now / 9000, [r, h, tilt] = MAP.menuCam || [45, 22, -0.42]; // menu: slow orbit over the map
     camera.position.set(Math.sin(a) * r, h, Math.cos(a) * r * 0.9);
     me.yaw = a; me.pitch = tilt;
@@ -98,7 +102,7 @@ function frame(tick) {
     camera.position.y = Math.max(me.pos.y + 0.4, camera.position.y - dt * 2);
   }
   const sh = shared.shake * 0.03;
-  if (!(me.killed && !me.alive)) camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
+  if (!watching && !(me.killed && !me.alive)) camera.rotation.set(Math.max(-1.56, Math.min(1.56, me.pitch + me.punch[1])) + (Math.random() - 0.5) * sh, me.yaw + me.punch[0] + (Math.random() - 0.5) * sh, me.alive ? headRoll : 0);
   shared.shake = Math.max(0, shared.shake - dt * 2.5);
 
   const def = WEAPONS[me.w];
@@ -151,10 +155,13 @@ function frame(tick) {
     r.inAir = air;
     const strike = animateRemote(r, dt, near ? mx / dt : 0, near ? mz / dt : 0, air);
     showBoosts(r, now);
+    if (smokes.length && smokeBetween(smokes, camera.position.toArray(), [s.p[0], s.p[1] + 1.4, s.p[2]])) r.tag.visible = false; // no name over somebody behind smoke
     // Footsteps of other players give positional cues (crouching is silent)
     if (strike && near && !r.crouch) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
   }
   stepNades(dt);
+  stepSmokes(dt, now, camera.position);
+  bombFrame(now, dt);
   stepRockets(dt);
   animateDoors(dt);
   trees.animate(dt, now);
@@ -178,7 +185,7 @@ function frame(tick) {
   if (shared.composer) shared.composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, inspect, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { shared, damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, inspect, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

@@ -1,5 +1,5 @@
 // Bots: who they are, how they see, walk, aim and shoot.
-import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, stormSight } from '../public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, stormSight, smokeBetween } from '../public/map.js';
 import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
@@ -72,7 +72,7 @@ function addBot(diff) {
     id: ids.next++, ws: null, isBot: true, name,
     p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
     hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
-    kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
+    kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, sm: 0, fl: 0, na: false, fx: {}, has: null,
     team: teams ? smallerTeam() : 0, chs: [0, 1].map((s) => pick(skinsOf(s)).id), look: Math.random() < 0.5 ? 0 : 1, wsk: botWeaponSkins(),
     bot: { diff: DIFF[diff] ? diff : 'normal' },
   };
@@ -96,6 +96,7 @@ function botRespawn(b) {
     lastSeen: null, lastSeenAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeUntil: 0,
     ammo: WEAPONS[w].mag, reloadUntil: 0, nextShot: 0, nextSense: 0, burst: 4,
     stuckAt: Date.now() + 1000, stuckPos: b.p.slice(), stuck: 0, lastHurtBy: null, hurtAt: 0, idleUntil: 0,
+    blindUntil: 0, post: null, postKey: '',
   });
 }
 
@@ -133,10 +134,41 @@ function botPathTo(b, pos, now) {
   if (second && Math.abs(second.y - b.p[1]) < 0.3 && clearWalk(b.p, second.x, second.z)) B.pi = 1;
 }
 
+// ---- «Бомба»: where a bot wants to be, and what it does there ----
+// A place to stand near a point: a random spot of the graph within r of it, kept while `key` stays the same
+function postNear(b, key, at, r) {
+  const B = b.bot;
+  if (B.postKey === key && B.post) return B.post;
+  const near = G.nav.nodes.filter((n) => n.edges.length && Math.abs(n.y - at[1]) < 1.2 && Math.hypot(n.x - at[0], n.z - at[2]) <= r);
+  const n = near[Math.floor(Math.random() * near.length)];
+  B.postKey = key;
+  return (B.post = n ? [n.x, n.y, n.z] : at.slice());
+}
+// Returns { p, near, arrive } (go to p; within `near` of it stop and do `arrive`), or null to roam as usual
+function bombGoal(b, now) {
+  const S = G.B, SITES = BOMB_SITES[mapId].sites;
+  if (S.phase !== 'live') return null;
+  if (b.team === 0) {
+    if (S.planted) return { p: postNear(b, `guard${S.n}`, S.at, 9), near: 1 }; // stay around the bomb until it goes off
+    if (S.carrier === b.id) {
+      const p = postNear(b, `plant${S.n}`, SITES[S.goal], BOMB.siteR - 1.5);
+      return { p, near: 0.6, arrive: () => { if (b.bot.st.onGround) G.bombAct(b, 'plant', now); } };
+    }
+    if (!S.carrier && S.at) return { p: S.at, near: 0.3 }; // the bomb lies on the floor: pick it up
+    return { p: postNear(b, `escort${S.n}`, SITES[S.goal], 8), near: 1 };
+  }
+  if (S.planted) return { p: S.at, near: 1.1, arrive: () => G.bombAct(b, 'defuse', now) };
+  // defenders split between the points and change places now and then
+  const turn = Math.floor((now + b.id * 7919) / 25000), site = (b.id + turn) % SITES.length;
+  return { p: postNear(b, `hold${S.n}-${turn}`, SITES[site], 9), near: 1 };
+}
+
 function botTick(b, now, dt) {
   const B = b.bot, D = DIFF[B.diff];
   if (!b.alive) return;
+  if (G.bombBusy()) { recordHistory(b, now); return; } // the sides stand at their bases before a round
   const eye = eyeOf(b);
+  const acting = G.B.act?.id === b.id; // setting the bomb or taking it apart: stands still
 
   // ---- perception (10 Hz): nearest visible enemy, attackers are noticed from any side
   if (now >= B.nextSense) {
@@ -144,7 +176,7 @@ function botTick(b, now, dt) {
     const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
     let best = null, bestScore = Infinity;
     for (const v of players.values()) {
-      if (!enemies(v, b) || !v.alive) continue;
+      if (!enemies(v, b) || !v.alive || now < B.blindUntil) continue; // blinded by a flash: sees nobody
       const tp = [v.p[0], v.p[1] + (v.c ? 0.9 : 1.4), v.p[2]];
       const dx = tp[0] - eye[0], dz = tp[2] - eye[2];
       const dist = Math.hypot(dx, tp[1] - eye[1], dz);
@@ -153,7 +185,7 @@ function botTick(b, now, dt) {
       const hurt = B.lastHurtBy === v.id && now - B.hurtAt < 2500;
       const facing = (fx * dx + fz * dz) / Math.max(1e-6, Math.hypot(dx, dz));
       if (!hurt && dist > 6 && facing < D.fov) continue;
-      if (!lineOfSight(eye, tp)) continue;
+      if (!lineOfSight(eye, tp) || smokeBetween(G.smokes, eye, tp)) continue;
       const score = dist - (hurt ? 25 : 0) - (v.id === B.target ? 6 : 0);
       if (score < bestScore) { bestScore = score; best = v; }
     }
@@ -179,6 +211,8 @@ function botTick(b, now, dt) {
 
   // ---- movement intent
   let mx = 0, mz = 0, speedMul = 1;
+  const goal = G.B.on ? bombGoal(b, now) : null;
+  if (goal) goal.urgent = G.B.planted || G.B.carrier === b.id;
   const followPath = () => {
     if (!B.path) return false;
     let node = G.nav.nodes[B.path[B.pi]];
@@ -200,7 +234,7 @@ function botTick(b, now, dt) {
     mx = dx / d; mz = dz / d;
     return true;
   };
-  if (target && knife) {
+  if (acting) { /* stands still */ } else if (target && knife) {
     const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
     speedMul = 1.3; // people sprint with a knife too
     if (dist > 1.2) {
@@ -230,6 +264,13 @@ function botTick(b, now, dt) {
         if (clearWalk(b.p, b.p[0] + sx * 0.5, b.p[2] + sz * 0.5)) { mx = sx; mz = sz; B.strafe = -B.strafe; B.strafeUntil = now + 500 + Math.random() * 700; } else { mx = 0; mz = 0; }
       }
     }
+  } else if (goal && (goal.urgent || !(B.lastSeen && now - B.lastSeenAt < 2500))) {
+    // «Бомба»: to the point, to the bomb, or to a place to hold
+    const gd = Math.hypot(goal.p[0] - b.p[0], goal.p[2] - b.p[2]);
+    if (gd > goal.near || Math.abs(goal.p[1] - b.p[1]) > 1.2) {
+      if (!B.path) { B.nextPath = Math.min(B.nextPath, now + 250); botPathTo(b, goal.p, now); }
+      if (!followPath() && gd < 2.5 && clearWalk(b.p, goal.p[0], goal.p[2])) { mx = (goal.p[0] - b.p[0]) / (gd || 1); mz = (goal.p[2] - b.p[2]) / (gd || 1); } // the last step off the graph
+    } else { B.path = null; goal.arrive?.(); }
   } else if (B.lastSeen && now - B.lastSeenAt < 7000) {
     // Hunt: go where the enemy was last seen
     if (!B.path) botPathTo(b, B.lastSeen, now);

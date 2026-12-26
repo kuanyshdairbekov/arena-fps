@@ -69,7 +69,7 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
     for (const id of known.keys()) if (!remotes.has(id)) known.delete(id);
   }
 
-  function update(now, { teams, myTeam, foe }) {
+  function update(now, { teams, myTeam, foe, marks }) {
     const size = canvas.clientWidth;
     if (!size) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), px = Math.round(size * dpr);
@@ -120,6 +120,11 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
     const badge = (x, y, text, fill, ink) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, 7.2 * u, 0, 7); g.fill(); g.fillStyle = ink; g.font = `700 ${9.5 * u}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 0.6 * u); };
     { const n = [-sin * -1 * (R - 9 * u), -cos * (R - 9 * u)]; badge(n[0], n[1], 'С', 'rgba(8,14,18,0.9)', '#cfeee8'); }
     if (foe) { const [x, y] = rim(...at(foe.x, foe.z), 9 * u); badge(x, y, '⚑', foe.color, '#fff'); }
+    // marks: places worth knowing (the points of a bomb match, the bomb); they stay on the rim when far away
+    for (const m of marks || []) {
+      const [x, y] = rim(...at(m.x, m.z), 9 * u);
+      if (m.small) { g.fillStyle = m.color; g.strokeStyle = '#fff'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(x, y, 3.6 * u, 0, 7); g.fill(); g.stroke(); } else badge(x, y, m.text, m.color, '#111');
+    }
   }
   return { update, shot: (id, now) => { const r = remotes.get(id); if (r && r.alive && r.buf.length) mark(id, r, now); }, reset: () => known.clear(), known };
 }

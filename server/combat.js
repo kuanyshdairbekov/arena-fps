@@ -1,12 +1,12 @@
 // Fighting: line of sight, lag compensation, damage, guns, rockets, the knife and grenades.
-import { PLAYER, WEAPONS, NET, BOOST } from '../public/map.js';
+import { PLAYER, WEAPONS, NET, BOOST, BOMB, NADES, flashPower } from '../public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, traceWorld, hitBody, bulletDamage, MAX_HEAT } from '../public/ballistics.js';
 import { CROUCH, hitWorld } from '../public/physics.js';
 import { RESPAWN_MS, r2, ownKey } from './common.js';
 
 export function installCombat(G) {
-const { teams, players, nades, rockets, teamScore, SOLIDS, enemies, broadcast, spawn } = G;
-Object.assign(G, { lineOfSight, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver });
+const { teams, players, nades, rockets, smokes, teamScore, SOLIDS, enemies, send, broadcast, spawn } = G;
+Object.assign(G, { lineOfSight, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver, bombBlast });
 
 // ---------- geometry ----------
 // Ray vs AABB (slab method). Returns distance or Infinity.
@@ -104,6 +104,7 @@ function rewindTime(shooter, now) {
 function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
+  if (G.B.phase === 'freeze') return;
   if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
   if (victim.fx.shield > Date.now()) dmg *= BOOST.shield;
   const before = victim.hp;
@@ -115,9 +116,9 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
     victim.deaths++;
     if (attacker !== victim) {
       attacker.kills++;
-      if (teams) teamScore[attacker.team]++;
+      if (teams && !G.B.on) teamScore[attacker.team]++; // a bomb match counts rounds, not kills
       G.onKill(attacker, victim, w, head); // experience (server/progress.js)
-    } else attacker.kills = Math.max(0, attacker.kills - 1);
+    } else if (w !== 'bomb') attacker.kills = Math.max(0, attacker.kills - 1);
     broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
     if (G.race) G.raceKill(attacker, victim, w, Date.now());
     const seq = victim.seq;
@@ -305,9 +306,20 @@ function meleeHit(p, heavy, now) {
   applyDamage(best, p, dmg, 'knife', back, eye);
 }
 
+// The bomb of a bomb match went off: everybody near it is hurt, whatever their side, walls or not
+function bombBlast(at) {
+  for (const v of [...players.values()]) {
+    if (!v.alive) continue;
+    const dist = Math.hypot(v.p[0] - at[0], v.p[1] + 1 - at[1], v.p[2] - at[2]);
+    if (dist < BOMB.radius) { v.fx.shield = 0; applyDamage(v, v, BOMB.dmg * (1 - dist / BOMB.radius), 'bomb', false, at, 'chest'); }
+  }
+}
+
+// kd: which grenade ('smoke', 'flash'; anything else is the ordinary one)
 function handleNade(p, msg, now) {
   const def = WEAPONS.grenade;
-  if (!p.alive || p.nades <= 0) return;
+  const kind = msg.kd === 'smoke' || msg.kd === 'flash' ? msg.kd : 'he', stock = kind === 'smoke' ? 'sm' : kind === 'flash' ? 'fl' : 'nades';
+  if (!p.alive || !(p[stock] > 0)) return;
   if (!canFire(p, 'grenade', def.fireMs, now)) return;
   const o = msg.o, v = msg.v;
   if (!isVec(o) || !isVec(v)) return;
@@ -316,17 +328,39 @@ function handleNade(p, msg, now) {
   const speed = Math.hypot(...v);
   const maxSpeed = def.throwSpeed + 12;
   const vel = speed > maxSpeed ? v.map((c) => (c / speed) * maxSpeed) : v.slice();
-  p.nades--;
+  p[stock]--;
   const id = G.nextNade++;
-  nades.set(id, { id, owner: p.id, p: o.slice(), v: vel, explodeAt: now + def.fuseMs });
+  nades.set(id, { id, owner: p.id, kind, p: o.slice(), v: vel, explodeAt: now + (NADES[kind].fuseMs || def.fuseMs) });
   const k = Number.isFinite(msg.k) ? msg.k : undefined;
-  broadcast({ t: 'throw', id: p.id, n: id, p: o, v: vel, k });
+  broadcast({ t: 'throw', id: p.id, n: id, p: o, v: vel, k, kd: kind === 'he' ? undefined : kind });
 }
 
-function explode(n) {
+function explode(n, now = Date.now()) {
   const owner = players.get(n.owner);
+  if (n.kind === 'smoke') { // a cloud that stands where the grenade stopped
+    const p = n.p.map(r2);
+    smokes.push({ id: n.id, p, until: now + NADES.smoke.ms });
+    broadcast({ t: 'smoke', n: n.id, p, ms: NADES.smoke.ms });
+    return;
+  }
+  if (n.kind === 'flash') { flashOff(n, now); return; }
   broadcast({ t: 'boom', n: n.id, p: n.p });
   if (owner) blast(n.p, owner, WEAPONS.grenade, 'grenade', null);
+}
+// A flash blinds everybody who can see it go off, friends too: the closer and the more they look at it, the longer
+function flashOff(n, now) {
+  const at = [n.p[0], n.p[1] + 0.15, n.p[2]];
+  broadcast({ t: 'flash', n: n.id, p: n.p.map(r2) });
+  for (const v of players.values()) {
+    if (!v.alive) continue;
+    const eye = eyeOf(v), to = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]], dist = Math.hypot(...to);
+    if (dist > NADES.flash.radius || !lineOfSight(at, eye)) continue;
+    const cp = Math.cos(v.pitch), look = [-Math.sin(v.yaw) * cp, Math.sin(v.pitch), -Math.cos(v.yaw) * cp];
+    const k = flashPower(dist, dist < 0.5 ? 1 : (to[0] * look[0] + to[1] * look[1] + to[2] * look[2]) / dist);
+    if (k < 0.08) continue;
+    const ms = Math.round(NADES.flash.ms * k);
+    if (v.isBot) v.bot.blindUntil = now + ms; else send(v.ws, { t: 'blind', k: r2(k), ms });
+  }
 }
 
 // Splash damage around a point; walls shield. `direct` (a player hit by a rocket) takes full damage.

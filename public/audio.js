@@ -35,6 +35,9 @@ export const BANK = {
   pickup: [old('pickup'), 0.9], door: [old('door'), 1.2], pad: [old('pad'), 1], lift: [old('lift'), 3],
   power: [old('power'), 2], gunpick: [old('gunpick'), 0.6],
   killding: [one('killding'), 0.4], horn: [one('horn'), 1.4],
+  // «Бомба» and the smoke and flash grenades (made with ffmpeg from tones and noise, see README)
+  bomb_beep: [one('bomb_beep'), 0.12], bomb_arm: [one('bomb_arm'), 0.55], bomb_plant: [one('bomb_plant'), 0.8], bomb_defuse: [one('bomb_defuse'), 0.75],
+  smoke_hiss: [one('smoke_hiss'), 3.3], flash_bang: [one('flash_bang'), 1], flash_ring: [one('flash_ring'), 3.7],
   respawn: [one('respawn'), 0.8], heart: [one('heart'), 0.7],
   pain_m: [takes('pain_m', 3), 0.5], death_m: [takes('death_m', 2), 1.2],
   pain_f: [takes('pain_f', 4), 0.5], death_f: [takes('death_f', 3), 1.5],

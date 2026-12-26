@@ -1,0 +1,175 @@
+// «Бомба» ('bomb' matches): short rounds with one life. Террористы carry a bomb to one of two points
+// and set it; Спецназ stop them or take the bomb apart. A match is won by rounds (BOMB.wins).
+//
+// A round goes through phases:
+//   warm   one side has nobody: everybody walks around and comes back to life, nothing counts
+//   freeze the sides stand at their bases for a few seconds
+//   live   the fight; ends by time, by one side dying out, by the explosion or by the bomb taken apart
+//   over   a pause that shows who won the round
+import { BOMB, BOMB_SITES, SITE_NAME, siteAt } from '../public/map.js';
+import { hitWorld } from '../public/physics.js';
+
+export function installBomb(G) {
+const { mode, mapId, send, broadcast } = G;
+const on = mode === 'bomb';
+const SITES = BOMB_SITES[mapId].sites;
+// phase, when it ends, the round's number; who carries the bomb (0: nobody), where it lies or stands,
+// whether it is set, at which point and when it goes off; what somebody is doing with it right now
+const B = {
+  on, swap: on && !!BOMB_SITES[mapId].swap, phase: 'idle', until: 0, n: 0,
+  carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null, had: [0, 0], spawning: false, goal: 0,
+};
+G.B = B;
+Object.assign(G, { bombMatchStart, bombTick, bombAct, bombHello, bombClock, bombMaySpawn, bombBusy });
+if (!on) return;
+
+const all = () => [...G.players.values()];
+const side = (t) => all().filter((p) => p.team === t);
+const living = (t) => side(t).filter((p) => p.alive);
+const state = (now, extra) => ({
+  t: 'bomb', ph: B.phase, n: B.n, ms: Math.max(0, B.until - now), c: B.carrier, at: B.at, pl: B.planted ? 1 : 0,
+  site: B.site, boom: B.planted ? Math.max(0, B.boomAt - now) : undefined, ...extra,
+});
+const tell = (now, extra) => broadcast(state(now, extra));
+function bombHello(p, now) { send(p.ws, state(now)); }
+// Seconds on the clock at the top of the screen: the freeze, the round, or the bomb's fuse
+function bombClock(now) {
+  if (B.phase === 'live') return Math.max(0, Math.ceil(((B.planted ? B.boomAt : B.until) - now) / 1000));
+  return B.phase === 'freeze' ? Math.max(0, Math.ceil((B.until - now) / 1000)) : 0;
+}
+// One life a round: people come to life only when a round is set up (and freely while one side is empty)
+function bombMaySpawn() { return B.spawning || B.phase === 'warm' || B.phase === 'freeze' || B.phase === 'idle'; }
+// Nobody shoots while the sides stand at their bases
+function bombBusy() { return B.phase === 'freeze'; }
+
+function bombMatchStart(now) {
+  B.n = 0;
+  begin(now);
+}
+function clear() {
+  Object.assign(B, { carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null });
+  G.nades.clear(); G.rockets.clear();
+  G.clearSmokes();
+}
+// A new round: everybody back at their base, alive, and one of the terrorists gets the bomb
+function begin(now) {
+  clear();
+  if (!side(0).length || !side(1).length) {
+    B.phase = 'warm'; B.until = 0;
+    for (const p of all()) if (!p.alive) G.spawn(p);
+    tell(now);
+    return;
+  }
+  B.n++;
+  B.phase = 'freeze'; B.until = now + BOMB.freezeMs;
+  B.goal = Math.floor(Math.random() * SITES.length); // the point the terrorist bots go for this round
+  B.spawning = true;
+  for (const p of all()) G.spawn(p);
+  B.spawning = false;
+  const ts = living(0), people = ts.filter((p) => !p.isBot);
+  // a person rather than a bot, when there is one: carrying the bomb is the fun part
+  const from = people.length && Math.random() < 0.75 ? people : ts;
+  B.carrier = from[Math.floor(Math.random() * from.length)].id;
+  tell(now);
+}
+function over(now, team, why) {
+  if (B.phase !== 'live') return;
+  B.phase = 'over'; B.until = now + BOMB.overMs; B.act = null;
+  G.teamScore[team]++;
+  tell(now, { win: team, why });
+}
+
+// The bomb falls out of dead hands: it lies on the floor under them
+function drop(p) {
+  B.carrier = 0;
+  let [x, y, z] = p;
+  for (let i = 0; i < 400 && !hitWorld(G.SOLIDS, x, y - 0.05, z, 0.05); i++) y -= 0.05;
+  if (y < p[1] - 19) { // fell off the map: back to a living terrorist, or to the base
+    const t = living(0)[0];
+    if (t) { B.carrier = t.id; return; }
+    [x, y, z] = G.pickSpawn({ team: 0 });
+  }
+  B.at = [x, y, z].map((v) => Math.round(v * 100) / 100);
+}
+
+// Start or stop setting the bomb or taking it apart. kind: 'plant' | 'defuse' | 'stop'
+function bombAct(p, kind, now) {
+  if (kind === 'stop') { if (B.act?.id === p.id) { B.act = null; broadcast({ t: 'bact', id: p.id }); } return false; }
+  if (B.phase !== 'live' || !p.alive || B.act) return false;
+  if (kind === 'plant') {
+    if (p.team !== 0 || B.carrier !== p.id || B.planted || siteAt(mapId, p.p) < 0) return false;
+    if (!hitWorld(G.SOLIDS, p.p[0], p.p[1] - 0.3, p.p[2], 0.3)) return false; // not in the air
+  } else if (kind === 'defuse') {
+    if (p.team !== 1 || !B.planted || Math.hypot(p.p[0] - B.at[0], p.p[1] - B.at[1], p.p[2] - B.at[2]) > BOMB.reach) return false;
+  } else return false;
+  const ms = kind === 'plant' ? BOMB.plantMs : BOMB.defuseMs;
+  B.act = { id: p.id, kind, from: p.p.slice(), end: now + ms };
+  broadcast({ t: 'bact', id: p.id, k: kind, ms });
+  return true;
+}
+
+function bombTick(now) {
+  if (B.phase === 'idle') return;
+  if (B.phase === 'warm') { if (side(0).length && side(1).length) begin(now); return; }
+  if (B.phase === 'freeze') {
+    if (now < B.until) return;
+    B.phase = 'live'; B.until = now + BOMB.roundMs;
+    B.had = [living(0).length, living(1).length];
+    tell(now);
+    return;
+  }
+  if (B.phase === 'over') {
+    if (now < B.until) return;
+    if (Math.max(...G.teamScore) >= BOMB.wins) { B.phase = 'idle'; G.endRound(now); } else begin(now);
+    return;
+  }
+  // ---- live
+  const carrier = B.carrier && G.players.get(B.carrier);
+  if (B.carrier && (!carrier || !carrier.alive || carrier.team !== 0)) { drop(carrier ? carrier.p : B.last || SITES[0]); B.act = null; tell(now); }
+  else if (carrier) B.last = carrier.p.slice();
+  // a terrorist who walks over the bomb picks it up
+  if (!B.carrier && !B.planted && B.at) {
+    const t = living(0).find((p) => Math.hypot(p.p[0] - B.at[0], p.p[2] - B.at[2]) < 1.3 && Math.abs(p.p[1] - B.at[1]) < 1.4);
+    if (t) { B.carrier = t.id; B.at = null; tell(now); }
+  }
+  // setting it, taking it apart: stand still until the end
+  if (B.act) {
+    const p = G.players.get(B.act.id), a = B.act;
+    if (!p || !p.alive || Math.hypot(p.p[0] - a.from[0], p.p[1] - a.from[1], p.p[2] - a.from[2]) > BOMB.still) {
+      B.act = null; broadcast({ t: 'bact', id: a.id });
+    } else if (now >= a.end) {
+      B.act = null; broadcast({ t: 'bact', id: a.id });
+      if (a.kind === 'plant') {
+        Object.assign(B, { carrier: 0, planted: true, at: p.p.map((v) => Math.round(v * 100) / 100), site: siteAt(mapId, p.p), boomAt: now + BOMB.fuseMs });
+        G.bombXp(p, 'plant');
+        tell(now, { by: p.id });
+        broadcast({ t: 'chat', text: `${p.name} заложил бомбу на точке ${SITE_NAME[B.site] ?? ''}` });
+      } else {
+        B.planted = false;
+        G.bombXp(p, 'defuse');
+        over(now, 1, 'defuse');
+        broadcast({ t: 'chat', text: `${p.name} обезвредил бомбу` });
+        return;
+      }
+    }
+  }
+  if (B.planted) {
+    if (now >= B.boomAt) {
+      const at = B.at;
+      B.planted = false;
+      over(now, 0, 'boom');
+      broadcast({ t: 'bboom', p: at });
+      G.bombBlast(at);
+      return;
+    }
+    // with the bomb set, dead terrorists no longer end the round: the bomb has to be taken apart
+    if (B.had[1] && !living(1).length) over(now, 0, 'kill');
+    return;
+  }
+  const t = living(0).length, c = living(1).length;
+  if (B.had[1] && !c) over(now, 0, 'kill');        // (both sides dying at once goes to the terrorists, as with the bomb set)
+  else if (B.had[0] && !t) over(now, 1, 'kill');
+  else if (now >= B.until) over(now, 1, 'time');
+  else if (!side(0).length || !side(1).length) begin(now); // a whole side left the match
+}
+}

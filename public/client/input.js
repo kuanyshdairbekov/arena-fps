@@ -12,7 +12,7 @@ import { $, ui, choice, syncSetup, pendingBots } from './ui.js';
 import { renderer, camera } from './scene.js';
 import { esc } from './feedback.js';
 import { ws, retry, serverUrl, connect, sendMsg } from './net.js';
-import { switchTo, cycleWeapon, startReload, useDoor, cancelNade, quickNadeDown, quickNadeUp, secondary, inspect } from './weapons.js';
+import { switchTo, cycleWeapon, cycleNade, startReload, useKey, cancelNade, quickNadeDown, quickNadeUp, secondary, inspect } from './weapons.js';
 
 // ================= Input =================
 const canvas = renderer.domElement;
@@ -135,7 +135,8 @@ function pressInput(code, repeat) {
   else if (a === 'aim') { if (!repeat) secondary(true); }
   else if (a === 'reload') startReload();
   else if (a === 'nade') { if (!repeat) quickNadeDown(); }
-  else if (a === 'use') { if (!repeat) useDoor(); }
+  else if (a === 'use') { if (!repeat) useKey(true); }
+  else if (a === 'nadeKind') { if (!repeat) cycleNade(); }
   else if (a === 'inspect') { if (!repeat) inspect(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);
   else if (a === 'score') shared.scoreboardOpen = true;
@@ -153,6 +154,7 @@ function releaseInput(code) {
   if (a === 'fire') shared.mouseDown = false;
   else if (a === 'aim') secondary(false);
   else if (a === 'nade') quickNadeUp();
+  else if (a === 'use') useKey(false);
   else if (a === 'score') shared.scoreboardOpen = false;
   return !!a;
 }
@@ -182,7 +184,7 @@ const actions = {
   nadeDown: () => quickNadeDown(),
   nadeUp: () => quickNadeUp(),
   crouch: () => { me.crouchToggle = !me.crouchToggle; return me.crouchToggle; },
-  use: () => useDoor(),
+  use: () => useKey(true, true),
   inspect: () => inspect(),
   score: () => { shared.scoreboardOpen = !shared.scoreboardOpen; return shared.scoreboardOpen; },
   next: () => cycleWeapon(1),

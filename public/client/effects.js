@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { WEAPONS } from '../map.js';
 import { stepNade } from '../physics.js';
+import { NADES } from '../map.js';
+import { IS_TOUCH } from '../touch.js';
 import { play, bulletFx } from '../audio.js';
 import { rocketMesh, nadeMesh } from '../models.js';
 import { shared, late } from './state.js';
@@ -160,11 +162,23 @@ const localNades = new Map(); // my throw token -> same, until the server confir
 
 shared.nadeToken = 1;
 const nadeTpl = nadeMesh();
-function addNade(p, v) {
-  const mesh = nadeTpl.clone();
+// smoke and flash grenades are cans with a coloured band
+function canMesh(body, band) {
+  const g = new THREE.Group();
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.17, 12), new THREE.MeshStandardMaterial({ color: body, roughness: 0.6, metalness: 0.4 }));
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.035, 12), new THREE.MeshStandardMaterial({ color: band, roughness: 0.7 }));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.045, 8), new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.5, metalness: 0.6 }));
+  ring.position.y = 0.03; top.position.y = 0.105;
+  g.add(can, ring, top);
+  g.scale.setScalar(1.3);
+  return g;
+}
+const nadeTpls = { he: nadeTpl, smoke: canMesh(0x59645a, 0xe6e6e0), flash: canMesh(0xb9c0c9, 0x2f6fe0) };
+function addNade(p, v, kind = 'he') {
+  const mesh = (nadeTpls[kind] || nadeTpl).clone();
   mesh.position.fromArray(p);
   scene.add(mesh);
-  return { mesh, p: p.slice(), v: v.slice(), born: performance.now(), lastBounce: 0 };
+  return { mesh, p: p.slice(), v: v.slice(), born: performance.now(), lastBounce: 0, kind };
 }
 function dropNade(n) { scene.remove(n.mesh); }
 function stepNades(dt) {
@@ -187,13 +201,84 @@ function syncNades(list) {
   for (const s of list) {
     seen.add(s.id);
     let n = nadeObjs.get(s.id);
-    if (!n) { n = addNade(s.p, s.v || [0, 0, 0]); nadeObjs.set(s.id, n); continue; }
+    if (!n) { n = addNade(s.p, s.v || [0, 0, 0], s.kd); nadeObjs.set(s.id, n); continue; }
     const err = Math.hypot(n.p[0] - s.p[0], n.p[1] - s.p[1], n.p[2] - s.p[2]);
     if (err > 0.8 && s.v) { n.p = s.p.slice(); n.v = s.v.slice(); }
   }
   for (const [id, n] of nadeObjs) {
     if (!seen.has(id) && performance.now() - n.born > 500) { dropNade(n); nadeObjs.delete(id); }
   }
+}
+
+// ---- Smoke: a cloud that stands where the grenade stopped ----
+// Bots do not see through it (the server checks the same sphere), name tags and aim help neither.
+const smokes = []; // { id, p, born, until, group, bits }
+const smokeFx = document.getElementById('smokefx');
+function addSmoke(id, p, ms) {
+  if (smokes.some((s) => s.id === id)) return;
+  const R = NADES.smoke.radius, group = new THREE.Group(), bits = [];
+  for (let i = 0; i < (IS_TOUCH ? 13 : 20); i++) {
+    const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * R * 0.72, shade = 0.46 + Math.random() * 0.22;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: new THREE.Color(shade, shade, shade * 1.03), transparent: true, depthWrite: false, opacity: 0, rotation: Math.random() * 6.283 }));
+    s.position.set(Math.cos(a) * d, 0.5 + Math.random() * 2.6, Math.sin(a) * d);
+    s.scale.setScalar(R * (1.0 + Math.random() * 0.5));
+    s.renderOrder = 5;
+    group.add(s);
+    bits.push({ s, home: s.position.clone(), ph: Math.random() * 6.283, turn: (Math.random() - 0.5) * 0.25 });
+  }
+  group.position.fromArray(p);
+  scene.add(group);
+  const now = performance.now(), fresh = ms > NADES.smoke.ms - 2000;
+  smokes.push({ id, p, born: fresh ? now : now - 3000, until: now + ms, group, bits });
+  const n = nadeObjs.get(id); if (n) { dropNade(n); nadeObjs.delete(id); }
+  if (fresh) play('smoke_hiss', { at: p, vol: 1, maxDist: 45 });
+}
+function clearSmokes() {
+  for (const s of smokes) scene.remove(s.group);
+  smokes.length = 0;
+  smokeFx.style.opacity = 0;
+}
+const smokeAt = new THREE.Vector3(), bitAt = new THREE.Vector3();
+function stepSmokes(dt, now, eye) {
+  let inside = 0;
+  const R = NADES.smoke.radius;
+  for (let i = smokes.length - 1; i >= 0; i--) {
+    const c = smokes[i], left = c.until - now;
+    if (left <= 0) { scene.remove(c.group); smokes.splice(i, 1); continue; }
+    const k = Math.min(1, (now - c.born) / 1400) * Math.min(1, left / 3500), grow = 0.35 + 0.65 * Math.min(1, (now - c.born) / 1800);
+    c.group.scale.setScalar(grow);
+    for (const b of c.bits) {
+      b.s.position.set(b.home.x + Math.sin(now / 2300 + b.ph) * 0.35, b.home.y + Math.sin(now / 3100 + b.ph * 2) * 0.2, b.home.z + Math.cos(now / 2700 + b.ph) * 0.35);
+      b.s.material.rotation += b.turn * dt;
+      // a puff right in front of the eyes is not drawn: the grey over the screen stands in for it
+      const near = b.s.getWorldPosition(bitAt).distanceTo(eye);
+      const o = 0.8 * k * Math.max(0, Math.min(1, (near - 0.8) / 2.2));
+      b.s.material.opacity = o; b.s.visible = o > 0.02;
+    }
+    const d = smokeAt.set(c.p[0], c.p[1] + 1.2, c.p[2]).distanceTo(eye);
+    inside = Math.max(inside, k * Math.max(0, Math.min(1, (R * 0.95 - d) / (R * 0.45))));
+  }
+  const o = (inside * 0.93).toFixed(2);
+  if (smokeFx.style.opacity !== o) smokeFx.style.opacity = o;
+}
+
+// ---- Flash: a white screen and ringing ears for whoever saw it go off ----
+const blindFx = document.getElementById('blind');
+let blindTimer = 0;
+function flashFx(id, p) {
+  const n = nadeObjs.get(id); if (n) { dropNade(n); nadeObjs.delete(id); }
+  const at = new THREE.Vector3().fromArray(p);
+  puff(at, 0xffffff, { t: 0.25, max: 0.25, base: 1.2, grow: 14, op: 1 }, true);
+  puff(at, 0xdfe6ee, { t: 0.9, max: 0.9, base: 0.6, grow: 2.2, op: 0.5 });
+  play('flash_bang', { at: p, vol: 1.6, maxDist: 110 });
+}
+// k: 0 to 1, how badly; ms: for how long (the server works both out, see flashPower in map.js)
+function blind(k, ms) {
+  clearTimeout(blindTimer);
+  blindFx.style.transition = 'none';
+  blindFx.style.opacity = Math.min(1, k * 1.7);
+  play('flash_ring', { vol: Math.min(1, 0.3 + k) });
+  blindTimer = setTimeout(() => { blindFx.style.transition = `opacity ${(ms * 0.6 / 1000).toFixed(2)}s ease-in`; blindFx.style.opacity = 0; }, ms * 0.4);
 }
 
 // Throw preview: the arc the grenade will follow and where it lands
@@ -239,5 +324,5 @@ function updateArc(show) {
 export {
   sparkGeo, tracer, puffTex, puff, debrisGeo, blastFx, rocketObjs, localRockets, rocketTpl, addRocket, dropRocket,
   stepRockets, updateFx, nadeObjs, localNades, nadeTpl, addNade, dropNade, stepNades, syncNades, arcLine, arcMarker,
-  arcDots, updateArc,
+  arcDots, updateArc, smokes, addSmoke, clearSmokes, stepSmokes, flashFx, blind,
 };

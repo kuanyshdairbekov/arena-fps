@@ -92,10 +92,12 @@ function onRoundEnd(now, winner, rows) {
     send(p.ws, { t: 'xp', n: 0, why: 'sum', sum: p.roundXp, tok: signProgress(p.prof) });
   }
 }
+// «Бомба»: the bomb set or taken apart
+function bombXp(p, why) { award(p, why === 'plant' ? XP.plant : XP.defuse, [], why); }
 function onRoundStart(now) {
   for (const p of G.players.values()) { p.since = now; p.roundXp = 0; }
   for (const g of G.away.values()) { g.p.since = now; g.p.roundXp = 0; }
 }
 
-Object.assign(G, { wear, enroll, onKill, onRoundEnd, onRoundStart });
+Object.assign(G, { wear, enroll, onKill, onRoundEnd, onRoundStart, bombXp });
 }

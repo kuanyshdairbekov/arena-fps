@@ -1,5 +1,5 @@
 // The page around the game: menu elements, the choice of map, mode, side and character, small page helpers.
-import { MAP, MODES, MODE_NAME } from '../map.js';
+import { MAP, MODES, MODE_NAME, BOMB, BOMB_SITES, teamsIn } from '../map.js';
 import { room } from '../room.js';
 import { SKINS, SKIN, skinFor } from '../skins.js';
 import { WEAPON_SKINS, SKINNED, readWeaponSkins } from '../weapon-skins.js';
@@ -49,12 +49,14 @@ const segs = [];
 shared.pickedMap = MAP.id;
 function syncSetup() {
   for (const f of segs) f();
-  ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
-  $('mode-note').textContent = choice.mode === 'gun' ? 'За каждые два убийства новое оружие: автомат, дробовик, гранатомёт, снайперка, пистолет. Последний шаг нож: одно убийство ножом, и вы победили. Удар ножом отнимает у врага уровень.' : '';
+  ui.teamRow.style.display = teamsIn(choice.mode) ? '' : 'none';
+  $('mode-note').textContent = choice.mode === 'gun' ? 'За каждые два убийства новое оружие: автомат, дробовик, гранатомёт, снайперка, пистолет. Последний шаг нож: одно убийство ножом, и вы победили. Удар ножом отнимает у врага уровень.'
+    : choice.mode === 'bomb' ? `Раунды с одной жизнью. Террористы несут бомбу на точку A или B и закладывают её, спецназ мешает или обезвреживает. Матч до ${BOMB.wins} побед в раундах.` : '';
   const tb = $('team-seg').querySelectorAll('button');
-  (SIDES_OF[shared.pickedMap] || SIDES_OF.desert).forEach((where, i) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${where}`; });
+  const swap = choice.mode === 'bomb' && BOMB_SITES[shared.pickedMap]?.swap; // there the sides start at each other's bases
+  (SIDES_OF[shared.pickedMap] || SIDES_OF.desert).forEach((where, i, all) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${swap ? all[1 - i] : where}`; });
   // characters: any of the four without teams; with teams only those of the chosen side
-  const tdm = choice.mode === 'tdm', side = tdm ? choice.team : choice.look;
+  const tdm = teamsIn(choice.mode), side = tdm ? choice.team : choice.look;
   for (const b of $('char-seg').querySelectorAll('button')) {
     const s = SKIN[b.dataset.v].side;
     b.style.display = tdm && side >= 0 && s !== side ? 'none' : '';
@@ -112,7 +114,7 @@ $('apply').onclick = () => {
     return;
   }
   localStorage.setItem('arena-mode', choice.mode);
-  if (choice.mode === 'tdm') localStorage.setItem('arena-team', choice.team);
+  if (teamsIn(choice.mode)) localStorage.setItem('arena-team', choice.team);
   // someone who played with bots and nobody else gets the same number of bots over there
   const nb = shared.lastSnap.filter((p) => p.b).length;
   if (nb && shared.lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
@@ -146,7 +148,7 @@ $('char-seg').addEventListener('click', (e) => {
   const s = SKIN[b.dataset.v].side;
   choice.chs[s] = b.dataset.v;
   localStorage.setItem('arena-chars', JSON.stringify(choice.chs));
-  if (choice.mode !== 'tdm') { choice.look = s; localStorage.setItem('arena-look', s); }
+  if (!teamsIn(choice.mode)) { choice.look = s; localStorage.setItem('arena-look', s); }
   if (me.id) { // already in a match: the others see the new character at once
     late.sendMsg(skinMsg());
     myHands();

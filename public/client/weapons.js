@@ -1,6 +1,6 @@
 // The player's weapons: firing, reloading, switching, the knife, grenades, doors, the end-of-round screen.
 import * as THREE from 'three';
-import { WEAPONS, WEAPON_ORDER, GUN_RACE } from '../map.js';
+import { WEAPONS, WEAPON_ORDER, GUN_RACE, NADES, teamsIn, smokeBetween } from '../map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT } from '../ballistics.js';
 import { CROUCH } from '../physics.js';
 import { settings } from '../settings.js';
@@ -11,14 +11,15 @@ import { aimHelp } from '../assist.js';
 import { swingKind } from '../knife.js';
 import { canInspect } from '../inspect.js';
 import { shared, late } from './state.js';
-import { me, owns } from './player.js';
+import { me, owns, NADE_STOCK, nadesOf, nadesAll, nextNadeKind, keepNadeKind } from './player.js';
 import { ui, setText } from './ui.js';
 import { camera } from './scene.js';
 import { solids, worldMeshes, nearDoor } from './world.js';
 import { viewmodels, flash, flashLight } from './viewmodel.js';
 import { remotes, TEAM_CSS, TEAM_NAME } from './remotes.js';
-import { tracer, puff, localRockets, addRocket, localNades, addNade } from './effects.js';
-import { esc, whoOf } from './feedback.js';
+import { tracer, puff, localRockets, addRocket, localNades, addNade, smokes } from './effects.js';
+import { esc, whoOf, toast } from './feedback.js';
+import { useDown, useUp, useTap } from './bomb.js';
 import { sendMsg } from './net.js';
 
 // ================= Weapons =================
@@ -26,11 +27,12 @@ const raycaster = new THREE.Raycaster();
 raycaster.camera = camera;
 const tmpV = new THREE.Vector3(), tmpO = new THREE.Vector3();
 
-const canAct = (now) => me.alive && shared.playing && now >= me.switchEnd && !me.reloading;
+const canAct = (now) => me.alive && shared.playing && now >= me.switchEnd && !me.reloading && !shared.hold;
 
 function switchTo(w) {
+  if (w === 'grenade' && me.w === 'grenade' && !me.nadeAiming) { cycleNade(); return; } // the grenade key again: the next kind
   if (!WEAPONS[w] || w === me.w || !me.alive || !owns(w)) return;
-  if (w === 'grenade' && me.nades <= 0) return;
+  if (w === 'grenade' && !keepNadeKind()) return;
   me.prevW = me.w;
   me.w = w;
   me.reloading = false; cancelReload(); play(w === 'knife' ? 'knife_draw' : 'draw', { vol: 0.5 });
@@ -44,8 +46,14 @@ function inspect(now = performance.now()) {
   me.inspect = { w: me.w, t: 0, at: now };
   play(me.w === 'knife' ? 'knife_draw' : 'draw', { vol: 0.25 });
 }
+// Ordinary, smoke, flash: the next kind that is left
+function cycleNade() {
+  if (me.nadeAiming || !nextNadeKind()) return;
+  play('draw', { vol: 0.4, rate: 1.3 });
+  toast(`${NADES[me.nk].name} граната`);
+}
 function cycleWeapon(dir) {
-  const avail = WEAPON_ORDER.filter((w) => owns(w) && (w !== 'grenade' || me.nades > 0));
+  const avail = WEAPON_ORDER.filter((w) => owns(w) && (w !== 'grenade' || nadesAll() > 0));
   const i = avail.indexOf(me.w);
   switchTo(avail[(i + dir + avail.length) % avail.length]);
 }
@@ -167,7 +175,7 @@ function showEndScreen(m) {
   shared.scoreboardOpen = false;
   ui.center.textContent = '';
   const nameCell = (r) => `${esc(r.n)}${r.b ? ' <span class="tag">BOT</span>' : ''}${r.s === 'f' ? ' ♀' : ''}`;
-  if (m.mode === 'tdm') {
+  if (teamsIn(m.mode)) {
     const [a, b] = m.sc;
     if (m.winner === -1) ui.endTitle.innerHTML = 'Ничья';
     else ui.endTitle.innerHTML = `Победила команда <span style="color:${TEAM_CSS[m.winner]}">«${TEAM_NAME[m.winner]}»</span>`;
@@ -182,7 +190,7 @@ function showEndScreen(m) {
   }
   const best = m.rows[0];
   ui.endBody.innerHTML = m.rows.map((r, i) => {
-    const style = m.mode === 'tdm' ? ` style="border-left:4px solid ${TEAM_CSS[r.tm ?? 0]}"` : '';
+    const style = teamsIn(m.mode) ? ` style="border-left:4px solid ${TEAM_CSS[r.tm ?? 0]}"` : '';
     const kd = (r.k / Math.max(1, r.d)).toFixed(2);
     return `<tr class="${r.id === me.id ? 'me' : ''}"><td class="n">${i + 1}</td><td${style}>${nameCell(r)}${(m.mode === 'gun' ? r.id === m.winner : r === best && r.k > 0) ? ' 🏆' : ''}</td>`
       + `<td class="n rc">${r.lv === undefined ? '' : `${r.lv + 1} · ${WEAPONS[GUN_RACE.ladder[r.lv]].name}`}</td>`
@@ -200,6 +208,12 @@ function hideEndScreen() {
 function useDoor() {
   const i = nearDoor();
   if (i >= 0) sendMsg({ t: 'door', i });
+}
+// The use key: the bomb first (held), a door otherwise. On a screen button or a gamepad one press starts and stops.
+function useKey(down, tap = false) {
+  if (tap) { if (!useTap()) useDoor(); return; }
+  if (!down) { useUp(); return; }
+  if (!useDown()) useDoor();
 }
 
 function melee(heavy, now) {
@@ -240,7 +254,7 @@ function nadeLaunch() {
 
 // Grenades: hold the trigger (or G) to aim with the arc, release to throw
 function startNadeAim() {
-  if (!me.alive || !shared.playing || me.nades <= 0 || me.nadeAiming) return false;
+  if (!me.alive || !shared.playing || shared.hold || !keepNadeKind() || me.nadeAiming) return false;
   if (performance.now() - me.lastFire < WEAPONS.grenade.fireMs) return false;
   me.nadeAiming = true;
   play('pin', { vol: 0.6 });
@@ -248,20 +262,21 @@ function startNadeAim() {
 }
 function throwNade(now) {
   me.nadeAiming = false;
-  if (me.nades <= 0 || !me.alive) return;
+  if (nadesOf() <= 0 || !me.alive) return;
   me.lastFire = now;
-  me.nades--;
+  const kd = me.nk;
+  me[NADE_STOCK[kd]]--;
   me.throwAnim = 0.4;
   const { o, v } = nadeLaunch();
   const k = shared.nadeToken++;
-  localNades.set(k, addNade(o, v));
-  sendMsg({ t: 'nade', o, v, k });
+  localNades.set(k, addNade(o, v, kd));
+  sendMsg({ t: 'nade', o, v, k, kd: kd === 'he' ? undefined : kd });
   say(whoOf(me.id), 'nade', { chance: 0.6 });
   if (me.quickFrom) {
     const back = me.quickFrom;
     me.quickFrom = null;
     setTimeout(() => { if (me.w === 'grenade') { me.w = back; me.switchEnd = performance.now() + 200; } }, 300);
-  } else if (me.nades <= 0 && me.w === 'grenade') {
+  } else if (!keepNadeKind() && me.w === 'grenade') {
     setTimeout(() => switchTo(me.prevW === 'grenade' || !owns(me.prevW) ? (owns('rifle') ? 'rifle' : 'pistol') : me.prevW), 300);
   }
 }
@@ -273,7 +288,7 @@ function cancelNade() {
 // G / touch grenade button: pull out a grenade, aim while held, throw on release
 shared.nadeKeyHeld = false;
 function quickNadeDown() {
-  if (shared.nadeKeyHeld || !me.alive || !shared.playing || me.nades <= 0) return;
+  if (shared.nadeKeyHeld || !me.alive || !shared.playing || !keepNadeKind()) return;
   if (me.w !== 'grenade') {
     me.quickFrom = me.w;
     me.prevW = me.w;
@@ -332,6 +347,7 @@ function aimAid(now) {
   for (const [id, r] of remotes) {
     if (!r.alive || !r.group.visible || (shared.teamMode && r.team === me.team) || String(id).startsWith('self')) continue;
     const p = r.group.position;
+    if (smokes.length && smokeBetween(smokes, camera.position.toArray(), [p.x, p.y + 1.2, p.z])) continue; // nobody is helped to aim through smoke
     helpTargets.push({ id, x: p.x, y: p.y, z: p.z, h: r.crouch ? CROUCH.height : 1.78 });
   }
   camera.getWorldPosition(eyeAt);
@@ -358,7 +374,7 @@ function secondary(down) {
 }
 
 export {
-  switchTo, cycleWeapon, startReload, gunHeat, stance, useDoor, melee, cancelNade, quickNadeDown, quickNadeUp, weaponTick,
+  switchTo, cycleWeapon, cycleNade, startReload, gunHeat, stance, useDoor, useKey, melee, cancelNade, quickNadeDown, quickNadeUp, weaponTick,
   aimAid, secondary, inspect,
 };
 

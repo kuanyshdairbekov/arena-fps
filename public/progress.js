@@ -15,6 +15,8 @@ export const XP = {
   knife: 50,                               // extra for a knife kill
   round: 100,                              // a round played to its end
   win: 150,                                // and won
+  plant: 60,                               // «Бомба»: the bomb set
+  defuse: 100,                             // and taken apart
 };
 // What is counted besides experience, in the order of the record
 export const STATS = ['kills', 'heads', 'knife', 'sniper', 'wins', 'rounds'];
