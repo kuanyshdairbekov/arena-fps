@@ -110,6 +110,30 @@ for (const map of ['villa', 'desert', 'fort', 'ski']) {
   });
 }
 
+test('weapon race: the first weapon of the ladder, no grenades, bots keep to it too', async () => {
+  const a = player('map=fort&mode=gun', 'racer');
+  try {
+    const w = await a.wait(() => a.find('welcome'), 'welcome');
+    assert.equal(w.mode, 'gun');
+    const r = await a.wait(() => a.find('race'), 'my step of the ladder');
+    assert.equal(r.lv, 0);
+    const me = await a.wait(() => inSnap(a, w.id), 'me in a snapshot');
+    assert.equal(me.w, 'rifle'); assert.equal(me.lv, 0); assert.equal(me.g, 0);
+    a.send({ t: 'state', seq: a.seq, p: a.pos, yaw: 0, pitch: 0, w: 'sniper' });
+    a.send({ t: 'nade', o: [a.pos[0], a.pos[1] + 1.6, a.pos[2]], v: [0, 5, 0] });
+    a.send({ t: 'bots', action: 'add', n: 2 });
+    const bots = () => (a.last?.players || []).filter((p) => p.b);
+    await a.wait(() => bots().length === 2, 'two bots');
+    await sleep(300);
+    assert.equal(inSnap(a, w.id).w, 'rifle', 'a weapon of another step cannot be taken out');
+    assert.ok(!a.find('throw'), 'no grenades in a weapon race');
+    for (const b of bots()) { assert.equal(b.lv, 0); assert.equal(b.w, 'rifle'); }
+    a.send({ t: 'state', seq: a.seq, p: a.pos, yaw: 0, pitch: 0, w: 'knife' });
+    await a.wait(() => inSnap(a, w.id).w === 'knife', 'the knife is always there');
+    alive();
+  } finally { a.close(); }
+});
+
 test('two players see each other; one leaving is announced', async () => {
   const a = player('map=villa&mode=tdm', 'one'), b = player('map=villa&mode=tdm', 'two');
   try {

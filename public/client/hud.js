@@ -1,5 +1,5 @@
 // The heads-up display: health, ammo, timer, scoreboard, radar, crosshair.
-import { MAP, WEAPONS, WEAPON_ORDER, POWERUPS } from '../map.js';
+import { MAP, WEAPONS, WEAPON_ORDER, POWERUPS, GUN_RACE, raceNeed } from '../map.js';
 import { room } from '../room.js';
 import { settings, onChange } from '../settings.js';
 import { binds, keyName } from '../keybinds.js';
@@ -41,6 +41,16 @@ const loadInfo = () => { // noted by menu.js when the menu appears
 };
 const radar = createRadar(document.getElementById('radar'), { map: MAP, me, remotes, solids, isTouch: IS_TOUCH, pickupOn: (i) => pickupMeshes[i].visible });
 const bases = (MAP.teamSpawns || []).map((l, i) => ({ x: l.reduce((s, p) => s + p[0], 0) / l.length, z: l.reduce((s, p) => s + p[2], 0) / l.length, color: '#' + TEAM_COLOR[i].toString(16).padStart(6, '0') }));
+// Weapon race, next to the round clock: my step and what is left on it, and who is ahead
+function raceBar(timer) {
+  const L = GUN_RACE.ladder, last = L.length - 1;
+  const next = me.lv >= last ? 'удар ножом до победы' : `ещё ${raceNeed(me.lv) - me.lk} до: ${WEAPONS[L[me.lv + 1]].name.toLowerCase()}`;
+  let lead = null;
+  for (const p of shared.lastSnap) if (p.id !== me.id && (!lead || (p.lv ?? 0) > (lead.lv ?? 0))) lead = p;
+  const mine = `<span class="rc">Уровень <b>${me.lv + 1}/${L.length}</b> · ${next}</span>`;
+  if (!lead || (lead.lv ?? 0) < me.lv) return mine + timer + (lead ? '<span class="rc">Вы впереди</span>' : '');
+  return mine + timer + `<span class="rc">${(lead.lv ?? 0) > me.lv ? 'Впереди' : 'Наравне'}: ${esc(lead.n)} · <b>${(lead.lv ?? 0) + 1}</b></span>`;
+}
 function updateHUD(now, dt) {
   const radarOn = settings.showRadar && me.seq > 0 && !shared.endShown;
   document.body.classList.toggle('radar', radarOn);
@@ -95,7 +105,7 @@ function updateHUD(now, dt) {
     setHTML(ui.teamScore, shared.teamMode
       ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${timer}`
         + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>`
-      : timer);
+      : shared.mode === 'gun' ? raceBar(timer) : timer);
     if (shared.endShown && shared.timeLeft < 0) setText(ui.endTimer, `Новый раунд через ${-shared.timeLeft} сек`);
   }
   // Door hint
@@ -114,11 +124,12 @@ function updateHUD(now, dt) {
       + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${shared.lastSnap.length - people}</b></span>`
       + (shared.teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${shared.teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${shared.teamScore[1]}</b></span>` : '')
       + (shared.timeLeft !== null && shared.timeLeft >= 0 ? `<span>Раунд <b>${fmtTime(shared.timeLeft)}</b></span>` : ''));
-    const rows = [...shared.lastSnap].sort((a, b) => (shared.teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || b.k - a.k || a.d - b.d);
+    const rows = [...shared.lastSnap].sort((a, b) => (shared.teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || (b.lv ?? 0) - (a.lv ?? 0) || b.k - a.k || a.d - b.d);
     setHTML(ui.sbBody, rows.map((p) => {
       const ping = p.b ? 'BOT' : p.id === me.id ? Math.round(rtt) : p.r;
       const style = shared.teamMode ? ` style="border-left:4px solid ${TEAM_CSS[p.tm ?? 0]}"` : '';
       return `<tr class="${p.id === me.id ? 'me' : ''}${p.b ? ' bot' : ''}"><td${style}>${esc(p.n)}${p.s === 'f' ? ' ♀' : ''}</td>`
+        + `<td class="n rc">${p.lv === undefined ? '' : `${p.lv + 1} · ${WEAPONS[GUN_RACE.ladder[p.lv]].name}`}</td>`
         + `<td class="n">${p.k}</td><td class="n">${p.d}</td><td class="n">${ping}</td></tr>`;
     }).join(''));
   }

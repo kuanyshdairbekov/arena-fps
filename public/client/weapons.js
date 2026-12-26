@@ -1,6 +1,6 @@
 // The player's weapons: firing, reloading, switching, the knife, grenades, doors, the end-of-round screen.
 import * as THREE from 'three';
-import { WEAPONS, WEAPON_ORDER } from '../map.js';
+import { WEAPONS, WEAPON_ORDER, GUN_RACE } from '../map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, dirOf, traceWorld, MAX_HEAT } from '../ballistics.js';
 import { CROUCH } from '../physics.js';
 import { settings } from '../settings.js';
@@ -178,13 +178,14 @@ function showEndScreen(m) {
     const w = m.rows.find((r) => r.id === m.winner);
     ui.endTitle.innerHTML = w ? `Победитель: <span style="color:#facc15">${esc(w.n)}</span>` : 'Ничья';
     const place = m.rows.findIndex((r) => r.id === me.id) + 1;
-    ui.endSub.innerHTML = place ? `Ваше место: <b>${place}</b> из ${m.rows.length}` : '';
+    ui.endSub.innerHTML = (m.mode === 'gun' && w ? 'Дошёл до ножа и ударил первым<br>' : '') + (place ? `Ваше место: <b>${place}</b> из ${m.rows.length}` : '');
   }
   const best = m.rows[0];
   ui.endBody.innerHTML = m.rows.map((r, i) => {
     const style = m.mode === 'tdm' ? ` style="border-left:4px solid ${TEAM_CSS[r.tm ?? 0]}"` : '';
     const kd = (r.k / Math.max(1, r.d)).toFixed(2);
-    return `<tr class="${r.id === me.id ? 'me' : ''}"><td class="n">${i + 1}</td><td${style}>${nameCell(r)}${r === best && r.k > 0 ? ' 🏆' : ''}</td>`
+    return `<tr class="${r.id === me.id ? 'me' : ''}"><td class="n">${i + 1}</td><td${style}>${nameCell(r)}${(m.mode === 'gun' ? r.id === m.winner : r === best && r.k > 0) ? ' 🏆' : ''}</td>`
+      + `<td class="n rc">${r.lv === undefined ? '' : `${r.lv + 1} · ${WEAPONS[GUN_RACE.ladder[r.lv]].name}`}</td>`
       + `<td class="n">${r.k}</td><td class="n">${r.d}</td><td class="n">${kd}</td></tr>`;
   }).join('');
   setText(ui.endTimer, `Новый раунд через ${Math.round(m.ms / 1000)} сек`);

@@ -1,9 +1,9 @@
 // The connection to the game server: joining, reconnecting, and every message the server sends.
 import * as THREE from 'three';
-import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, POWERUPS, BOOST } from '../map.js';
+import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, POWERUPS, BOOST, GUN_RACE, raceNeed, MODE_NAME } from '../map.js';
 import { SERVER_URL } from '../config.js';
 import { room, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from '../room.js';
-import { play, say, cry, announce } from '../audio.js';
+import { play, say, cry, announce, cancelReload } from '../audio.js';
 import { clipsReady, startReact } from '../soldier-anim.js';
 import { swingKind } from '../knife.js';
 import { readSnap } from '../snapshot.js';
@@ -45,7 +45,7 @@ function connect(back = false) {
   ui.status.textContent = '';
   if (!back) window.__load?.wait('Подключаемся к серверу', room.want === 'new' ? 'Создаём комнату' : room.want ? `Входим в комнату ${room.want}` : 'Входим в матч');
   const url = new URL(serverUrl());
-  url.searchParams.set('mode', back ? (shared.teamMode ? 'tdm' : 'ffa') : choice.mode);
+  url.searchParams.set('mode', back ? shared.mode : choice.mode);
   url.searchParams.set('map', MAP.id);
   if (room.want) url.searchParams.set('room', room.want);
   if (room.want === 'new' ? room.open : back && room.isOpen) url.searchParams.set('open', '1');
@@ -113,7 +113,7 @@ function joinSide(team, note = '') {
   me.team = team;
   choice.team = team ?? choice.team;
   myHands();
-  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${shared.teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : 'все против всех'}`;
+  ui.sub.textContent = `${room.code ? `Комната ${room.code} · ` : ''}${MAP.name} · ${shared.teamMode ? `ваша сторона: ${TEAM_NAME[team]}` : MODE_NAME[shared.mode]}`;
   if (!shared.teamMode) return;
   const html = `<span style="color:${TEAM_CSS[team]}">Команда «${TEAM_NAME[team]}»</span><br><span style="font-size:17px;opacity:.85">${note || MAP.teamGoals[team]}</span>`;
   ui.center.innerHTML = html;
@@ -139,7 +139,8 @@ function onMessage(m) {
         killfeed('<span style="opacity:.9">Связь восстановлена</span>');
       }
       me.id = m.id;
-      shared.teamMode = m.mode === 'tdm';
+      shared.teamMode = m.mode === 'tdm'; shared.mode = m.mode;
+      document.body.classList.toggle('race', m.mode === 'gun');
       choice.mode = m.mode;
       if (m.room) {
         if (room.want === 'new') killfeed(`<span style="opacity:.9">${m.open ? 'Открытая комната создана: она видна всем в списке игр' : `Закрытая комната создана. Код для друзей: <b>${m.room}</b> (он есть в меню)`}</span>`);
@@ -224,12 +225,36 @@ function onMessage(m) {
       if (m.kind === 'ammo') {
         for (const w of WEAPON_ORDER) if (WEAPONS[w].type === 'gun') me.reserve[w] = WEAPONS[w].reserve;
         me.nades = m.g;
-        toast('+ Патроны и граната');
+        toast(shared.mode === 'gun' ? '+ Патроны' : '+ Патроны и граната');
       } else {
         me.hp = m.hp;
         toast('+50 здоровья');
       }
       break;
+    // Weapon race: my step of the ladder (and the weapon that goes with it), or somebody reaching the knife
+    case 'race': {
+      if (m.knife !== undefined) {
+        killfeed(`<span style="color:#fde68a">${nameOf(m.knife)} взял нож: ему осталось одно убийство!</span>`);
+        if (m.knife !== me.id) play('horn', { vol: 0.5 });
+        break;
+      }
+      if (!Number.isInteger(m.lv) || !GUN_RACE.ladder[m.lv]) break;
+      const w = GUN_RACE.ladder[m.lv], d = WEAPONS[w], last = m.lv === GUN_RACE.ladder.length - 1;
+      const up = m.lv > me.lv, down = m.lv < me.lv, fresh = me.raceSeq !== me.seq;
+      me.lv = m.lv; me.lk = m.n || 0;
+      if (up || down || fresh) { // another weapon in my hands (or the same one in a new life)
+        me.raceSeq = me.seq;
+        me.has = { [w]: true, knife: true };
+        if (d.type === 'gun') { me.ammo[w] = d.mag; me.reserve[w] = d.reserve; }
+        me.nades = 0; me.nadeAiming = false; me.quickFrom = null;
+        me.w = w; me.prevW = 'knife';
+        me.reloading = false; cancelReload(); shared.aiming = false; shared.semiLatch = true;
+        me.switchEnd = performance.now() + (fresh ? 0 : 350);
+        if (up) { play('gunpick', { vol: 0.9 }); toast(last ? 'Нож! Одно убийство до победы' : `Новое оружие: ${d.name}`); }
+        else if (down) toast(`Уровень потерян: снова ${d.name.toLowerCase()}`);
+      } else if (!last) toast(`Ещё ${raceNeed(m.lv) - me.lk} до нового оружия`);
+      break;
+    }
     case 'pong': {
       const sample = performance.now() - m.c;
       rtt = rtt ? rtt * 0.8 + sample * 0.2 : sample;
@@ -251,6 +276,7 @@ function onMessage(m) {
         me.fx = {}; me.fly = false;
         me.crouch = false; me.crouchToggle = false; me.nadeAiming = false; me.quickFrom = null;
         refillAmmo();
+        if (shared.mode === 'gun') { me.has = { knife: true }; me.w = 'knife'; me.nades = 0; } // the weapon of my step comes with 'race'
         damage.reset();
         ui.center.textContent = '';
         play('respawn', { vol: 0.5 }); say(whoOf(me.id), 'go', { chance: 0.3 });

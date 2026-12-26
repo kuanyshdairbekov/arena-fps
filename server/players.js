@@ -1,5 +1,5 @@
 // People: joining, coming back after a dropped connection, and every message a player's device sends.
-import { MAPS, PLAYER, WEAPONS } from '../public/map.js';
+import { MAPS, PLAYER, WEAPONS, MODES } from '../public/map.js';
 import { createGate } from '../guard.js';
 import { ROOM_MAX_PLAYERS, ids, ownKey, logError } from './common.js';
 import { signProgress } from './progress.js';
@@ -86,7 +86,7 @@ function connect(ws) {
         id: ids.next++, ws, name, isBot: false,
         p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
         hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
-        kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
+        kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
         team, chs: null, look: msg.look === 1 ? 1 : 0, wsk: null, key, since: now,
         full: true, // the first snapshot tells him everything about everybody
       };
@@ -144,8 +144,8 @@ function connect(ws) {
         break;
       // Friends in a room move to another map or mode together and keep their code
       case 'roomset':
-        if (room && ownKey(MAPS, msg.map) && (msg.map !== mapId || (msg.mode === 'tdm') !== teams)) {
-          room.move(msg.map, msg.mode === 'tdm' ? 'tdm' : 'ffa', me.name);
+        if (room && ownKey(MAPS, msg.map) && MODES.includes(msg.mode) && (msg.map !== mapId || msg.mode !== mode)) {
+          room.move(msg.map, msg.mode, me.name);
         }
         break;
       case 'bots': {

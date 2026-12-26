@@ -119,6 +119,7 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
       G.onKill(attacker, victim, w, head); // experience (server/progress.js)
     } else attacker.kills = Math.max(0, attacker.kills - 1);
     broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
+    if (G.race) G.raceKill(attacker, victim, w, Date.now());
     const seq = victim.seq;
     setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
   }

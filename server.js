@@ -5,7 +5,7 @@ import os from 'node:os';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { MAPS } from './public/map.js';
+import { MAPS, MODES } from './public/map.js';
 import { createGame } from './server/game.js';
 import { MAX_ROOMS, ROOM_MAX_PLAYERS, ROOM_IDLE_MS, ownKey, logError } from './server/common.js';
 
@@ -121,12 +121,12 @@ process.on('uncaughtException', (err) => logError('uncaught', err));
 process.on('unhandledRejection', (err) => logError('unhandled promise', err));
 
 // ---------- one match ----------
-// Every map runs two matches side by side: 'ffa' (everyone against everyone) and 'tdm'
+// Every map runs three matches side by side: 'ffa' (everyone against everyone), 'gun' (гонка вооружений) and 'tdm'
 // (team against team). Each has its own players, doors and pickups.
 
 // Public matches: one per map and mode, always there
 const games = {};
-for (const id of Object.keys(MAPS)) for (const mode of ['ffa', 'tdm']) games[`${id}/${mode}`] = createGame(mode, id);
+for (const id of Object.keys(MAPS)) for (const mode of MODES) games[`${id}/${mode}`] = createGame(mode, id);
 
 // ---------- rooms for friends ----------
 // A room is a private match behind a four-digit code. Whoever creates it gets the code, friends
@@ -205,7 +205,7 @@ wss.on('connection', (ws, req) => {
   let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false, back = false;
   try {
     const q = new URL(req.url, 'http://x').searchParams;
-    if (q.get('mode') === 'tdm') mode = 'tdm';
+    if (MODES.includes(q.get('mode'))) mode = q.get('mode');
     if (ownKey(MAPS, q.get('map'))) { map = q.get('map'); hasMap = true; }
     code = q.get('room');
     open = q.get('open') === '1';

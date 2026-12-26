@@ -1,6 +1,6 @@
 // One match: its map, players, rounds and the loop that sends everybody the state of the game.
-// Every map runs two matches side by side: 'ffa' (everyone against everyone) and 'tdm'
-// (team against team). Each has its own players, doors and pickups.
+// Every map runs three matches side by side: 'ffa' (everyone against everyone), 'tdm'
+// (team against team) and 'gun' (гонка вооружений, see race.js). Each has its own players, doors and pickups.
 // The other parts of a match live in their own files and are joined here through one shared object, G.
 import { MAPS, PLAYER, WEAPONS, NET, leafBox, fxBits, liftBox } from '../public/map.js';
 import { stepNade, hitWorld } from '../public/physics.js';
@@ -11,12 +11,15 @@ import { installCombat } from './combat.js';
 import { installWorld } from './world.js';
 import { installBots } from './bots.js';
 import { installPlayers } from './players.js';
+import { installRace } from './race.js';
 import { installProgress } from './progress.js';
 
 export function createGame(mode, mapId, room = null) {
 // Everything the parts of a match share: the map, the players, and each other's functions
 const G = { mode, mapId, room };
-Object.assign(G, { send, broadcast, pickSpawn, startRound, spawn });
+Object.assign(G, { send, broadcast, pickSpawn, startRound, endRound, spawn });
+installRace(G);
+const { race, raceArm, raceReset, raceRank } = G;
 const MAP = MAPS[mapId];
 // The bots' navigation graph is shared by the map's matches and read when the first bot appears
 G.nav = null; G.ROAM = null;
@@ -96,17 +99,21 @@ function startRound(now) {
   for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
   liftAt.fill(0);
   broadcast({ t: 'round', ms: ROUND_MS, pk: pickups.map(() => 1) });
-  for (const p of players.values()) { p.kills = 0; p.deaths = 0; spawn(p); }
-  for (const g of away.values()) g.p.kills = g.p.deaths = 0;
+  for (const p of players.values()) { p.kills = 0; p.deaths = 0; raceReset(p); spawn(p); }
+  for (const g of away.values()) { g.p.kills = g.p.deaths = 0; raceReset(g.p); }
   G.onRoundStart(now);
 }
-function endRound(now) {
+// won: in a weapon race, the player whose knife kill ended the round before its time
+function endRound(now, won) {
+  if (G.breakUntil) return;
   G.breakUntil = now + BREAK_MS;
   const rows = [...players.values()]
-    .map((p) => ({ id: p.id, n: p.name, k: p.kills, d: p.deaths, b: p.isBot ? 1 : 0, tm: teams ? p.team : undefined, s: charOf(p).f ? 'f' : undefined }))
-    .sort((a, b) => b.k - a.k || a.d - b.d);
+    .map((p) => ({ id: p.id, n: p.name, k: p.kills, d: p.deaths, b: p.isBot ? 1 : 0, tm: teams ? p.team : undefined, s: charOf(p).f ? 'f' : undefined, lv: race ? p.lv : undefined, lk: race ? p.lk : undefined }))
+    .sort((a, b) => (race ? raceRank(a, b) : 0) || b.k - a.k || a.d - b.d);
   let winner;
   if (teams) winner = teamScore[0] === teamScore[1] ? -1 : teamScore[0] > teamScore[1] ? 0 : 1;
+  else if (won) { winner = won; rows.sort((a, b) => (b.id === won) - (a.id === won)); }
+  else if (race) winner = rows.length && !(rows[1] && !raceRank(rows[0], rows[1])) ? rows[0].id : -1; // time ran out: whoever got furthest
   else winner = rows.length && !(rows[1] && rows[1].k === rows[0].k && rows[1].d === rows[0].d) ? rows[0].id : -1;
   G.lastResult = { t: 'end', mode, rows, winner, sc: teams ? teamScore.slice() : undefined, ms: BREAK_MS };
   for (const p of players.values()) p.alive = false;
@@ -140,6 +147,7 @@ function spawn(p) {
   if (p.isBot) botRespawn(p);
   else moves.reset(p, Date.now());
   broadcast({ t: 'spawn', id: p.id, p: p.p, yaw: p.yaw, seq: p.seq });
+  if (race) raceArm(p);
 }
 Object.assign(G, {
   MAP, players, pickups, bots, TEAM_NAMES, teams, humans, away, AWAY_MS, nades, rockets, teamScore, doorOpen,
@@ -164,6 +172,7 @@ function infoOf(p, now) {
   return {
     n: p.name, w: p.w, hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, r: Math.round(p.rtt),
     c: p.c ? 1 : 0, b: p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', wk: packWeaponSkins(p.wsk), tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
+    lv: race ? p.lv : undefined,
   };
 }
 let sentTl = null, sentSc = null; // the round clock and team score as last sent
