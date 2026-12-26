@@ -11,6 +11,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SOLDIER } from '../models.js';
 import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from '../look.js';
 import { sunPosition } from '../light/sun.js';
+import { SKY_PHOTO, skyHaze, photoSkyMaterial } from '../sky-photo.js';
 import { shared } from './state.js';
 import { stage } from './boot.js';
 import './ui.js'; // loaded first
@@ -36,7 +37,8 @@ document.body.prepend(renderer.domElement);
 // Each map has its own light: a cool green estate, or a hot, dusty desert town
 const DESERT_LOOK = MAP.theme === 'desert';
 const LIGHT = MAP.light || {}; // a map may bring its own light (map-baikonur.js); what it leaves out is as below
-const HORIZON = LIGHT.horizon ?? (DESERT_LOOK ? 0xf0d3a6 : 0xd3e2ee);
+const SKY = SKY_PHOTO[MAP.id]; // a photographed sky (sky-photo.js); the drawn one below stays as the fallback
+const HORIZON = LIGHT.horizon ?? (SKY ? skyHaze(SKY) : DESERT_LOOK ? 0xf0d3a6 : 0xd3e2ee);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 55, 230);
@@ -147,13 +149,15 @@ SOLDIER.userData.look = 'rim';
   scene.environment = pmrem.fromScene(envScene, 0.03, 0.1, 1000).texture;
   scene.environmentIntensity = DESERT_LOOK ? 0.6 : 0.75;
   pmrem.dispose();
+  if (SKY) await photoSkyMaterial(SKY, sunDir, LOOK_SKY_GLSL).then((m) => { sky.material.dispose(); sky.material = m; }).catch((e) => console.warn('photo sky', e));
 }
 // Both maps use photo-scanned materials and a real sky panorama for light and reflections
 // (loaded on its own: if anything here fails, the map falls back to the drawn textures instead of the game not starting)
 const PHOTO = await import('../photo.js')
-  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK && MAP.theme !== 'ski', fort: MAP.theme === 'fort', office: MAP.theme === 'office', metro: MAP.theme === 'metro', ski: MAP.theme === 'ski', set: MAP.photo })), mod }))
+  .then(async (mod) => ({ ...(await mod.loadPhoto(renderer, { low: IS_TOUCH || LOW, villa: !DESERT_LOOK && MAP.theme !== 'ski', fort: MAP.theme === 'fort', office: MAP.theme === 'office', metro: MAP.theme === 'metro', ski: MAP.theme === 'ski', set: MAP.photo, mix: LOW ? null : MAP.id })), mod }))
   .catch((e) => { console.warn('photo materials', e); return null; });
 if (PHOTO) {
+  for (const m of PHOTO.mixes) gfx.setMix(...m);
   scene.environment = PHOTO.env;
   scene.environmentIntensity = 0.5;
   // turn the panorama so its sun sits where our sun is

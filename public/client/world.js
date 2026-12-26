@@ -12,6 +12,7 @@ import { carModel } from '../car.js';
 import { buildTrees } from '../nature.js';
 import { bakeNode, lampModel } from '../models.js';
 import { ragdollDoors } from '../ragdoll.js';
+import { dressPlan, buildDress, scatterStones } from '../dress.js';
 import { shared } from './state.js';
 import { stage } from './boot.js';
 import { me } from './player.js';
@@ -233,6 +234,7 @@ const doorBoxes = MAP.doors.map((d) => d.leaves.map((l) => leafBox(l, false)));
 const LIFTS = MAP.lifts || [], PADS = MAP.pads || [];
 const liftBoxes = LIFTS.map(liftBox); // a lift is a solid whose top moves (see updateLifts)
 const solids = MAP.boxes.concat(doorBoxes.flat(), liftBoxes); // the ground is made of boxes too
+const DRESS = dressPlan(MAP, C);
 const worldMeshes = [];
 const waterMeshes = [];
 {
@@ -260,6 +262,7 @@ const waterMeshes = [];
     if (d.water) { m.userData.y = m.position.y; waterMeshes.push(m); }
   }
 
+  // On the old maps crates, sandbags, pillars and low walls are drawn as something better than a box (dress.js)
   // Cars and street lamps are drawn as detailed models; their boxes stay as invisible colliders for shots
   const hidden = new THREE.MeshBasicMaterial({ visible: false });
   for (const b of MAP.boxes) {
@@ -277,7 +280,7 @@ const waterMeshes = [];
       if (cab && cab.minX + cab.maxX < b.minX + b.maxX) car.rotation.y = Math.PI; // parked facing the other way
       scene.add(car);
       mat = hidden;
-    } else if (b.cabin || b.lamp || b.hidden || (b.look && b.look !== 'shelf')) {
+    } else if (b.cabin || b.lamp || b.hidden || DRESS.hide.has(b) || (b.look && b.look !== 'shelf')) {
       mat = hidden;
     } else if (b.color === C.lamp && w < 0.3) {
       const lamp = lampModel(h, 0.5);
@@ -308,7 +311,9 @@ const villa = MAP.id !== 'villa' ? null : buildVillaProps(scene, MAP, { surfaceM
 if (villa) for (const w of waterMeshes) { const uv = w.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 2); w.material = villa.waterMat(0x2f93ad, 0.62); }
 waterMeshes.forEach((w, i) => gfx.setWaterLevel(i, MAP.id === 'villa' ? -0.45 : w.userData.y)); // for the light patterns under water
 const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
-loadModelProps(scene, MAP.models, { low: IS_TOUCH || LOW }).finally(() => stage('props')); // not awaited: furniture appears when it has loaded
+buildDress(scene, MAP, DRESS, { surfaceMat, scaleOf: (k) => TEX_SCALE[k], C, low: IS_TOUCH || LOW });
+scatterStones(scene, MAP, { rnd, low: IS_TOUCH || LOW });
+loadModelProps(scene, (MAP.models || []).concat(DRESS.models), { low: IS_TOUCH || LOW }).finally(() => stage('props')); // not awaited: furniture appears when it has loaded
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {
@@ -491,6 +496,19 @@ const padObjs = PADS.map((d) => {
   scene.add(g);
   return { g, marks, mat, flat, hit: 0 };
 });
+
+// ---- The land beyond the walls of the Villa and the desert town: flat ground out to where the haze takes it ----
+if (MAP.id === 'villa' || MAP.id === 'desert') {
+  const b = MAP.bounds, R = 330, pad = 0.5, k = TEX_SCALE[MAP.groundKind] * 2.5; // a coarser repeat: from a roof the pattern would show
+  const shape = new THREE.Shape([[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, z]) => new THREE.Vector2(x, z)));
+  shape.holes.push(new THREE.Path([[b.minX + pad, b.minZ + pad], [b.minX + pad, b.maxZ - pad], [b.maxX - pad, b.maxZ - pad], [b.maxX - pad, b.minZ + pad]].map(([x, z]) => new THREE.Vector2(x, z))));
+  const g = new THREE.ShapeGeometry(shape); g.rotateX(Math.PI / 2);
+  const uv = g.attributes.uv, pos = g.attributes.position, nrm = g.attributes.normal;
+  for (let i = 0; i < pos.count; i++) { uv.setXY(i, pos.getX(i) / k, pos.getZ(i) / k); nrm.setXYZ(i, 0, 1, 0); }
+  g.index.array.reverse();
+  const far = new THREE.Mesh(g, surfaceMat(MAP.groundKind, MAP.id === 'villa' ? 0x5f9a3a : 0xd9bf8c, { roughness: 1 }));
+  far.receiveShadow = false; far.position.y = -0.03; scene.add(far);
+}
 
 // ---- A ruin's dressing: more ruins outside the wall, ivy, moss, weeds, puddles, torches, dust in the air ----
 const torchObjs = [];

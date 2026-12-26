@@ -28,6 +28,8 @@ const U = {
   uLookRes: { value: new THREE.Vector4(1, 1, 1, 1) }, uLookExp: { value: 1 }, uLookTime: { value: 0 },
   uLookTone: { value: new THREE.Vector4(1.1, 0.25, 0.3, 0) }, // saturation, contrast, vignette, unused
   uLookShade: { value: new THREE.Color(1, 1, 1) }, uLookLit: { value: new THREE.Color(1, 1, 1) },
+  uLookMixA: { value: null }, uLookMixB: { value: null }, // a second picture for the ground and for the walls (setMix)
+  uLookMixCfgA: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, uLookMixCfgB: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, // how much, repeats per metre, brightness
   uLookWater: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uLookWaterY: { value: new THREE.Vector4(-99, -99, -99, -99) },
 };
 
@@ -75,6 +77,7 @@ varying vec3 vLookPos;
 uniform mediump sampler3D uLookVolA; uniform mediump sampler3D uLookVolB;
 uniform vec3 uLookVolMin; uniform vec3 uLookVolInv; uniform float uLookVolMax; uniform float uLookTime;
 uniform vec4 uLookWater[4]; uniform vec4 uLookWaterY;
+uniform sampler2D uLookMixA; uniform sampler2D uLookMixB; uniform vec4 uLookMixCfgA; uniform vec4 uLookMixCfgB;
 ${HAZE}
 // baked ambient light for a face at world position p turned towards n (1 = open ground)
 float lookAmbient(vec3 p, vec3 n) {
@@ -112,8 +115,22 @@ float lookCaustics(vec2 p) {
 }`;
 
 // large soft stains and sun-bleached patches on the photo textures of the map
+// Ground and walls of the old maps also change material in big irregular patches (bare earth in
+// the lawn, drifted sand, plaster over stone, moss): a second picture shows through where slow
+// noise says so, with the edge of each patch broken up by the picture itself.
 const WORLD_COLOUR = /* glsl */`
 { float lookN = lookNoise(vLookPos * 0.23) * 0.6 + lookNoise(vLookPos * 0.71 + 7.3) * 0.4;
+  #if defined(LOOK_MIX_A) || defined(LOOK_MIX_B)
+    vec3 lookFn = abs(normalize(cross(dFdx(vLookPos), dFdy(vLookPos))));
+    vec2 lookUv = lookFn.y > 0.5 ? vLookPos.xz : (lookFn.x > 0.5 ? vLookPos.zy : vLookPos.xy);
+    #ifdef LOOK_MIX_A
+      vec4 lookCfg = uLookMixCfgA; vec3 lookT = texture2D(uLookMixA, lookUv * lookCfg.y).rgb;
+    #else
+      vec4 lookCfg = uLookMixCfgB; vec3 lookT = texture2D(uLookMixB, lookUv * lookCfg.y).rgb;
+    #endif
+    float lookM = lookNoise(vLookPos * 0.12 + 31.7) * 0.7 + lookN * 0.3 + (dot(lookT, vec3(0.333)) - 0.3) * lookCfg.w;
+    diffuseColor.rgb = mix(diffuseColor.rgb, lookT * lookCfg.z, smoothstep(lookCfg.x - 0.035, lookCfg.x + 0.035, lookM));
+  #endif
   diffuseColor.rgb *= 0.8 + 0.4 * lookN; }`;
 
 const AMBIENT = /* glsl */`
@@ -161,10 +178,11 @@ export function lookPatch(sh, material) {
     f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>${AMBIENT}`);
     if (kind === 'world' && !LOW_DETAIL) f = f.replace('#include <map_fragment>', `#include <map_fragment>${WORLD_COLOUR}`);
   }
-  const defines = { world: '#define LOOK_WORLD\n', rim: '#define LOOK_RIM\n', leaf: '#define LOOK_LEAF\n' }[kind] || '';
+  const defines = ({ world: '#define LOOK_WORLD\n', rim: '#define LOOK_RIM\n', leaf: '#define LOOK_LEAF\n' }[kind] || '')
+    + (kind === 'world' && material.userData.mix ? `#define LOOK_MIX_${material.userData.mix}\n` : '');
   sh.fragmentShader = f.replace('#include <common>', `${defines}#include <common>\n${PARS_FRAGMENT}`);
 }
-export const lookKey = (material) => `look:${material.userData.look || ''}:${material.fog === false ? 0 : 1}`;
+export const lookKey = (material) => `look:${material.userData.look || ''}:${material.userData.mix || ''}:${material.fog === false ? 0 : 1}`;
 let LOW_DETAIL = false;
 
 // The last step on "Ultra", where the picture goes through post-processing first: the same
@@ -202,6 +220,8 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
   return {
     uniforms: U,
     // where the water surface of pool i really is (the map file only says where the pool is)
+    // the second picture of the ground ('A') or of the walls ('B'): cfg = [patch threshold (lower = more of it), repeats per metre, brightness, how much the picture breaks up the edge]
+    setMix(slot, texture, cfg) { U[`uLookMix${slot}`].value = texture; U[`uLookMixCfg${slot}`].value.set(...cfg); },
     setWaterLevel(i, y) { if (i < 4) U.uLookWaterY.value.setComponent(i, y); },
     // Loads the baked light of this map. Without it (not baked, or baked for another layout)
     // the game looks as it did before: evenly lit.
