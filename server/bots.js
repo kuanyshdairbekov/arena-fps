@@ -12,7 +12,7 @@ export function installBots(G) {
 const {
   mapId, TEAM_NAMES, teams, players, doorOpen, doorBoxes, PADS, LIFTS, liftBoxes, SOLIDS, LOADOUT, pickups,
   enemies, send, broadcast, bots, spawn, lineOfSight, eyeOf, recordHistory, handleShoot, toggleDoor, GUN_RANK,
-  liftUnder,
+  liftUnder, race, handleMelee,
 } = G;
 Object.assign(G, { smallerTeam, handleTeam, addBot, removeBot, botRespawn, botTick });
 const TRAINS = G.MAP.trains || [];
@@ -72,7 +72,7 @@ function addBot(diff) {
     id: ids.next++, ws: null, isBot: true, name,
     p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
     hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
-    kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
+    kills: 0, deaths: 0, lv: 0, lk: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
     team: teams ? smallerTeam() : 0, chs: [0, 1].map((s) => pick(skinsOf(s)).id), look: Math.random() < 0.5 ? 0 : 1, wsk: botWeaponSkins(),
     bot: { diff: DIFF[diff] ? diff : 'normal' },
   };
@@ -173,7 +173,8 @@ function botTick(b, now, dt) {
 
   // ---- reload
   const def = WEAPONS[b.w];
-  if (B.ammo <= 0 && !B.reloadUntil) B.reloadUntil = now + def.reloadMs;
+  const knife = def.type === 'melee'; // the last step of a weapon race: run at them and stab
+  if (!knife && B.ammo <= 0 && !B.reloadUntil) B.reloadUntil = now + def.reloadMs;
   if (B.reloadUntil && now >= B.reloadUntil) { B.reloadUntil = 0; B.ammo = def.mag; }
 
   // ---- movement intent
@@ -199,9 +200,17 @@ function botTick(b, now, dt) {
     mx = dx / d; mz = dz / d;
     return true;
   };
-  if (target) {
+  if (target && knife) {
     const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
-    const want = { shotgun: 5, pistol: 14, sniper: 30, rifle: 18 }[b.w] ?? 15;
+    speedMul = 1.3; // people sprint with a knife too
+    if (dist > 1.2) {
+      const step = Math.min(dist, 1.5);
+      if (Math.abs(target.p[1] - b.p[1]) < 1 && clearWalk(b.p, b.p[0] + dx / dist * step, b.p[2] + dz / dist * step)) { mx = dx / dist; mz = dz / dist; B.path = null; }
+      else { botPathTo(b, target.p, now); followPath(); }
+    }
+  } else if (target) {
+    const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
+    const want = { shotgun: 5, pistol: 14, sniper: 30, rifle: 18, rpg: 22 }[b.w] ?? 15;
     if (dist > want + 10) {
       botPathTo(b, target.p, now);
       followPath();
@@ -231,13 +240,19 @@ function botTick(b, now, dt) {
       const better = (pk) => pk.active && pk.type === 'gun' && GUN_RANK[pk.w] > (GUN_RANK[b.w] ?? 0);
       const far = (pk) => Math.hypot(pk.p[0] - b.p[0], (pk.p[1] - b.p[1]) * 2, pk.p[2] - b.p[2]);
       let wanted = [];
-      if (LOADOUT && b.w === LOADOUT[0] && Math.random() < 0.9) wanted = pickups.filter(better).sort((p, q) => far(p) - far(q)).slice(0, 1); // first of all, a real gun
+      if (knife) { // nothing to wait for with a knife: go for whoever is closest
+        let near = null, nd = Infinity;
+        for (const v of players.values()) { if (!enemies(v, b) || !v.alive) continue; const d = far({ p: v.p }); if (d < nd) { nd = d; near = v; } }
+        if (near) wanted = [{ p: near.p }];
+      } else if (race) wanted = [];
+      else if (LOADOUT && b.w === LOADOUT[0] && Math.random() < 0.9) wanted = pickups.filter(better).sort((p, q) => far(p) - far(q)).slice(0, 1); // first of all, a real gun
       else if (LOADOUT && Math.random() < 0.5) wanted = pickups.filter((pk) => better(pk) || (pk.active && (pk.type === 'mega' ? b.hp < BOOST.megaMax : !!POWERUPS[pk.type])));
       const goal = G.nav.nodes[G.ROAM[Math.floor(Math.random() * G.ROAM.length)]];
       B.nextPath = 0;
       botPathTo(b, wanted.length ? wanted[Math.floor(Math.random() * wanted.length)].p : [goal.x, goal.y, goal.z], now);
     }
-    if (!followPath() && B.idleUntil < now) B.idleUntil = now + 300 + Math.random() * 1200;
+    if (!followPath() && B.idleUntil < now) B.idleUntil = now + (knife ? 200 : 300 + Math.random() * 1200);
+    if (knife) speedMul = 1.3;
   }
 
   // ---- stuck detection: find a new way, then jump, then give up on the goal
@@ -267,8 +282,17 @@ function botTick(b, now, dt) {
   b.yaw = wrapAngle(b.yaw + wrapAngle(wantYaw - b.yaw) * k);
   b.pitch += (wantPitch - b.pitch) * k;
 
-  // ---- shoot
-  if (target && now >= B.reactAt && !B.reloadUntil && now >= B.nextShot) {
+  // ---- shoot (or stab)
+  if (knife) {
+    if (target && now >= B.reactAt && now >= B.nextShot) {
+      const dist = Math.hypot(target.p[0] - b.p[0], target.p[1] - b.p[1], target.p[2] - b.p[2]);
+      if (dist < 2.3 && Math.abs(wrapAngle(wantYaw - b.yaw)) < 0.5) {
+        const heavy = Math.random() < 0.35;
+        B.nextShot = now + (heavy ? def.heavyMs : def.fireMs) * D.rate;
+        handleMelee(b, { heavy, n: B.burst++ }, now);
+      }
+    }
+  } else if (target && now >= B.reactAt && !B.reloadUntil && now >= B.nextShot) {
     const err = Math.abs(wrapAngle(wantYaw - b.yaw)) + Math.abs(wantPitch - b.pitch);
     if (err < 0.15) {
       // Bots get the same recoil and spread as people. They pull against the climb as well as their skill allows

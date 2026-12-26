@@ -21,7 +21,8 @@ const me = {
   pace: 1, crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
   nadeAiming: false, quickFrom: null,
   fx: {},     // boosts: name -> the moment (performance.now) it runs out
-  has: null,  // on maps with guns lying around: what has been picked up (null: everything)
+  has: null,  // on maps with guns lying around, and in a weapon race: what I hold (null: everything)
+  lv: 0, lk: 0, raceSeq: -1, // weapon race: my step of the ladder, kills on it, and the life I was last armed in
 };
 const LOADOUT = MAP.loadout || null;
 const owns = (w) => !me.has || !!me.has[w];

@@ -1,5 +1,5 @@
 // The page around the game: menu elements, the choice of map, mode, side and character, small page helpers.
-import { MAP } from '../map.js';
+import { MAP, MODES, MODE_NAME } from '../map.js';
 import { room } from '../room.js';
 import { SKINS, SKIN, skinFor } from '../skins.js';
 import { WEAPON_SKINS, SKINNED, readWeaponSkins } from '../weapon-skins.js';
@@ -21,9 +21,9 @@ const ui = {
   scoreBtn: $('open-score'), sbClose: $('sb-close'),
 };
 // Match choices made in the menu before joining
-shared.teamMode = false;
+shared.teamMode = false; shared.mode = 'ffa'; // the mode of the match I am in
 const choice = {
-  mode: localStorage.getItem('arena-mode') === 'tdm' ? 'tdm' : 'ffa',
+  mode: MODES.includes(localStorage.getItem('arena-mode')) ? localStorage.getItem('arena-mode') : 'ffa',
   team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
   // one chosen character per side, and which of the two I wear in a match without teams
   // (with teams the team decides)
@@ -48,6 +48,7 @@ shared.pickedMap = MAP.id;
 function syncSetup() {
   for (const f of segs) f();
   ui.teamRow.style.display = choice.mode === 'tdm' ? '' : 'none';
+  $('mode-note').textContent = choice.mode === 'gun' ? 'За каждые два убийства новое оружие: автомат, дробовик, гранатомёт, снайперка, пистолет. Последний шаг нож: одно убийство ножом, и вы победили. Удар ножом отнимает у врага уровень.' : '';
   const tb = $('team-seg').querySelectorAll('button');
   (SIDES_OF[shared.pickedMap] || SIDES_OF.desert).forEach((where, i) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${where}`; });
   // characters: any of the four without teams; with teams only those of the chosen side
@@ -58,12 +59,12 @@ function syncSetup() {
     b.classList.toggle('on', b.dataset.v === choice.chs[s] && (side < 0 || s === side));
   }
   $('char-note').textContent = tdm && side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте' : '';
-  const inGame = !!me.id, moving = inGame && (shared.pickedMap !== MAP.id || (choice.mode === 'tdm') !== shared.teamMode);
+  const inGame = !!me.id, moving = inGame && (shared.pickedMap !== MAP.id || choice.mode !== shared.mode);
   const changed = moving || (inGame && shared.teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
   ui.setup.classList.toggle('changed', changed);
   if (changed) $('apply').textContent = moving
-    ? `${room.code ? 'Перенести комнату' : 'Перейти'}: ${(MAP_LABEL[shared.pickedMap] || shared.pickedMap)} · ${choice.mode === 'tdm' ? 'команда на команду' : 'все против всех'}`
+    ? `${room.code ? 'Перенести комнату' : 'Перейти'}: ${(MAP_LABEL[shared.pickedMap] || shared.pickedMap)} · ${MODE_NAME[choice.mode]}`
     : `Перейти в команду «${MAP.teamNames[choice.team]}»`;
 }
 function bindSeg(id, key, store, parse = (v) => v) {
@@ -100,7 +101,7 @@ function openMap(id) {
   ui.sub.textContent = `Карта: ${MAP.name}`;
 }
 $('apply').onclick = () => {
-  if (shared.pickedMap === MAP.id && (choice.mode === 'tdm') === shared.teamMode) {
+  if (shared.pickedMap === MAP.id && choice.mode === shared.mode) {
     late.sendMsg({ t: 'team', team: choice.team });
     ui.play.click(); // back into the match
     return;

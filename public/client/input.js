@@ -33,7 +33,7 @@ function showMenu() {
   keys.clear(); shared.mouseDown = false; releaseAllTouches();
   cancelNade(); shared.nadeKeyHeld = false;
   if (!settings.toggleAim) shared.aiming = false;
-  if (me.id) { shared.pickedMap = MAP.id; choice.mode = shared.teamMode ? 'tdm' : 'ffa'; choice.team = me.team ?? choice.team; syncSetup(); }
+  if (me.id) { shared.pickedMap = MAP.id; choice.mode = shared.mode; choice.team = me.team ?? choice.team; syncSetup(); }
   if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; }
 }
 function hideMenu() {

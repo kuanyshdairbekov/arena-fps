@@ -501,6 +501,12 @@ export const WEAPONS = {
     count: 2, max: 3, fireMs: 900, throwSpeed: 18, fuseMs: 2200, radius: 7, dmg: 110, speedMul: 1,
   },
 };
+// «Гонка вооружений»: the weapons in the order they are earned. Every step takes `kills` kills,
+// the knife at the end takes one, and that one wins the round.
+export const GUN_RACE = { ladder: ['rifle', 'shotgun', 'rpg', 'sniper', 'pistol', 'knife'], kills: 2 };
+export const raceNeed = (lv) => (lv >= GUN_RACE.ladder.length - 1 ? 1 : GUN_RACE.kills);
+export const MODES = ['ffa', 'tdm', 'gun'];
+export const MODE_NAME = { ffa: 'все против всех', tdm: 'команда на команду', gun: 'гонка вооружений' };
 export const WEAPON_ORDER = Object.keys(WEAPONS).sort((a, b) => WEAPONS[a].slot - WEAPONS[b].slot);
 
 export const NET = {

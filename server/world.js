@@ -45,6 +45,7 @@ const GUN_RANK = { pistol: 0, sniper: 1, shotgun: 2, rifle: 3, rpg: 4 };
 function takePickup(p, pk, now) {
   switch (pk.type) {
     case 'ammo':
+      if (G.race) return p.isBot || !p.na ? 0 : PICKUP_RESPAWN_MS; // bullets only: there are no grenades in a weapon race
       if (p.isBot || (!p.na && p.nades >= WEAPONS.grenade.max)) return 0;
       p.nades = Math.min(WEAPONS.grenade.max, p.nades + 1);
       return PICKUP_RESPAWN_MS;
@@ -53,7 +54,7 @@ function takePickup(p, pk, now) {
       p.hp = Math.min(PLAYER.maxHp, p.hp + 50);
       return PICKUP_RESPAWN_MS;
     case 'gun':
-      if (!p.has || !WEAPONS[pk.w]) return 0;
+      if (!p.has || !WEAPONS[pk.w] || G.race) return 0; // in a weapon race guns are earned, not found
       if (p.isBot) { // a bot carries one gun: it swaps for a better one
         if (GUN_RANK[pk.w] <= (GUN_RANK[p.w] ?? 0)) return 0;
         p.w = pk.w;

@@ -112,6 +112,12 @@
   #teamscore span { padding: 5px 14px; background: rgba(0,0,0,.45); }
   #teamscore .t0 { color: #fca5a5; border-radius: 8px 0 0 8px; border-bottom: 3px solid #d83a3a; }
   #teamscore .t1 { color: #93c5fd; border-radius: 0 8px 8px 0; border-bottom: 3px solid #2f6fe0; }
+  #teamscore .rc { color: #fde68a; border-radius: 8px; align-self: center; font-size: 14px; white-space: nowrap; }
+  #teamscore .rc b { font-size: 16px; }
+  .rc { display: none; }
+  body.race td.rc, body.race th.rc { display: table-cell; }
+  body.race #teamscore .rc { display: inline; }
+  #mode-note { flex-basis: 100%; font-size: 13px; opacity: .8; margin-top: 4px; }
   #teamscore .mine { background: rgba(255,255,255,.14); }
   #teamscore b { font-size: 20px; margin: 0 4px; }
   body.touch #teamscore { top: 60px; }
@@ -243,13 +249,13 @@
     <div class="lbl">Раунд окончен</div>
     <div id="end-title"></div>
     <div id="end-sub"></div>
-    <table><thead><tr><th class="n">#</th><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">У/С</th></tr></thead><tbody id="end-body"></tbody></table>
+    <table><thead><tr><th class="n">#</th><th>Игрок</th><th class="n rc">Оружие</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">У/С</th></tr></thead><tbody id="end-body"></tbody></table>
     <div id="end-timer"></div>
   </div></div>
   <div id="scoreboard">
     <button id="sb-close" aria-label="Закрыть">✕</button>
     <div id="sb-stats"></div>
-    <table><thead><tr><th>Игрок</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">Пинг</th></tr></thead><tbody id="sb-body"></tbody></table>
+    <table><thead><tr><th>Игрок</th><th class="n rc">Оружие</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">Пинг</th></tr></thead><tbody id="sb-body"></tbody></table>
   </div>
   <div id="touch"></div>
   <div id="rotate"><div class="ico">📱</div>Поверните телефон горизонтально</div>
@@ -288,7 +294,7 @@
                 <button data-v="ski" style="background-image:url(/ui/map-ski.jpg)"><b>Лавина</b><i>Горнолыжная база в метель</i></button>
               </div></div>
             <div class="row"><span class="lbl">Режим</span>
-              <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button></div></div>
+              <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button><button data-v="gun">Гонка вооружений</button></div><div id="mode-note"></div></div>
             <div class="row" id="team-row"><span class="lbl">Сторона</span>
               <div class="seg" id="team-seg"><button data-v="0">Террористы</button><button data-v="1">Спецназ</button><button data-v="-1">Авто</button></div></div>
             <div class="row" id="skin-row"><span class="lbl">Боец</span>
