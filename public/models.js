@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { weaponSkin } from './weapon-skins.js';
 
 // ---------------- textures ----------------
 let seed = 11;
@@ -567,6 +568,7 @@ const MODELLED = {
   },
 };
 export async function loadGunModels({ low = false } = {}) {
+  lowFiles = low;
   let loader;
   try {
     // imported here, not at the top: if the loader is missing, the game still starts
@@ -628,6 +630,7 @@ export function buildViewmodel(w) {
   for (const p of list) p.userData.base = p.position.clone();
   bakeNode(g, [muzzle, ...list]);
   for (const p of list) bakeNode(p);
+  for (const c of g.children) if (c.isMesh && !list.includes(c)) c.name = 'stock'; // what a finish repaints or replaces (dressGun)
   g.userData = { muzzle, parts };
   g.traverse((o) => { o.castShadow = false; o.frustumCulled = false; });
   return g;
@@ -742,6 +745,7 @@ export function remoteGun(w) {
     const far = GLB[w].far.clone(); far.castShadow = far.receiveShadow = true;
     baked.add(far);
   } else baked = bake(g);
+  for (const c of baked.children) c.name = 'stock';
   baked.position.set(...info.mount);
   remoteInfo[w] = info;
   remoteGuns[w] = baked;
@@ -751,6 +755,72 @@ export function remoteGun(w) {
 export function remoteGrips(w) {
   const info = remoteInfo[w] || (remoteGun(w), remoteInfo[w]);
   return info.grip.map((p) => p.map((v, i) => v + info.mount[i]));
+}
+
+// ---------------- weapon finishes (weapon-skins.js) ----------------
+// A finish of a modelled gun is the same model with other pictures; a knife finish is another
+// model in the place of the built-in knife. Files are fetched the first time somebody in the
+// match carries the finish; until then (or if a file is missing) the weapon keeps its standard look.
+// metal, relief, tint: as in MODELLED.
+const FINISH_LOOK = {
+  'rifle-barys': { metal: 0.45 }, 'rifle-orda': { metal: 0.7 }, 'rifle-buran': { metal: 0.45 },
+  'sniper-berkut': { metal: 0.7, tint: 1 }, 'sniper-altyn': { metal: 0.8, tint: 1 }, 'sniper-tengri': { metal: 0.6, tint: 1 },
+  'knife-pyshaq': { metal: 0.7 }, 'knife-tyrnaq': { metal: 0.4, tint: 1.25 }, 'knife-qanjar': { metal: 0.75 }, 'knife-taktik': { metal: 0.5, tint: 1.2 },
+};
+let lowFiles = false;
+const finishes = {}; // 'rifle-barys' -> a promise of { mat } (a repaint) or { body, far } (a knife), or of null
+export function needFinish(w, id) {
+  const key = `${w}-${id}`;
+  if (!weaponSkin(w, id)) return Promise.resolve(null);
+  return finishes[key] ||= (async () => {
+    const { asset, glbLoader } = await import('./assets.js');
+    const file = `/models/skins/${key}`, low = lowFiles ? '-low' : '', L = FINISH_LOOK[key] || {};
+    if (w === 'knife') {
+      const { scene } = await (await glbLoader()).loadAsync(`${file}${low}.glb`);
+      const body = scene.getObjectByName('body'), far = scene.getObjectByName('far');
+      if (!body?.isMesh || !far?.isMesh) throw new Error(`${key}.glb: no mesh body or far`);
+      const m = body.material; far.material = m;
+      m.normalScale.setScalar(L.relief ?? 0.7); m.metalness = L.metal ?? 0.6;
+      if (L.tint) m.color.setScalar(L.tint);
+      return { body, far };
+    }
+    const base = GLB[w]?.body.material;
+    if (!base) return null; // the gun kept its built-in shape: nothing to repaint
+    const pic = (name, colour) => new THREE.TextureLoader().loadAsync(asset(`${file}${name}${low}.webp`)).then((t) => {
+      t.flipY = false; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = base.map.wrapS; t.wrapT = base.map.wrapT; t.anisotropy = base.map.anisotropy;
+      return t;
+    });
+    const [map, orm] = await Promise.all([pic('', true), pic('-orm', false)]);
+    const mat = base.clone();
+    mat.map = map; mat.roughnessMap = mat.metalnessMap = orm;
+    mat.metalness = L.metal ?? base.metalness; mat.color.setScalar(L.tint ?? 1);
+    mat.userData.finish = w;
+    return { mat };
+  })().catch((e) => { console.warn('weapon finish', key, e); return null; });
+}
+// Puts finish `id` ('' = standard) on a weapon: a viewmodel (buildViewmodel) or another player's gun (remoteGun)
+export function dressGun(holder, w, id, far = false) {
+  id = weaponSkin(w, id) ? id : '';
+  if (holder.userData.finish === id) return;
+  holder.userData.finish = id;
+  const put = (F) => {
+    if (holder.userData.finish !== id) return; // another one was picked while this one loaded
+    if (w === 'knife') {
+      const old = holder.getObjectByName('finish');
+      if (old) holder.remove(old);
+      for (const c of holder.children) if (c.name === 'stock') c.visible = !F;
+      if (!F) return;
+      const m = (far ? F.far : F.body).clone();
+      m.name = 'finish'; m.castShadow = far; m.receiveShadow = far; m.frustumCulled = far;
+      holder.add(m);
+      return;
+    }
+    const base = GLB[w]?.body.material;
+    if (!base) return;
+    holder.traverse((o) => { if (o.isMesh && (o.material === base || o.material.userData.finish === w)) o.material = F ? F.mat : base; });
+  };
+  if (id) needFinish(w, id).then(put); else put(null);
 }
 
 // ---------------- street props ----------------

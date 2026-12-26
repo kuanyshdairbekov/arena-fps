@@ -24,7 +24,8 @@ export const BANK = {
   train_pass: [one('train_pass'), 9], train_horn: [one('train_horn'), 2.5], // the Metro's trains
   rifle: [takes('rifle', 3), 0.6], pistol: [takes('pistol', 3), 0.55], shotgun: [takes('shotgun', 2), 1],
   sniper: [takes('sniper', 1), 1.6], rpg: [one('rpg'), 1.5], explosion: [takes('explosion', 2), 2.4],
-  empty: [old('empty'), 0.3], knife_swing: [old('knife_swing'), 0.45], knife_hit: [old('knife_hit'), 0.5],
+  empty: [old('empty'), 0.3], knife_swing: [takes('knife_swing', 2), 0.3], knife_stab: [one('knife_stab'), 0.35],
+  knife_hit: [takes('knife_hit', 2), 0.3], knife_scrape: [takes('knife_scrape', 2), 0.45], knife_draw: [one('knife_draw'), 0.4],
   step_stone: [takes('step_stone', 4), 0.3], step_sand: [takes('step_sand', 4), 0.3], step_snow: [takes('step_snow', 4), 0.34], land: [takes('land', 2), 0.45],
   hit: [old('hit'), 0.35], headshot: [old('headshot'), 0.5], flesh: [takes('flesh', 2), 0.2],
   impact: [takes('impact', 3), 0.45], rico: [takes('rico', 3), 0.35], whiz: [takes('whiz', 3), 0.3],
@@ -501,7 +502,8 @@ function fallback(name, dest) {
     case 'rifle': case 'pistol': noise(0.12, 2200); break;
     case 'shotgun': case 'sniper': case 'rpg': noise(0.3, 1200); break;
     case 'explosion': noise(0.8, 400); break;
-    case 'knife_swing': noise(0.12, 4000); break;
+    case 'knife_swing': case 'knife_stab': noise(0.12, 4000); break;
+    case 'knife_scrape': noise(0.1, 6000); break;
     case 'step': case 'land': noise(0.05, 300); break;
     case 'hit': tone(900, 0.06); break;
     case 'headshot': tone(1500, 0.08); break;

@@ -3,6 +3,7 @@
 
     python3 tools/audio/build.py RAW_DIR
 
+Only what RAW_DIR holds is rebuilt, so a few new sounds can be added without the old downloads.
 RAW_DIR holds the downloads (name_N.wav for effects, v_<voice>_<line>.mp3 and ann_<line>.mp3 for speech,
 amb_<map>.mp3 for ambience, <track>.mp3 for music). Effects are trimmed, faded, peak-normalised and written
 as mono mp3 to public/sounds/v2/, speech to public/sounds/v3/; music is copied as is (its level is set in public/audio.js).
@@ -42,6 +43,10 @@ SFX = {
     **{f'death_f_{i + 1}': (f'death_f_{i}.wav', 1.5, -2) for i in range(3)},
     'ui_click': ('ui_click_0.wav', 0.12, -6), 'killding': ('killding_1.wav', 0.4, -3), 'horn': ('horn_0.wav', 1.4, -2),
     'respawn': ('respawn_0.wav', 0.8, -5), 'heart': ('heart_0.wav', 0.7, -2),
+    # the knife: slash, thrust, the blade in a body, the blade on a wall, out of the sheath
+    'knife_swing_1': ('knife_swing_0.wav', 0.3, -4), 'knife_swing_2': ('knife_swing_1.wav', 0.3, -4), 'knife_stab': ('knife_stab_0.wav', 0.35, -3),
+    'knife_hit_1': ('knife_flesh_0.wav', 0.3, -2), 'knife_hit_2': ('knife_flesh_1.wav', 0.3, -2),
+    'knife_scrape_1': ('knife_scrape_0.wav', 0.45, -4), 'knife_scrape_2': ('knife_scrape_1.wav', 0.3, -4), 'knife_draw': ('knife_draw_1.wav', 0.4, -5),
 }
 
 
@@ -63,6 +68,7 @@ def render(src, dst, af, target, bitrate='96k', ch=1):
 
 CUT = 'silenceremove=start_periods=1:start_threshold=-36dB:start_silence=0.004'
 for name, (raw, length, db) in SFX.items():
+    if not os.path.exists(os.path.join(RAW, raw)): continue
     af = f'{CUT},atrim=0:{length},afade=t=out:st={max(0, length - 0.07):.3f}:d=0.07'
     render(os.path.join(RAW, raw), os.path.join(OUT, name + '.mp3'), af, db)
 
@@ -101,5 +107,5 @@ for f in sorted(glob.glob(os.path.join(RAW, 'amb_*.mp3'))):
     render(tmp, os.path.join(OUT, os.path.basename(f)), 'anull', -9, '80k')
 
 for t in ['menu', 'villa', 'desert', 'intro', 'victory', 'defeat']:
-    shutil.copy(os.path.join(RAW, t + '.mp3'), os.path.join(ROOT, 'music', t + '.mp3'))
+    if os.path.exists(os.path.join(RAW, t + '.mp3')): shutil.copy(os.path.join(RAW, t + '.mp3'), os.path.join(ROOT, 'music', t + '.mp3'))
 print('ok', len(os.listdir(OUT)), 'files in sounds/v2')

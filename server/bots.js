@@ -4,6 +4,7 @@ import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
 import { SKINS, SKIN, skinsOf, skinFor } from '../public/skins.js';
+import { WEAPON_SKINS, SKINNED } from '../public/weapon-skins.js';
 import { RESPAWN_MS, ids } from './common.js';
 import { trackAt, trainEta } from '../public/train.js';
 
@@ -37,6 +38,8 @@ const SWITCH_MS = 5000;
 // A player keeps one chosen character per side: with teams the team decides which is worn,
 // without teams the player's own pick (look) does.
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// bots carry a finish on about a third of their weapons, so the finishes are seen in any match
+const botWeaponSkins = () => Object.fromEntries(SKINNED.map((w) => [w, Math.random() < 0.35 ? pick(WEAPON_SKINS[w]).id : '']));
 const readChars = (ch) => [0, 1].map((s) => skinFor(Array.isArray(ch) ? ch[s] : undefined, s).id);
 const charOf = (p) => SKIN[p.chs[teams ? p.team : p.look]] || SKINS[0];
 function moveTeam(p, team) {
@@ -70,7 +73,7 @@ function addBot(diff) {
     p: [0, 0, 0], c: false, hist: [], yaw: 0, pitch: 0, w: 'rifle',
     hp: PLAYER.maxHp, alive: false, seq: 0, rtt: 0,
     kills: 0, deaths: 0, lastFire: {}, nades: 0, na: false, fx: {}, has: null,
-    team: teams ? smallerTeam() : 0, chs: [0, 1].map((s) => pick(skinsOf(s)).id), look: Math.random() < 0.5 ? 0 : 1,
+    team: teams ? smallerTeam() : 0, chs: [0, 1].map((s) => pick(skinsOf(s)).id), look: Math.random() < 0.5 ? 0 : 1, wsk: botWeaponSkins(),
     bot: { diff: DIFF[diff] ? diff : 'normal' },
   };
   players.set(b.id, b);

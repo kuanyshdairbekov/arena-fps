@@ -4,7 +4,8 @@ import { MAP, PLAYER, WEAPON_ORDER, NET, POWERUPS } from '../map.js';
 import { traceWorld } from '../ballistics.js';
 import { hitWorld, CROUCH } from '../physics.js';
 import { IS_TOUCH } from '../touch.js';
-import { remoteGun } from '../models.js';
+import { remoteGun, dressGun } from '../models.js';
+import { SKINNED, unpackWeaponSkins, packWeaponSkins } from '../weapon-skins.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from '../gait.js';
 import { loadSoldiers, needSoldier, wearSkin, driveSkin } from '../soldier-skin.js';
 import { SKIN, skinFor } from '../skins.js';
@@ -28,6 +29,12 @@ loadClips();
 setTimeout(() => loadRagdoll(MAP.boxes, { doors: doorBoxes.flat(),  max: IS_TOUCH || LOW ? 3 : 5 }), 2500);
 loadSoldiers({ low: IS_TOUCH || LOW, ids: choice.chs }).then(() => { for (const r of remotes.values()) dress(r); }).finally(() => stage('soldiers'));
 // puts the modelled body on as soon as its file is here
+// wk: the finishes of the player's weapons as snapshots carry them ('barys,,qanjar')
+function wearFinishes(r, wk) {
+  r.wk = wk;
+  const o = unpackWeaponSkins(wk);
+  for (const w of SKINNED) if (r.guns[w]) dressGun(r.guns[w], w, o[w], true);
+}
 function dress(r) { needSoldier(r.ch).then(() => { if (!r.gone) wearSkin(r, r.ch); }); }
 shared.drawOffset = null;   // follows clockOffset without jumps, so people never skip or freeze
 shared.clockOffset = null; // localTime - serverTime (smoothed, biased to the smallest delay)
@@ -168,6 +175,7 @@ function deathCam(dt, now) {
     }
     const r = selfBody;
     wearSkin(r, r.ch);
+    wearFinishes(r, packWeaponSkins(choice.wsk));
     r.group.position.copy(me.pos); r.group.rotation.y = me.yaw; r.group.visible = true;
     r.alive = true; r.crouch = me.crouch; r.pitch = me.pitch; r.w = me.w;
     for (const w of WEAPON_ORDER) r.guns[w].visible = w === me.w;
@@ -367,6 +375,6 @@ function sampleRemote(r, rt) {
 }
 
 export {
-  remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, nameSprite, makeRemote, animateRemote, selfBody, deathCam, endDeathCam, pushOn,
+  remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, nameSprite, makeRemote, wearFinishes, animateRemote, selfBody, deathCam, endDeathCam, pushOn,
   auraTex, showBoosts, removeRemote, fmtTime, sampleRemote,
 };
