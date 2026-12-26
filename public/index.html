@@ -272,13 +272,16 @@
         <div id="sub"></div>
         <nav class="m-nav">
           <button class="btn" id="play">ИГРАТЬ</button>
-          <button class="nav on" data-tab="match">Матч</button>
+          <button class="nav on" data-tab="match">Игра</button>
+          <button class="nav" data-tab="fighter">Боец</button>
+          <button class="nav" data-tab="weapons">Оружие</button>
+          <button class="nav" data-tab="friends">С друзьями</button>
           <button class="nav" data-tab="progress">Прогресс <span id="pg-badge"></span></button>
           <button class="nav" data-tab="bots">Боты</button>
           <button class="nav" data-tab="settings" id="open-settings">Настройки</button>
-          <button class="nav" data-tab="controls">Управление</button>
+          <button class="nav minor" data-tab="controls">Управление</button>
           <button class="nav" id="open-score" style="display:none">Счёт матча</button>
-          <button class="nav" id="open-credits">Титры</button>
+          <button class="nav minor" id="open-credits">Титры</button>
         </nav>
         <div id="server-line"></div>
         <div id="status"></div>
@@ -301,12 +304,24 @@
               <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button><button data-v="gun">Гонка вооружений</button></div><div id="mode-note"></div></div>
             <div class="row" id="team-row"><span class="lbl">Сторона</span>
               <div class="seg" id="team-seg"><button data-v="0">Террористы</button><button data-v="1">Спецназ</button><button data-v="-1">Авто</button></div></div>
-            <div class="row" id="skin-row"><span class="lbl">Боец</span>
-              <div class="seg" id="char-seg"></div><div id="char-note"></div></div>
-            <div class="row" id="wskin-row"><span class="lbl">Оружие</span>
-              <div id="wskin-seg"></div></div>
             <button class="btn-secondary" id="apply"></button>
-            <div class="row" id="room-row"><span class="lbl">С друзьями</span>
+          </div>
+        </section>
+        <section data-panel="fighter">
+          <div class="m-sec">
+            <div class="row" id="skin-row"><span class="lbl">Ваш боец</span>
+              <div class="seg" id="char-seg"></div><div id="char-note"></div></div>
+          </div>
+        </section>
+        <section data-panel="weapons">
+          <div class="m-sec">
+            <div class="row" id="wskin-row"><span class="lbl">Раскраска оружия</span>
+              <div id="wskin-seg"></div></div>
+          </div>
+        </section>
+        <section data-panel="friends">
+          <div class="m-sec">
+            <div class="row" id="room-row"><span class="lbl">Игра с друзьями</span>
               <div class="room-line" id="room-idle">
                 <button class="btn-secondary" id="room-new">Создать комнату</button>
                 <div class="seg" id="room-open-seg"><button data-v="0">Закрытая, по коду</button><button data-v="1">Открытая для всех</button></div>
@@ -332,7 +347,6 @@
               </div>
             </div>
           </div>
-          <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
         </section>
         <section data-panel="progress">
           <div class="pg-head">
@@ -364,7 +378,9 @@
             <div class="note">Боты общие для всех в матче. Добавить их можно и до входа: они появятся, когда вы начнёте игру.</div>
           </div>
         </section>
-        <section data-panel="settings"><div id="settings"></div></section>
+        <section data-panel="settings"><div id="settings"></div>
+          <div id="ios-hint">Совет для iPhone: «Поделиться» → «На экран Домой», чтобы играть на весь экран.</div>
+        </section>
         <section data-panel="controls">
           <div id="controls"></div>
         </section>
