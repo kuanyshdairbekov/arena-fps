@@ -26,7 +26,7 @@ const TWIST = {
 export const SWING_MS = { slashR: 395, slashL: 395, stab: 760 };
 
 // Smooth curve through the keys (Hermite with slopes from the neighbours; still at both ends)
-function curve(keys, t, i0, n, out) {
+export function curve(keys, t, i0, n, out) {
   let i = 0;
   while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
   const a = keys[i], b = keys[i + 1], p = keys[i - 1], q = keys[i + 2];

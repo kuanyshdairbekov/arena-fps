@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { cadence } from './gait.js';
 import { swingPose, swingTwist, SWING_MS } from './knife.js';
+import { inspectPose, inspectMs } from './inspect.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
@@ -14,7 +15,7 @@ const ELBOW = new THREE.Vector3(0.34, -0.62, 0.12);
 
 export function createViewAnim(viewmodels, poses, weapons) {
   const S = { phase: 0, step: false, aim: 0, sprint: 0, sx: 0, sy: 0, svx: 0, svy: 0, yaw: null, pitch: 0, kz: 0, kzv: 0, kr: 0, krv: 0,
-    dip: 0, dipv: 0, roll: 0, stepOff: 0, py: null, lastFire: 0, t: 0, move: 0, air: 0 };
+    dip: 0, dipv: 0, roll: 0, stepOff: 0, py: null, lastFire: 0, t: 0, move: 0, air: 0, ins: [0, 0, 0, 0, 0, 0] };
   const v = new THREE.Vector3(), e = new THREE.Vector3(), up = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
   const head = { x: 0, y: 0, roll: 0 };
 
@@ -100,7 +101,13 @@ export function createViewAnim(viewmodels, poses, weapons) {
     S.svx += (-S.sx * 130 - S.svx * 17) * dt - dy * 1.6; S.sx = clamp(S.sx + S.svx * dt, -0.09, 0.09);
     S.svy += (-S.sy * 130 - S.svy * 17) * dt - dp * 1.6; S.sy = clamp(S.sy + S.svy * dt, -0.07, 0.07);
     S.aim += ((aiming && isGun ? 1 : 0) - S.aim) * k(15);
-    S.sprint += ((sprinting && !me.reloading && now - me.lastFire > 350 ? 1 : 0) - S.sprint) * k(9);
+    // looking the weapon over: anything else the hands have to do ends it, and the gun eases back
+    const I = S.ins;
+    let ins = me.inspect;
+    if (ins && (ins.w !== w || aiming || me.reloading || me.sw || me.nadeAiming || !me.alive || now < me.switchEnd || me.lastFire > ins.at || (ins.t += dt * 1000) >= inspectMs(w))) ins = me.inspect = null;
+    if (ins) inspectPose(w, ins.t, I);
+    else { const f = Math.exp(-16 * dt); for (let i = 0; i < 6; i++) I[i] = (i > 2 ? wrap(I[i]) : I[i]) * f; }
+    S.sprint += ((sprinting && !ins && !me.reloading && now - me.lastFire > 350 ? 1 : 0) - S.sprint) * k(9);
     if (me.lastFire !== S.lastFire) {
       if (isGun && me.lastFire > S.lastFire && me.fired) { const K = KICK[w]; S.kzv += K[0] * (aiming ? 0.6 : 1); S.krv += K[1] * (aiming ? 0.35 : 1); }
       S.lastFire = me.lastFire; me.fired = false;
@@ -139,8 +146,8 @@ export function createViewAnim(viewmodels, poses, weapons) {
       x += s[0] - pose.hip[0]; y += s[1] - pose.hip[1]; z += s[2] - pose.hip[2];
       rx += s[3]; ry += s[4] + sp * 0.2; rz += s[5]; y -= sp * 0.03;
     }
-    vm.position.set(x, y, z);
-    vm.rotation.set(rx, ry, rz);
+    vm.position.set(x + I[0], y + I[1], z + I[2]);
+    vm.rotation.set(rx + I[3], ry + I[4], rz + I[5]);
     if (w === 'knife') {
       // the wrist turns the blade; the forearm keeps pointing back to the elbow
       e.copy(ELBOW).sub(v.copy(P.armR.userData.base).applyQuaternion(vm.quaternion).add(vm.position)).normalize();

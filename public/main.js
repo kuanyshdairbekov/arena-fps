@@ -35,7 +35,7 @@ import {
 import { pickupMeshes, animatePickups, damage } from './client/feedback.js';
 import { onMessage, netTick } from './client/net.js';
 import {
-  switchTo, startReload, gunHeat, stance, useDoor, melee, quickNadeDown, quickNadeUp, weaponTick, aimAid,
+  switchTo, startReload, gunHeat, stance, useDoor, melee, quickNadeDown, quickNadeUp, weaponTick, aimAid, inspect,
 } from './client/weapons.js';
 import { hideMenu, look, padActions } from './client/input.js';
 import { radar, updateHUD } from './client/hud.js';
@@ -178,7 +178,7 @@ function frame(tick) {
   if (shared.composer) shared.composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, inspect, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

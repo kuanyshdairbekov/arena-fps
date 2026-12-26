@@ -9,6 +9,7 @@ import { touch } from '../touch.js';
 import { pad as gpad } from '../gamepad.js';
 import { aimHelp } from '../assist.js';
 import { swingKind } from '../knife.js';
+import { canInspect } from '../inspect.js';
 import { shared, late } from './state.js';
 import { me, owns } from './player.js';
 import { ui, setText } from './ui.js';
@@ -36,6 +37,12 @@ function switchTo(w) {
   me.switchEnd = performance.now() + 350;
   if (WEAPONS[w].type !== 'gun') shared.aiming = false;
   shared.semiLatch = true;
+}
+// Look the weapon over (and show its finish). viewanim.js plays it and ends it.
+function inspect(now = performance.now()) {
+  if (!canAct(now) || me.inspect || me.sw || shared.aiming || me.nadeAiming || !canInspect(WEAPONS[me.w])) return;
+  me.inspect = { w: me.w, t: 0, at: now };
+  play(me.w === 'knife' ? 'knife_draw' : 'draw', { vol: 0.25 });
 }
 function cycleWeapon(dir) {
   const avail = WEAPON_ORDER.filter((w) => owns(w) && (w !== 'grenade' || me.nades > 0));
@@ -350,7 +357,7 @@ function secondary(down) {
 
 export {
   switchTo, cycleWeapon, startReload, gunHeat, stance, useDoor, melee, cancelNade, quickNadeDown, quickNadeUp, weaponTick,
-  aimAid, secondary,
+  aimAid, secondary, inspect,
 };
 
 // For the parts that load earlier and call these later

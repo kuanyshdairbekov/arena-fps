@@ -173,3 +173,25 @@ test('weapon finishes: every one has its files, and a choice survives the trip t
   assert.deepEqual(unpackWeaponSkins(undefined), { rifle: '', sniper: '', knife: '' });
   assert.equal(weaponSkin('rifle', 'qanjar'), undefined, 'a finish of another weapon');
 });
+
+test('weapon inspection: every weapon that can be shown starts and ends in the hands, the key is listed', async () => {
+  const { inspectPose, inspectMs, canInspect } = await import('../public/inspect.js');
+  // keybinds.js needs a browser, so its table is read as text
+  const binds = (await import('node:fs')).readFileSync(new URL('../public/keybinds.js', import.meta.url), 'utf8');
+  assert.match(binds, /id: 'inspect', label: '[^']+', code: 'KeyF'/);
+  assert.equal(binds.match(/code: 'KeyF'/g).length, 1, 'the key is not taken by another action');
+  for (const w of WEAPON_ORDER) {
+    const def = WEAPONS[w];
+    if (!canInspect(def)) { assert.equal(def.type, 'nade'); continue; }
+    const ms = inspectMs(w), out = [];
+    assert.ok(ms >= 2500 && ms <= 4500, `${w}: ${ms} ms`);
+    for (const t of [0, ms]) {
+      inspectPose(w, t, out);
+      out.forEach((v, i) => assert.ok(Math.abs(i > 2 ? Math.sin(v / 2) : v) < 1e-9, `${w} at ${t}: ${out}`));
+    }
+    // it really turns: far from the resting pose in the middle, and never out of reach of the arm
+    let turn = 0;
+    for (let t = 0; t <= ms; t += 20) { inspectPose(w, t, out); turn = Math.max(turn, Math.abs(out[4]) + Math.abs(out[5])); assert.ok(Math.hypot(out[0], out[1], out[2]) < 0.45, `${w} at ${t}`); }
+    assert.ok(turn > 0.9, `${w} turns ${turn}`);
+  }
+});
