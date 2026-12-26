@@ -222,7 +222,7 @@ function bombFrame(now, dt) {
   body.visible = !!lying;
   if (lying) body.position.fromArray(bomb.at);
   let lit = false;
-  if (bomb.pl) {
+  if (bomb.pl && bomb.ph === 'live') {
     const left = bomb.boomAt - now;
     lit = nextBeep - now > beepGap * 0.5; // on for the first half of every beat
     if (now >= nextBeep && left > 0) {

@@ -132,6 +132,7 @@
   body.spec.playing #spec { display: block; }
   body.spec #hud, body.spec #crosshair { visibility: hidden; }
   body.touch #spec { bottom: 14px; font-size: 13px; }
+  body.touch #actbar { top: 80%; } body.touch #bombhint { font-size: 13px; }
   #teamscore .men { font-style: normal; font-size: 9px; letter-spacing: 1px; opacity: .9; margin: 0 6px; vertical-align: middle; }
   body.touch #teamscore .men { display: none; }
   #smokefx, #blind { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
@@ -143,6 +144,8 @@
   .slot .nk.on { opacity: 1; color: #ffe08a; }
   .slot .nk.no { opacity: .25; }
   #t-nk { font-size: 15px; }
+  body.touch .slot .nk:not(.on) { display: none; } body.touch .slot .nk { margin-left: 0; }
+  body.touch #center-msg { font-size: 19px; top: 34%; } body.touch #center-msg span { font-size: 13px !important; }
   body.android #t-nk { right: 262px; bottom: 66px; width: 36px; height: 36px; border-radius: 50%; background: rgba(40,48,60,.8); }
   body.ios #t-nk { right: calc(254px + env(safe-area-inset-right)); bottom: calc(60px + env(safe-area-inset-bottom)); width: 38px; height: 38px; border-radius: 12px; background: rgba(60,70,90,.45); }
   #t-nade[data-k="smoke"] { box-shadow: inset 0 0 0 2px #cfd4d8; } #t-nade[data-k="flash"] { box-shadow: inset 0 0 0 2px #7fb2ff; }
