@@ -61,7 +61,9 @@ function syncSetup() {
     b.classList.toggle('on', b.dataset.v === choice.chs[s] && (side < 0 || s === side));
     b.classList.toggle('lock', !canWear('char', null, b.dataset.v));
   }
-  $('char-note').textContent = tdm && side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте' : '';
+  for (const h of $('char-seg').querySelectorAll('.side')) h.style.display = tdm && side >= 0 && Number(h.dataset.side) !== side ? 'none' : '';
+  $('char-note').textContent = !tdm ? '' : side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте'
+    : `Бойцы стороны «${SIDE_NAMES[side]}». Сторона выбирается в разделе «Игра»`;
   const inGame = !!me.id, moving = inGame && (shared.pickedMap !== MAP.id || choice.mode !== shared.mode);
   const changed = moving || (inGame && shared.teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
@@ -135,7 +137,8 @@ function keepOpen() {
 keepOpen();
 const myChar = () => SKIN[choice.chs[shared.teamMode ? me.team ?? 0 : choice.look]];
 function myHands() { const c = myChar(); applyHands(me.id, c.f ? 'f' : 'm', c.side, c.hands); }
-$('char-seg').innerHTML = SKINS.map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b>${lockTag('char', null, s.id)}</button>`).join('');
+// the two sides stand under their own headings
+$('char-seg').innerHTML = [0, 1].map((side) => `<span class="side" data-side="${side}">${SIDE_NAMES[side]}</span>` + SKINS.filter((s) => s.side === side).map((s) => `<button data-v="${s.id}" style="background-image:url(/ui/char-${s.id}.jpg)"><b>${s.name}</b>${lockTag('char', null, s.id)}</button>`).join('')).join('');
 $('char-seg').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
