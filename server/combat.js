@@ -2,6 +2,7 @@
 import { PLAYER, WEAPONS, NET, BOOST, BOMB, NADES, flashPower } from '../public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, traceWorld, hitBody, bulletDamage, MAX_HEAT } from '../public/ballistics.js';
 import { CROUCH, hitWorld } from '../public/physics.js';
+import { knifeBlow } from '../public/knife.js';
 import { RESPAWN_MS, r2, ownKey } from './common.js';
 
 export function installCombat(G) {
@@ -270,7 +271,9 @@ function handleMelee(p, msg, now) {
   const def = WEAPONS.knife;
   if (!p.alive) return;
   const heavy = !!msg.heavy;
-  if (!canFire(p, heavy ? 'knifeH' : 'knife', heavy ? def.heavyMs : def.fireMs, now)) return;
+  // one hand, one knife: no new blow of either kind until the last one is over
+  if (now < (p.knifeBusy || 0)) return;
+  p.knifeBusy = now + (heavy ? def.heavyMs : def.fireMs) * 0.8;
   broadcast({ t: 'swing', id: p.id, h: heavy ? 1 : 0, n: Number(msg.n) & 1 }, p.id);
   const seq = p.seq;
   setTimeout(() => {
@@ -283,7 +286,7 @@ function meleeHit(p, heavy, now) {
   const eye = eyeOf(p);
   const reach = (heavy ? def.heavyRange : def.range) + 0.3, cone = heavy ? def.heavyCone : def.cone;
   const t = rewindTime(p, now);
-  let best = null, bestDist = Infinity;
+  let best = null, bestDist = Infinity, bestS = null, bestY = 0;
   for (const v of players.values()) {
     if (!enemies(v, p) || !v.alive) continue;
     const s = stateAt(v, t);
@@ -295,15 +298,15 @@ function meleeHit(p, heavy, now) {
     const cos = (to[0] * d[0] + to[1] * d[1] + to[2] * d[2]) / Math.max(dist, 1e-6);
     if (cos < (dist < 1 ? 0.3 : cone)) continue;
     if (!lineOfSight(eye, [s.p[0], y, s.p[2]])) continue;
-    if (dist < bestDist) { bestDist = dist; best = v; }
+    if (dist < bestDist) { bestDist = dist; best = v; bestS = s; bestY = y; }
   }
   if (!best) return;
-  // Backstab: attacker looks the same way the victim faces
-  const vf = [-Math.sin(best.yaw), -Math.cos(best.yaw)];
-  const back = vf[0] * d[0] + vf[1] * d[2] > 0.5;
-  let dmg = heavy ? def.heavyDmg : def.dmg;
-  if (back) dmg *= 2;
-  applyDamage(best, p, dmg, 'knife', back, eye);
+  const blow = knifeBlow(def, heavy, d, bestS.y ?? best.yaw ?? 0);
+  if (blow.back) best.fx.shield = 0; // nothing saves from a knife in the back
+  // where the blade went in: on the attacker's side of the body, for the blood (client/marks.js)
+  const flat = Math.hypot(eye[0] - bestS.p[0], eye[2] - bestS.p[2]) || 1, h = bestY - bestS.p[1];
+  const at = [bestS.p[0] + (eye[0] - bestS.p[0]) / flat * 0.22, bestY, bestS.p[2] + (eye[2] - bestS.p[2]) / flat * 0.22].map(r2);
+  applyDamage(best, p, blow.dmg, 'knife', blow.back, eye, h > 1.05 ? 'chest' : h > 0.75 ? 'stomach' : 'legs', at);
 }
 
 // The bomb of a bomb match went off: everybody near it is hurt, whatever their side, walls or not

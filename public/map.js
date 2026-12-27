@@ -489,7 +489,8 @@ export const WEAPONS = {
   },
   knife: {
     slot: 3, name: 'Нож', short: 'K', type: 'melee',
-    dmg: 45, heavyDmg: 90, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
+    // the quick slash (the fire button) and the slow thrust (the aim button); in the back either one kills (knife.js)
+    dmg: 45, heavyDmg: 60, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
     // the blade connects this long after the swing starts; a slash sweeps wide, a thrust reaches further
     hitMs: 140, heavyHitMs: 250, range: 2.1, heavyRange: 2.5, cone: 0.62, heavyCone: 0.88,
   },
