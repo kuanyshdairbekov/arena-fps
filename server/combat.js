@@ -144,7 +144,7 @@ function handleShoot(shooter, msg, now) {
   if (!shooter.alive || !def || def.type !== 'gun') return;
   if (shooter.has && !shooter.has[msg.w]) return; // a gun that has not been picked up yet
   if (!canFire(shooter, msg.w, def.fireMs, now)) return;
-  shooter.shotAt = now;
+  shooter.shotAt = now; shooter.shotW = msg.w;
   const o = msg.o;
   if (!isVec(o)) return;
   const eye = eyeOf(shooter);

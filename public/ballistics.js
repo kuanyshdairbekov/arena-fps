@@ -22,20 +22,21 @@ export function heatNow(def, heat, lastShot, now) {
 export function punchOf(def, heat, { ads = false, crouch = false } = {}) {
   if (!def.rise || heat <= 0) return [0, 0];
   const k = (ads ? 0.7 : 1) * (crouch ? 0.85 : 1);
-  const pitch = def.rise * (1 - Math.exp(-heat / (def.riseN || 1)));
+  // riseFrom: this many shots after the first still go where the sight is (a tap or a two-shot burst stays exact)
+  const pitch = def.rise * (1 - Math.exp(-Math.max(0, heat - (def.riseFrom || 0)) / (def.riseN || 1)));
   let yaw = 0;
   if (def.sway) {
     const from = def.swayFrom || 0, ramp = Math.min(1, Math.max(0, (heat - from) / 3));
-    yaw = def.sway * ramp * Math.sin((heat - from) * (def.swayW || 0.5)) + (def.drift || 0) * (1 - Math.exp(-heat / 6));
+    yaw = def.sway * ramp * Math.sin((heat - from) * (def.swayW || 0.5)) + (def.drift || 0) * (1 - Math.exp(-Math.max(0, heat - from) / 6));
   }
-  return [yaw * k, pitch * k];
+  return [yaw * k || 0, pitch * k];
 }
 
 // ---------- spread ----------
 // Half-angle of the cone the bullet may leave in. st: { ads, speed (m/s over the ground), air, crouch, heat }
 export function coneOf(def, st) {
   const move = st.speed > 0.8 ? Math.min(1.5, st.speed / 6) : 0;
-  let c = (st.ads ? def.adsSpread : def.spread) + def.moveSpread * move + (st.air ? (def.airSpread ?? 0.04) : 0) + (def.bloom || 0) * Math.min(st.heat || 0, 12);
+  let c = (st.ads ? def.adsSpread : def.spread) + def.moveSpread * move + (st.air ? (def.airSpread ?? 0.04) : 0) + (def.bloom || 0) * Math.max(0, Math.min(st.heat || 0, 12) - (def.bloomFrom || 0));
   if (st.crouch && !st.air) c *= 0.6;
   return c;
 }

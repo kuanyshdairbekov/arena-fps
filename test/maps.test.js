@@ -124,6 +124,10 @@ test('weapons: every gun has the numbers the game reads', () => {
     assert.ok(d.adsSpread <= d.spread, `${id}: aiming must not be less accurate`);
   }
   assert.deepEqual(WEAPON_ORDER.map((w) => WEAPONS[w].slot), [...slots].sort((a, b) => a - b));
+  assert.deepEqual(WEAPON_ORDER.slice(0, 4), ['rifle', 'pistol', 'knife', 'grenade'], 'keys 1 to 4');
+  const pace = (w) => WEAPONS[w].speedMul;
+  assert.ok(pace('knife') > pace('pistol') && pace('pistol') > pace('rifle') && pace('rifle') > pace('sniper'), 'the lighter the weapon, the faster the run');
+  assert.equal(Math.min(...Object.values(WEAPONS).map((d) => d.speedMul)), pace('sniper'));
   assert.ok(PLAYER.eye < PLAYER.height && PLAYER.radius > 0);
 });
 
