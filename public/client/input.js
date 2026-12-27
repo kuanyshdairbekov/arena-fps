@@ -12,6 +12,7 @@ import { $, ui, choice, syncSetup, pendingBots } from './ui.js';
 import { renderer, camera } from './scene.js';
 import { esc } from './feedback.js';
 import { ws, retry, serverUrl, connect, sendMsg } from './net.js';
+import { toggleShop, buyKey } from './economy.js';
 import { switchTo, cycleWeapon, cycleNade, startReload, useKey, cancelNade, quickNadeDown, quickNadeUp, secondary, inspect } from './weapons.js';
 
 // ================= Input =================
@@ -138,6 +139,7 @@ drawMutes(); onBindsChange(drawMutes);
 
 function pressInput(code, repeat) {
   keys.add(code);
+  if (!repeat && buyKey(code)) return true; // the shop is open: the numbers buy
   const a = actionOf(code);
   if (!a) return false;
   if (a === 'fire') shared.mouseDown = true;
@@ -145,6 +147,7 @@ function pressInput(code, repeat) {
   else if (a === 'reload') startReload();
   else if (a === 'nade') { if (!repeat) quickNadeDown(); }
   else if (a === 'use') { if (!repeat) useKey(true); }
+  else if (a === 'buy') { if (!repeat) toggleShop(); }
   else if (a === 'nadeKind') { if (!repeat) cycleNade(); }
   else if (a === 'inspect') { if (!repeat) inspect(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);

@@ -18,6 +18,7 @@ export const ACTIONS = [
   { id: 'nade', label: 'Удерживать: граната с прицелом', code: 'KeyG' },
   { id: 'nadeKind', label: 'Другая граната: осколочная, дымовая, световая', code: 'KeyX' },
   { id: 'use', label: 'Дверь; удерживать: заложить или обезвредить бомбу', code: 'KeyE' },
+  { id: 'buy', label: 'Магазин (в режиме «Бомба»)', code: 'KeyB' },
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
   { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },

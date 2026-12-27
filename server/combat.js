@@ -107,6 +107,7 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
   if (G.B.phase === 'freeze') return;
   if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
   if (victim.fx.shield > Date.now()) dmg *= BOOST.shield;
+  dmg = G.ecoHurt(victim, dmg, w, zone); // a vest, where they are bought
   const before = victim.hp;
   victim.hp = Math.max(0, victim.hp - Math.round(dmg));
   if (victim.isBot && attacker !== victim) { victim.bot.lastHurtBy = attacker.id; victim.bot.hurtAt = Date.now(); }
@@ -114,10 +115,12 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
   if (victim.hp <= 0) {
     victim.alive = false;
     victim.deaths++;
+    G.ecoDied(victim);
     if (attacker !== victim) {
       attacker.kills++;
       if (teams && !G.B.on) teamScore[attacker.team]++; // a bomb match counts rounds, not kills
       G.onKill(attacker, victim, w, head); // experience (server/progress.js)
+      G.ecoKill(attacker, victim, w);      // money (server/economy.js)
     } else if (w !== 'bomb') attacker.kills = Math.max(0, attacker.kills - 1);
     broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
     if (G.race) G.raceKill(attacker, victim, w, Date.now());

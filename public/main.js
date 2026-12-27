@@ -34,6 +34,7 @@ import {
 } from './client/effects.js';
 import { pickupMeshes, animatePickups, damage } from './client/feedback.js';
 import { specCam, bombFrame } from './client/bomb.js';
+import { ecoFrame } from './client/economy.js';
 import { onMessage, netTick } from './client/net.js';
 import {
   switchTo, startReload, gunHeat, stance, useDoor, melee, quickNadeDown, quickNadeUp, weaponTick, aimAid, inspect,
@@ -162,6 +163,7 @@ function frame(tick) {
   stepNades(dt);
   stepSmokes(dt, now, camera.position);
   bombFrame(now, dt);
+  ecoFrame(now);
   stepRockets(dt);
   animateDoors(dt);
   trees.animate(dt, now);

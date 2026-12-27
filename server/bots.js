@@ -44,6 +44,7 @@ const readChars = (ch) => [0, 1].map((s) => skinFor(Array.isArray(ch) ? ch[s] : 
 const charOf = (p) => SKIN[p.chs[teams ? p.team : p.look]] || SKINS[0];
 function moveTeam(p, team) {
   p.team = team;
+  G.ecoDied(p); // what was bought stays with the old side
   if (!p.alive) return; // already waiting: the pending respawn uses the new side
   p.alive = false;
   const seq = p.seq;
@@ -89,6 +90,7 @@ function botRespawn(b) {
   let r = Math.random(), w = 'rifle';
   for (const [name, chance] of BOT_GUNS) { if ((r -= chance) <= 0) { w = name; break; } }
   if (LOADOUT) w = LOADOUT[0]; // starts like everybody else and looks for something better
+  if (G.E.on && !G.E.free) w = b.w; // what it has just bought (server/economy.js)
   b.w = w;
   Object.assign(b.bot, {
     st: { pos: { x: b.p[0], y: b.p[1], z: b.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false },
