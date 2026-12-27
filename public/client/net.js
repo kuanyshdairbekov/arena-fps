@@ -19,7 +19,7 @@ import {
 import { flashAt, addCase } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { proof, takeXp } from './profile.js';
-import { pickupMeshes, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
+import { pickupMeshes, toast, damage, showHitmarker, killfeed, killLine, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
 
 const shotEnd = new THREE.Vector3(), shotDir = new THREE.Vector3();
 
@@ -402,9 +402,13 @@ function onMessage(m) {
       break;
 
     case 'kill': {
-      const wn = m.w === 'train' ? 'поезд' : m.w === 'bomb' ? 'бомба' : WEAPONS[m.w]?.name ?? '';
-      killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
+      killLine(m);
       const vr = remotes.get(m.victim);
+      { // a cross on the mini-map where it happened (radar.js decides whether I am allowed to know)
+        const vp = posOf(m.victim), kr = remotes.get(m.killer);
+        const mate = (id, r) => id === me.id || (shared.teamMode && r && r.team === me.team);
+        if (vp) late.radar.death(m.victim, vp, performance.now(), { mine: m.victim === me.id, mate: mate(m.victim, vr), byUs: m.killer !== m.victim && mate(m.killer, kr) });
+      }
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       killSound(m);
       if (m.victim === me.id) {
