@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, smokeBetween } from './map.js';
 import { punchOf, coneOf } from './ballistics.js';
-import { hitWorld, CROUCH, loud } from './physics.js';
+import { hitWorld, CROUCH, LADDER, loud } from './physics.js';
 import { settings } from './settings.js';
 import { play, setListener, setVitals, ambienceLevel } from './audio.js';
 import { touch } from './touch.js';
@@ -24,7 +24,8 @@ import {
   animatePads,
 } from './client/world.js';
 import { viewmodels, flash } from './client/viewmodel.js';
-import { physics } from './client/move.js';
+import { physics, RUNG } from './client/move.js';
+const LADDERS = MAP.boxes.filter((b) => b.ladder);
 import {
   remotes, TEAM_COLOR, nameSprite, makeRemote, animateRemote, selfBody, deathCam, showBoosts, sampleRemote,
 } from './client/remotes.js';
@@ -156,11 +157,15 @@ function frame(tick) {
       r.shownW = r.w;
     }
     const mx = s.p[0] - r.last.x, mz = s.p[2] - r.last.z, near = Math.hypot(mx, mz) < 1 && dt > 0;
-    const lastY = r.last.y;
+    const lastY = r.last.y, vy = dt > 0 ? (s.p[1] - lastY) / dt : 0;
     r.last.set(s.p[0], s.p[1], s.p[2]);
+    // somebody climbing a ladder at full speed is heard from far away (slowly, with the quiet-walk key: not at all)
+    if (LADDERS.length && Math.abs(vy) > (LADDER.speed + LADDER.sneak) / 2 && Math.abs(vy) < LADDER.speed * 1.4 && LADDERS.some((b) => s.p[0] > b.minX - 0.6 && s.p[0] < b.maxX + 0.6 && s.p[2] > b.minZ - 0.6 && s.p[2] < b.maxZ + 0.6 && s.p[1] < b.maxY + 0.3)) {
+      if (r.rungY === undefined) r.rungY = s.p[1];
+      else if (Math.abs(s.p[1] - r.rungY) >= RUNG) { r.rungY = s.p[1]; play('ladder', { at: s.p, vol: 1, maxDist: 34 }); }
+    } else if (Math.abs(vy) < 0.3 || Math.abs(vy) > LADDER.speed * 1.4) r.rungY = undefined;
     const air = !hitWorld(solids, s.p[0], s.p[1] - 0.25, s.p[2], 0.3);
     // a jump is loud at both ends, crouched or not: the push off the ground and the landing
-    const vy = dt > 0 ? (s.p[1] - lastY) / dt : 0;
     r.airT = air ? (r.airT || 0) + dt : 0;
     if (near && air && !r.inAir && vy > 3) play('step', { at: s.p, vol: 1, maxDist: 25 });
     if (near && !air && r.inAir && r.wasAirT > 0.2) play('land', { at: s.p, vol: 0.9, maxDist: 25 });
