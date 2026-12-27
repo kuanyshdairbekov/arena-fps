@@ -6,6 +6,7 @@ import * as THREE from 'three';
 const RANGE = 27;          // metres from the centre to the rim
 const PX = 6;              // map pixels per metre
 const FADE = 2600;         // ms a lost enemy stays marked
+const DEAD = 9000;         // ms the place of a death stays marked
 const SIGHT = 70;
 const ITEM_COLOR = { gun: '#e5e7eb', quad: '#c084fc', haste: '#fde047', jump: '#4ade80', invis: '#bae6fd', mega: '#38bdf8', shield: '#5b8cff' };
 
@@ -13,6 +14,7 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
   const g = canvas.getContext('2d'), B = map.bounds, pad = 12;
   const W = Math.ceil((B.maxX - B.minX + pad * 2) * PX), H = Math.ceil((B.maxZ - B.minZ + pad * 2) * PX);
   const layers = new Map(), known = new Map(); // floor height -> canvas; enemy id -> last sighting
+  let deaths = [];                             // crosses where somebody has just died
   let nextLook = 0;
 
   // Plan of the map for someone standing at height y: what they can stand on, and what is in the way
@@ -113,6 +115,15 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
       if (fresh && !out) arrow(x, y, me.yaw - k.yaw, '#ff5a4d', 1.05 * u); else { g.globalAlpha = a; g.fillStyle = '#ff5a4d'; g.strokeStyle = 'rgba(5,10,13,0.9)'; g.lineWidth = 2 * u; g.beginPath(); g.arc(x, y, 3.8 * u, 0, 7); g.stroke(); g.fill(); g.globalAlpha = 1; }
       level(x, y, k.y - me.pos.y, '#ff5a4d', a);
     }
+    // where somebody has just died: a cross that fades out (red: an enemy, blue: one of ours, white: me)
+    deaths = deaths.filter((k) => now - k.at < DEAD);
+    for (const k of deaths) {
+      const age = now - k.at, [x, y] = rim(...at(k.x, k.z), 8 * u), s = (age < 300 ? 6.4 - age / 300 * 2.2 : 4.2) * u;
+      g.save(); g.globalAlpha = age < DEAD * 0.6 ? 1 : 1 - (age - DEAD * 0.6) / (DEAD * 0.4) * 0.9; g.lineCap = 'round';
+      for (const [w, c] of [[4.2 * u, 'rgba(5,10,13,0.9)'], [2.2 * u, k.color]]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(x - s, y - s); g.lineTo(x + s, y + s); g.moveTo(x + s, y - s); g.lineTo(x - s, y + s); g.stroke(); }
+      g.restore();
+      level(x, y, k.y - me.pos.y, k.color, 1);
+    }
     arrow(0, 0, 0, '#ffffff', 1.15 * u);
     g.restore();
     // rim, the other side's base and north
@@ -126,5 +137,16 @@ export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideCo
       if (m.small) { g.fillStyle = m.color; g.strokeStyle = '#fff'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(x, y, 3.6 * u, 0, 7); g.fill(); g.stroke(); } else badge(x, y, m.text, m.color, '#111');
     }
   }
-  return { update, shot: (id, now) => { const r = remotes.get(id); if (r && r.alive && r.buf.length) mark(id, r, now); }, reset: () => known.clear(), known };
+  // Somebody died at p. The mini-map never tells more than the player's side already knows: the cross is
+  // drawn for my own death, a teammate's, an enemy killed by me or a teammate, and an enemy who was
+  // marked on the mini-map at that moment. A fight between strangers out of sight leaves nothing.
+  function death(id, p, now, { mine, mate, byUs }) {
+    const seen = known.has(id) && now - known.get(id).at < FADE;
+    known.delete(id);
+    if (!mine && !mate && !byUs && !seen) return false;
+    deaths.push({ x: p[0], y: p[1] - 1, z: p[2], at: now, color: mine ? '#ffffff' : mate ? '#7fd8ff' : '#ff5a4d' });
+    if (deaths.length > 12) deaths.shift();
+    return true;
+  }
+  return { update, death, shot: (id, now) => { const r = remotes.get(id); if (r && r.alive && r.buf.length) mark(id, r, now); }, reset: () => { known.clear(); deaths = []; }, known, get deaths() { return deaths; } };
 }

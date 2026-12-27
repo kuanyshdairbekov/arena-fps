@@ -1,5 +1,5 @@
 // Bots: who they are, how they see, walk, aim and shoot.
-import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, stormSight, smokeBetween } from '../public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, siteR, stormSight, smokeBetween } from '../public/map.js';
 import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
@@ -22,9 +22,9 @@ const TRAINS = G.MAP.trains || [];
 const BOT_NAMES = ['Жнец', 'Призрак', 'Ворон', 'Кошмар', 'Тень', 'Палач', 'Шакал', 'Демон', 'Чума', 'Мрак'];
 const MAX_BOTS = 10;
 const DIFF = {
-  easy: { react: 750, aimErr: 0.06, turn: 4, range: 40, fov: 0.55, rate: 2.2, head: 0, comp: 0.35 },
-  normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, fov: 0.35, rate: 1.5, head: 0.12, comp: 0.7 },
-  hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, fov: 0.15, rate: 1.15, head: 0.3, comp: 0.9 },
+  easy: { react: 750, aimErr: 0.06, turn: 4, range: 40, hear: 7, fov: 0.55, rate: 2.2, head: 0, comp: 0.35 },
+  normal: { react: 450, aimErr: 0.032, turn: 7, range: 60, hear: 11, fov: 0.35, rate: 1.5, head: 0.12, comp: 0.7 },
+  hard: { react: 240, aimErr: 0.016, turn: 11, range: 85, hear: 15, fov: 0.15, rate: 1.15, head: 0.3, comp: 0.9 },
 };
 const BOT_GUNS = [['rifle', 0.42], ['pistol', 0.18], ['shotgun', 0.17], ['sniper', 0.15], ['rpg', 0.08]];
 // Team mode: newcomers (and bots) go to the smaller team
@@ -45,6 +45,7 @@ const readChars = (ch) => [0, 1].map((s) => skinFor(Array.isArray(ch) ? ch[s] : 
 const charOf = (p) => SKIN[p.chs[teams ? p.team : p.look]] || SKINS[0];
 function moveTeam(p, team) {
   p.team = team;
+  G.ecoDied(p); // what was bought stays with the old side
   if (!p.alive) return; // already waiting: the pending respawn uses the new side
   p.alive = false;
   const seq = p.seq;
@@ -91,6 +92,7 @@ function botRespawn(b) {
   let r = Math.random(), w = 'rifle';
   for (const [name, chance] of BOT_GUNS) { if ((r -= chance) <= 0) { w = name; break; } }
   if (LOADOUT) w = LOADOUT[0]; // starts like everybody else and looks for something better
+  if (G.E.on && !G.E.free) w = b.w; // what it has just bought (server/economy.js)
   b.w = w;
   Object.assign(b.bot, {
     st: { pos: { x: b.p[0], y: b.p[1], z: b.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false },
@@ -153,7 +155,7 @@ function bombGoal(b, now) {
   if (b.team === 0) {
     if (S.planted) return { p: postNear(b, `guard${S.n}`, S.at, 9), near: 1 }; // stay around the bomb until it goes off
     if (S.carrier === b.id) {
-      const p = postNear(b, `plant${S.n}-${S.goal}`, SITES[S.goal], BOMB.siteR - 1.5);
+      const p = postNear(b, `plant${S.n}-${S.goal}`, SITES[S.goal], siteR(SITES[S.goal]) - 1.5);
       return { p, near: 0.6, arrive: () => { if (b.bot.st.onGround) G.bombAct(b, 'plant', now); } };
     }
     if (!S.carrier && S.at) return { p: S.at, near: 0.3 }; // the bomb lies on the floor: pick it up
@@ -263,9 +265,14 @@ function botTick(b, now, dt) {
   if (now >= B.nextSense) {
     B.nextSense = now + 100;
     const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
-    let best = null, bestScore = Infinity;
+    let best = null, bestScore = Infinity, heard = null, heardAt = D.hear;
     for (const v of players.values()) {
-      if (!enemies(v, b) || !v.alive || now < B.blindUntil) continue; // blinded by a flash: sees nobody
+      if (!enemies(v, b) || !v.alive) continue;
+      // ears: somebody running, jumping or shooting nearby is heard through walls and from behind;
+      // a walk (Shift) or a crouch is not, so a bot can be crept up on
+      const noise = G.noisy(v, now);
+      if (noise) { const near = Math.hypot(v.p[0] - b.p[0], v.p[1] - b.p[1], v.p[2] - b.p[2]); if (near < heardAt) { heardAt = near; heard = v; } }
+      if (now < B.blindUntil) continue; // blinded by a flash: sees nobody
       const tp = [v.p[0], v.p[1] + (v.c ? 0.9 : 1.4), v.p[2]];
       const dx = tp[0] - eye[0], dz = tp[2] - eye[2];
       const dist = Math.hypot(dx, tp[1] - eye[1], dz);
@@ -273,7 +280,7 @@ function botTick(b, now, dt) {
       if (v.fx.invis > now && dist > 7 && now - (v.shotAt || 0) > 900) continue; // unseen until close or firing
       const hurt = B.lastHurtBy === v.id && now - B.hurtAt < 2500;
       const facing = (fx * dx + fz * dz) / Math.max(1e-6, Math.hypot(dx, dz));
-      if (!hurt && dist > 6 && facing < D.fov) continue;
+      if (!hurt && dist > (noise ? 6 : 2) && facing < D.fov) continue; // behind its back: only somebody loud and close, or right at its shoulder
       if (!lineOfSight(eye, tp) || smokeBetween(G.smokes, eye, tp)) continue;
       const score = dist - (hurt ? 25 : 0) - (v.id === B.target ? 6 : 0);
       if (score < bestScore) { bestScore = score; best = v; }
@@ -287,6 +294,8 @@ function botTick(b, now, dt) {
       B.lastSeen = best.p.slice(); B.lastSeenAt = now;
     } else {
       B.visible = false;
+      // heard but not seen: goes to look where the noise was
+      if (heard && now - B.lastSeenAt > 1200) { B.lastSeen = heard.p.slice(); B.lastSeenAt = now; B.path = null; }
     }
   }
   let target = B.visible ? players.get(B.target) : null;
@@ -338,7 +347,7 @@ function botTick(b, now, dt) {
     goTo(og); // told to stay around here: back to the place, shooting on the way
   } else if (target && knife) {
     const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
-    speedMul = 1.3; // people sprint with a knife too
+    speedMul = 1.2; // as fast as a person runs with a knife
     if (dist > 1.2) {
       const step = Math.min(dist, 1.5);
       if (Math.abs(target.p[1] - b.p[1]) < 1 && clearWalk(b.p, b.p[0] + dx / dist * step, b.p[2] + dz / dist * step)) { mx = dx / dist; mz = dz / dist; B.path = null; }
@@ -392,7 +401,7 @@ function botTick(b, now, dt) {
       botPathTo(b, wanted.length ? wanted[Math.floor(Math.random() * wanted.length)].p : [goal.x, goal.y, goal.z], now);
     }
     if (!followPath() && B.idleUntil < now) B.idleUntil = now + (knife ? 200 : 300 + Math.random() * 1200);
-    if (knife) speedMul = 1.3;
+    if (knife) speedMul = 1.2;
   }
 
   // ---- stuck detection: find a new way, then jump, then give up on the goal

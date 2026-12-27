@@ -28,6 +28,7 @@ export const DEFAULTS = {
   showRadar: true,
   showDamage: true,
   graphics: 'auto',   // auto | high | low (applies after reload)
+  fullscreen: true,   // computer: the match runs in full screen, where the browser's own Ctrl+W, Ctrl+T do not fire
 };
 
 export const settings = { ...DEFAULTS, ...safeLoad() };
@@ -68,6 +69,7 @@ const GROUPS = [
     { key: 'adsSens', label: 'Чувствительность в прицеле', type: 'range', min: 0.1, max: 2, step: 0.05 },
     { key: 'invertY', label: 'Инвертировать ось Y', type: 'check' },
     { key: 'rawInput', mouse: true, label: 'Прямой ввод мыши (без ускорения)', type: 'check' },
+    { key: 'fullscreen', mouse: true, label: 'Полный экран в игре (иначе Ctrl+W закрывает вкладку)', type: 'check' },
     { key: 'toggleAim', label: 'Прицел по нажатию (а не удержанию)', type: 'check' },
     { key: 'crosshair', label: 'Цвет прицела', type: 'color' },
   ] },

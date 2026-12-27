@@ -14,6 +14,7 @@ import { installPlayers } from './players.js';
 import { installRace } from './race.js';
 import { installProgress } from './progress.js';
 import { installBomb } from './bomb.js';
+import { installEconomy } from './economy.js';
 
 export function createGame(mode, mapId, room = null) {
 // Everything the parts of a match share: the map, the players, and each other's functions
@@ -144,14 +145,17 @@ function spawn(p) {
   p.pitch = 0;
   p.hp = PLAYER.maxHp;
   p.alive = true;
-  p.nades = WEAPONS.grenade.count; p.sm = NADES.smoke.count; p.fl = NADES.flash.count;
-  p.w = LOADOUT ? LOADOUT[0] : 'rifle';
-  p.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
+  if (!G.ecoArm(p)) { // where weapons are bought (server/economy.js) the player holds what they own
+    p.nades = WEAPONS.grenade.count; p.sm = NADES.smoke.count; p.fl = NADES.flash.count;
+    p.w = LOADOUT ? LOADOUT[0] : 'rifle';
+    p.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
+  }
   p.fx = {};
   p.seq++;
   if (p.isBot) botRespawn(p);
   else moves.reset(p, Date.now());
   broadcast({ t: 'spawn', id: p.id, p: p.p, yaw: p.yaw, seq: p.seq });
+  G.ecoTell(p, { arm: 1 }); // after 'spawn': the device then puts what the player owns in their hands
   if (race) raceArm(p);
 }
 function clearSmokes() { if (smokes.length) { smokes.length = 0; broadcast({ t: 'smoke', clear: 1 }); } }
@@ -159,6 +163,8 @@ Object.assign(G, {
   MAP, players, pickups, bots, TEAM_NAMES, teams, humans, away, AWAY_MS, nades, rockets, smokes, clearSmokes, teamScore, doorOpen,
   doorBoxes, PADS, LIFTS, liftBoxes, liftAt, trainBoxes, SOLIDS, moves, TRUST_MOVES, LOADOUT, doorCenter, enemies,
 });
+
+installEconomy(G);
 
 installBomb(G);
 
