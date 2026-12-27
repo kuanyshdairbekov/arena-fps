@@ -14,10 +14,11 @@ import { installPlayers } from './players.js';
 import { installRace } from './race.js';
 import { installProgress } from './progress.js';
 import { installBomb } from './bomb.js';
+import { installPractice } from './practice.js';
 
 export function createGame(mode, mapId, room = null) {
 // Everything the parts of a match share: the map, the players, and each other's functions
-const G = { mode, mapId, room };
+const G = { mode, mapId, room, practice: mode === 'practice' }; // practice: the training mode (server/practice.js)
 Object.assign(G, { send, broadcast, pickSpawn, startRound, endRound, spawn });
 installRace(G);
 const { race, raceArm, raceReset, raceRank } = G;
@@ -56,7 +57,8 @@ const doorCenter = MAP.doors.map((d) => {
 });
 
 const pickups = MAP.pickups.map((d, i) => ({ i, type: d.type, w: d.w, p: d.p, active: true, at: 0 }));
-const enemies = (a, b) => a !== b && (!teams || a.team !== b.team);
+// in training the only enemies are the targets, and only for people
+const enemies = (a, b) => a !== b && (G.practice ? !!a.dummy !== !!b.dummy : !teams || a.team !== b.team);
 
 function send(ws, msg) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(msg));
@@ -71,6 +73,7 @@ const humans = () => [...players.values()].filter((p) => !p.isBot);
 const bots = () => [...players.values()].filter((p) => p.isBot);
 
 function pickSpawn(me) {
+  if (me.post) return me.post; // a target of the firing range has its own place
   // Choose the spawn point farthest from all living enemies
   const list = teams ? MAP.teamSpawns[G.B.swap ? 1 - me.team : me.team] : MAP.spawns;
   let best = list[0], bestScore = -Infinity;
@@ -93,7 +96,8 @@ G.roundEnd = 0;     // when the current round ends (0: no round, nobody is playi
 G.breakUntil = 0;   // during the results break: when the next round starts
 G.lastResult = null;
 function startRound(now) {
-  G.roundEnd = now + (G.B.on ? 1e11 : ROUND_MS); // a bomb match ends by rounds won, not by the clock
+  G.roundEnd = now + (G.B.on || G.practice ? 1e11 : ROUND_MS); // a bomb match ends by rounds won, not by the clock; training does not end
+  G.practiceSetup();
   G.breakUntil = 0;
   G.lastResult = null;
   teamScore[0] = teamScore[1] = 0;
@@ -168,6 +172,8 @@ installWorld(G);
 
 installBots(G);
 
+installPractice(G);
+
 installProgress(G);
 
 installPlayers(G);
@@ -179,7 +185,7 @@ function infoOf(p, now) {
   const ch = charOf(p);
   return {
     n: p.name, w: p.w, hp: p.hp, a: p.alive, k: p.kills, d: p.deaths, g: p.nades, gs: p.sm, gf: p.fl, r: Math.round(p.rtt),
-    c: p.c ? 1 : 0, b: p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', wk: packWeaponSkins(p.wsk), tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
+    c: p.c ? 1 : 0, b: p.dummy ? 2 : p.isBot ? 1 : 0, ch: ch.id, s: ch.f ? 'f' : '', wk: packWeaponSkins(p.wsk), tm: teams ? p.team : undefined, f: fxBits(p.fx, now),
     lv: race ? p.lv : undefined,
   };
 }
@@ -206,6 +212,7 @@ function tick() {
   liftTick(now);
   trainTick(now);
   for (const b of bots()) botTick(b, now, dt);
+  if (G.practice) G.practiceTick(now);
   pickupTick(now);
 
   // The snapshot. What changes all the time (where everybody is and looks) goes out every tick as
@@ -234,7 +241,7 @@ function tick() {
     for (const n of nades.values()) snap.nades.push({ id: n.id, p: n.p.map(r2), v: n.v.map(r2), kd: n.kind === 'he' ? undefined : n.kind });
   }
   // seconds left in the round, or in the break (negative)
-  const tl = G.breakUntil ? -Math.ceil((G.breakUntil - now) / 1000) : G.B.on ? bombClock(now) : Math.max(0, Math.ceil((G.roundEnd - now) / 1000));
+  const tl = G.breakUntil ? -Math.ceil((G.breakUntil - now) / 1000) : G.B.on ? bombClock(now) : G.practice ? 0 : Math.max(0, Math.ceil((G.roundEnd - now) / 1000));
   const sc = teams ? teamScore.join() : '';
   if (tl !== sentTl) snap.tl = sentTl = tl;
   if (sc !== sentSc) { sentSc = sc; snap.sc = teamScore; }

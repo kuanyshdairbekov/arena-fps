@@ -3,6 +3,12 @@
 // /models/props/<name>.glb (props-models.js), stretched to exactly this box.
 // [width, height, depth] in metres with the front of the prop towards +z.
 export const MODEL_SIZE = {
+  'range-apc': [6.6, 2.4, 2.9],
+  'range-target': [0.84, 1.8, 0.8],
+  'range-ammo': [1.5, 1.1, 1.22],
+  'range-bunk': [1.92, 1.75, 1.08],
+  'range-gunrack': [1.1, 1.5, 0.54],
+  'range-tent': [5.05, 2.7, 4.5],
   armchair: [0.95, 0.93, 0.95],
   piano: [1.45, 1.07, 2.1],
   chair: [0.52, 0.97, 0.59],

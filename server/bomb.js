@@ -12,7 +12,7 @@ import { hitWorld } from '../public/physics.js';
 export function installBomb(G) {
 const { mode, mapId, send, broadcast } = G;
 const on = mode === 'bomb';
-const SITES = BOMB_SITES[mapId].sites;
+const SITES = BOMB_SITES[mapId]?.sites || []; // the firing range has none: no bomb is played there
 // phase, when it ends, the round's number; who carries the bomb (0: nobody), where it lies or stands,
 // whether it is set, at which point and when it goes off; what somebody is doing with it right now
 const B = {

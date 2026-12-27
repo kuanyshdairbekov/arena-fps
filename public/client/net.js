@@ -19,6 +19,7 @@ import {
 import { flashAt, addCase, blood } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { proof, takeXp } from './profile.js';
+import { practiceHit, practiceKill, onDrill, practiceReset } from './practice.js';
 import { pickupMeshes, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
 
 const shotEnd = new THREE.Vector3(), shotDir = new THREE.Vector3();
@@ -134,8 +135,8 @@ function onMessage(m) {
         retry = null;
         late.hideEndScreen();
         if (!m.back) { // the match started over without me (the server restarted): bots I played with alone come back too
-          const nb = shared.lastSnap.filter((p) => p.b).length;
-          if (nb && shared.lastSnap.length - nb === 1) movedBots = { n: nb, diff: ui.botDiff.value };
+          const nb = shared.lastSnap.filter((p) => p.b === 1).length; // b: 2 is a target of the firing range
+          if (nb && shared.lastSnap.filter((p) => !p.b).length === 1) movedBots = { n: nb, diff: ui.botDiff.value };
         }
         for (const id of [...remotes.keys()]) removeRemote(id); // the numbers may mean other people now
         for (const [id, k] of rocketObjs) { dropRocket(k); rocketObjs.delete(id); }
@@ -145,6 +146,8 @@ function onMessage(m) {
       me.id = m.id;
       shared.teamMode = teamsIn(m.mode); shared.mode = m.mode;
       document.body.classList.toggle('race', m.mode === 'gun');
+      document.body.classList.toggle('practice', m.mode === 'practice');
+      if (!m.back) practiceReset();
       bombOff(); clearSmokes(); // the server says anew what stands and how the round is going
       choice.mode = m.mode;
       if (m.room) {
@@ -192,7 +195,13 @@ function onMessage(m) {
     case 'smoke': if (m.clear) clearSmokes(); else if (Array.isArray(m.p)) addSmoke(m.n, m.p, m.ms); break;
     case 'flash': if (Array.isArray(m.p)) flashFx(m.n, m.p); break;
     case 'blind': if (me.alive) blind(m.k, m.ms); break;
-    case 'xp': takeXp(m); break; // experience and levels (client/profile.js)
+    case 'xp': takeXp(m); break;
+    case 'drill': { // the timed test of the firing range (client/practice.js)
+      const r = onDrill(m);
+      if (r?.start) { play('horn', { vol: 0.6 }); toast('Зачёт начался: 45 секунд'); }
+      else if (r?.text) { play('horn', { vol: 0.6 }); killfeed(`<span style="color:#fde68a">${r.text}</span>`); }
+      break;
+    } // experience and levels (client/profile.js)
     case 'round':
       late.hideEndScreen();
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
@@ -332,6 +341,7 @@ function onMessage(m) {
       }
       for (const id of remotes.keys()) if (!seen.has(id)) removeRemote(id);
       syncNades(m.nades || []);
+      if (shared.mode === 'practice') movedBots = null; // the firing range has its targets, bots do not fight there
       if (movedBots) { // bots that came along from the previous map
         let need = movedBots.n - m.players.filter((p) => p.b).length;
         for (; need > 0; need -= 5) sendMsg({ t: 'bots', action: 'add', n: Math.min(5, need), difficulty: movedBots.diff });
@@ -388,6 +398,7 @@ function onMessage(m) {
       { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
+        practiceHit(m);
         damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
         if (m.w === 'knife') shared.shake = Math.max(shared.shake, m.head ? 0.45 : 0.3); // the blade met something
@@ -415,6 +426,7 @@ function onMessage(m) {
         me.alive = false; me.hp = 0; shared.aiming = false; me.nadeAiming = false; me.fx = {};
         me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.w === 'bomb' ? 'Вас накрыло взрывом бомбы' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
+        practiceKill(m);
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`
           + (m.w === 'rpg' ? ' 🚀' : '') + damage.kill(m.victim);
         const shown = ui.center.innerHTML;

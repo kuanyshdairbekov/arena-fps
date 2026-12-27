@@ -1,5 +1,5 @@
 // The page around the game: menu elements, the choice of map, mode, side and character, small page helpers.
-import { MAP, MODES, MODE_NAME, BOMB, BOMB_SITES, teamsIn } from '../map.js';
+import { MAP, MAPS, MODES, MODE_NAME, BOMB, BOMB_SITES, teamsIn, modesOf } from '../map.js';
 import { room } from '../room.js';
 import { SKINS, SKIN, skinFor } from '../skins.js';
 import { WEAPON_SKINS, SKINNED, readWeaponSkins } from '../weapon-skins.js';
@@ -25,7 +25,8 @@ const ui = {
 // Match choices made in the menu before joining
 shared.teamMode = false; shared.mode = 'ffa'; // the mode of the match I am in
 const choice = {
-  mode: MODES.includes(localStorage.getItem('arena-mode')) ? localStorage.getItem('arena-mode') : 'ffa',
+  // the firing range is played in the training mode only (modesOf), whatever was chosen before
+  mode: modesOf(MAP.id).includes(localStorage.getItem('arena-mode')) ? localStorage.getItem('arena-mode') : modesOf(MAP.id)[0],
   team: ['0', '1'].includes(localStorage.getItem('arena-team')) ? Number(localStorage.getItem('arena-team')) : -1,
   // one chosen character per side, and which of the two I wear in a match without teams
   // (with teams the team decides)
@@ -44,10 +45,18 @@ const choice = {
 const SIDE_NAMES = ['Террористы', 'Спецназ'];
 // where each side starts, by map
 const SIDES_OF = { villa: ['дом', 'улица'], desert: ['север', 'юг'], fort: ['север', 'юг'], ski: ['вершина', 'площадь'] };
-const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт', office: 'Башня', ski: 'Лавина' };
+const MAP_LABEL = { villa: 'Вилла', desert: 'Пустыня', fort: 'Форт', office: 'Башня', ski: 'Лавина', metro: 'Метро', baikonur: 'Байконур', range: 'Полигон' };
 const segs = [];
 shared.pickedMap = MAP.id;
 function syncSetup() {
+  { // a map decides which modes there are: leaving the firing range brings back the mode played before it
+    const can = modesOf(shared.pickedMap), saved = localStorage.getItem('arena-mode');
+    if (!can.includes(choice.mode)) choice.mode = can.includes(saved) ? saved : can[0];
+    $('mode-seg').parentElement.style.display = can === MODES ? '' : 'none';
+    const here = MAP.id === 'range';
+    $('practice-go').textContent = !here ? 'На полигон' : me.id ? 'Вернуться к стрельбе' : 'Начать тренировку';
+    $('practice-note').textContent = here ? 'Вы на полигоне. Чтобы вернуться в бой, выберите карту в разделе «Игра».' : '';
+  }
   for (const f of segs) f();
   ui.teamRow.style.display = teamsIn(choice.mode) ? '' : 'none';
   $('mode-note').textContent = choice.mode === 'gun' ? 'За каждые два убийства новое оружие: автомат, дробовик, гранатомёт, снайперка, пистолет. Последний шаг нож: одно убийство ножом, и вы победили. Удар ножом отнимает у врага уровень.'
@@ -89,7 +98,7 @@ function bindSeg(id, key, store, parse = (v) => v) {
 }
 // The page is built for one map, so another map (or mode) means loading the page again
 function openMap(id) {
-  localStorage.setItem('arena-map', id);
+  if (!MAPS[id]?.modes) localStorage.setItem('arena-map', id); // the firing range is a visit: the next time the game opens on the last real map
   localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
   const u = new URL(location.href);
   u.searchParams.set('map', id);
@@ -113,17 +122,24 @@ $('apply').onclick = () => {
     ui.play.click(); // back into the match
     return;
   }
-  localStorage.setItem('arena-mode', choice.mode);
+  if (MODES.includes(choice.mode)) localStorage.setItem('arena-mode', choice.mode);
   if (teamsIn(choice.mode)) localStorage.setItem('arena-team', choice.team);
   // someone who played with bots and nobody else gets the same number of bots over there
-  const nb = shared.lastSnap.filter((p) => p.b).length;
-  if (nb && shared.lastSnap.length - nb === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
+  const nb = shared.lastSnap.filter((p) => p.b === 1).length;
+  if (nb && shared.lastSnap.filter((p) => !p.b).length === 1) sessionStorage.setItem('arena-bots', JSON.stringify({ n: nb, diff: ui.botDiff.value }));
   // a room moves as a whole: the server sends everyone in it to the new map
   if (room.code) { late.sendMsg({ t: 'roomset', map: shared.pickedMap, mode: choice.mode }); return; }
   late.hangUp();
   openMap(shared.pickedMap);
 };
 bindSeg('mode-seg', 'mode', 'arena-mode');
+// «Тренировка»: the firing range, with its own section of the menu
+$('practice-go').onclick = () => {
+  if (MAP.id === 'range') { ui.play.click(); return; }
+  if (!me.id) { openMap('range'); return; }
+  shared.pickedMap = 'range'; choice.mode = 'practice';
+  $('apply').onclick(); // from a match: the same way as to any other map (a room goes there together)
+};
 bindSeg('team-seg', 'team', 'arena-team', Number);
 // The character I wear right now, and first-person hands to match
 // What is not opened yet (public/progress.js) carries a lock and the level or task that opens it

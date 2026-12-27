@@ -268,7 +268,7 @@ function houses(scene, MAP) {
 
 // ---------- the steppe beyond the fence, and the horizon ----------
 const FAR = 238, EYE = 3;
-async function steppe(scene, MAP, mat, scaleOf, horizon) {
+export async function steppe(scene, MAP, mat, scaleOf, horizon) {
   // flat ground out to where the haze swallows it (the fence stands on its inner edge)
   const b = MAP.bounds, k = 19, R = 320; // a coarser repeat than inside the fence: from a mast you would see the pattern
   const shape = new THREE.Shape([[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, z]) => new THREE.Vector2(x, z)));

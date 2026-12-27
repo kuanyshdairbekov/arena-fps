@@ -1,5 +1,5 @@
 // Fighting: line of sight, lag compensation, damage, guns, rockets, the knife and grenades.
-import { PLAYER, WEAPONS, NET, BOOST, BOMB, NADES, flashPower } from '../public/map.js';
+import { PLAYER, WEAPONS, NET, BOOST, BOMB, NADES, PRACTICE, flashPower } from '../public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, traceWorld, hitBody, bulletDamage, MAX_HEAT } from '../public/ballistics.js';
 import { CROUCH, hitWorld } from '../public/physics.js';
 import { knifeBlow } from '../public/knife.js';
@@ -106,6 +106,7 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
   if (G.B.phase === 'freeze') return;
+  if (G.practice && attacker !== victim && !enemies(attacker, victim)) return; // in training only the targets get hurt (and you, by your own grenade)
   if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
   if (victim.fx.shield > Date.now()) dmg *= BOOST.shield;
   const before = victim.hp;
@@ -122,8 +123,9 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
     } else if (w !== 'bomb') attacker.kills = Math.max(0, attacker.kills - 1);
     broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
     if (G.race) G.raceKill(attacker, victim, w, Date.now());
+    G.practiceKill(attacker, victim, w, head, Date.now());
     const seq = victim.seq;
-    setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
+    setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, victim.dummy ? PRACTICE.respawnMs : RESPAWN_MS);
   }
 }
 
@@ -331,7 +333,7 @@ function handleNade(p, msg, now) {
   const speed = Math.hypot(...v);
   const maxSpeed = def.throwSpeed + 12;
   const vel = speed > maxSpeed ? v.map((c) => (c / speed) * maxSpeed) : v.slice();
-  p[stock]--;
+  if (!G.practice) p[stock]--; // in training grenades do not run out
   const id = G.nextNade++;
   nades.set(id, { id, owner: p.id, kind, p: o.slice(), v: vel, explodeAt: now + (NADES[kind].fuseMs || def.fuseMs) });
   const k = Number.isFinite(msg.k) ? msg.k : undefined;

@@ -437,9 +437,11 @@ if (MAP.theme === 'office') await import('../office-look.js').then((m) => m.buil
 // Baikonur's rocket, masts, tanks, rails and the steppe beyond the fence (baikonur-look.js)
 if (MAP.theme === 'baikonur') await import('../baikonur-look.js').then((m) => m.buildBaikonur(scene, MAP, { sun: scene.userData.sun, horizon: scene.userData.horizon, low: IS_TOUCH || LOW, mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k] })).catch((e) => console.warn('baikonur look', e));
 // the ski base: smooth snow, roofs, pines, lamps, the cable car, falling snow and the storm (ski-look.js)
+// the firing range: boards with writing, the flag, the squares of the timed test, the steppe (range-look.js)
+const rangeLook = MAP.theme !== 'range' ? null : await import('../range-look.js').then((m) => m.buildRange(scene, MAP, { mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k], horizon: scene.userData.horizon })).catch((e) => { console.warn('range look', e); return null; });
 const themeLook = MAP.theme !== 'ski' ? null : await import('../ski-look.js').then((m) => m.buildSki(scene, MAP, { sun: scene.userData.sun, look: gfx, low: IS_TOUCH || LOW, touch: IS_TOUCH, mat: surfaceMat, scaleOf: (k) => TEX_SCALE[k], camera })).catch((e) => { console.warn('ski look', e); return null; });
 // every frame: whatever a map's own look animates. Returns how thick the weather is, 0 to 1
-const animateTheme = (dt, now) => (themeLook ? themeLook(dt, now, globalThis.__stormMs ?? serverNow()) : 0); // __stormMs: a test sets the weather's clock
+const animateTheme = (dt, now) => (rangeLook ? rangeLook(dt, now) || 0 : themeLook ? themeLook(dt, now, globalThis.__stormMs ?? serverNow()) : 0); // __stormMs: a test sets the weather's clock
 
 // the Metro's vaults, columns, rails, lamps, boards and trains (metro-look.js)
 let animateMetro = () => {};

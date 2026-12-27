@@ -86,7 +86,7 @@ function drawList(data) {
     const name = document.createElement('b');
     name.textContent = g.pub ? 'Общий матч' : `${g.open ? '' : '🔒 '}Комната: ${g.name || 'без имени'}`;
     const what = document.createElement('span');
-    what.textContent = `${MAP_LABEL[g.map] || g.map} · ${g.mode === 'tdm' ? 'команды' : g.mode === 'gun' ? 'гонка вооружений' : g.mode === 'bomb' ? 'бомба' : 'все против всех'}`;
+    what.textContent = `${MAP_LABEL[g.map] || g.map} · ${g.mode === 'tdm' ? 'команды' : g.mode === 'gun' ? 'гонка вооружений' : g.mode === 'bomb' ? 'бомба' : g.mode === 'practice' ? 'тренировка' : 'все против всех'}`;
     const n = document.createElement('span');
     n.className = 'n';
     n.textContent = g.max ? `${g.players} / ${g.max}` : `${g.players}`;

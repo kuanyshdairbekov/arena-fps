@@ -5,7 +5,7 @@ import os from 'node:os';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { MAPS, MODES } from './public/map.js';
+import { MAPS, modesOf } from './public/map.js';
 import { createGame } from './server/game.js';
 import { MAX_ROOMS, ROOM_MAX_PLAYERS, ROOM_IDLE_MS, ownKey, logError } from './server/common.js';
 
@@ -126,7 +126,7 @@ process.on('unhandledRejection', (err) => logError('unhandled promise', err));
 
 // Public matches: one per map and mode, always there
 const games = {};
-for (const id of Object.keys(MAPS)) for (const mode of MODES) games[`${id}/${mode}`] = createGame(mode, id);
+for (const id of Object.keys(MAPS)) for (const mode of modesOf(id)) games[`${id}/${mode}`] = createGame(mode, id);
 
 // ---------- rooms for friends ----------
 // A room is a private match behind a four-digit code. Whoever creates it gets the code, friends
@@ -205,8 +205,8 @@ wss.on('connection', (ws, req) => {
   let mode = 'ffa', map = 'villa', code = null, hasMap = false, open = false, back = false;
   try {
     const q = new URL(req.url, 'http://x').searchParams;
-    if (MODES.includes(q.get('mode'))) mode = q.get('mode');
     if (ownKey(MAPS, q.get('map'))) { map = q.get('map'); hasMap = true; }
+    mode = modesOf(map).includes(q.get('mode')) ? q.get('mode') : modesOf(map)[0]; // the firing range is for training only, training is only there
     code = q.get('room');
     open = q.get('open') === '1';
     back = q.get('back') === '1'; // a page that was playing and lost the connection

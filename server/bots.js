@@ -86,6 +86,7 @@ function removeBot(b) {
 }
 
 function botRespawn(b) {
+  if (b.dummy) { G.targetArm(b); return; } // a target of the firing range (server/practice.js)
   let r = Math.random(), w = 'rifle';
   for (const [name, chance] of BOT_GUNS) { if ((r -= chance) <= 0) { w = name; break; } }
   if (LOADOUT) w = LOADOUT[0]; // starts like everybody else and looks for something better
@@ -164,6 +165,7 @@ function bombGoal(b, now) {
 }
 
 function botTick(b, now, dt) {
+  if (b.dummy) { G.targetTick(b, now); return; }
   const B = b.bot, D = DIFF[B.diff];
   if (!b.alive) return;
   if (G.bombBusy()) { recordHistory(b, now); return; } // the sides stand at their bases before a round

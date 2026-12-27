@@ -117,5 +117,22 @@
   "voxel": 0.5,
   "cols": 2,
   "max": 3
+ },
+ "range": {
+  "file": "range-8c2111ea.png",
+  "hash": "8c2111ea",
+  "min": [
+   -48,
+   -6.5,
+   -100
+  ],
+  "size": [
+   192,
+   33,
+   296
+  ],
+  "voxel": 0.5,
+  "cols": 5,
+  "max": 3
  }
 }

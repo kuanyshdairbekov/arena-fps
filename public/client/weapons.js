@@ -22,6 +22,7 @@ import { tracer, puff, localRockets, addRocket, localNades, addNade, smokes } fr
 import { esc, whoOf, toast } from './feedback.js';
 import { useDown, useUp, useTap } from './bomb.js';
 import { sendMsg } from './net.js';
+import { practiceShot } from './practice.js';
 
 // ================= Weapons =================
 const raycaster = new THREE.Raycaster();
@@ -76,7 +77,7 @@ function cycleWeapon(dir) {
 function startReload(now = performance.now()) {
   const def = WEAPONS[me.w];
   if (def.type !== 'gun' || me.reloading || !me.alive) return;
-  if (me.ammo[me.w] >= def.mag || me.reserve[me.w] <= 0) return;
+  if (me.ammo[me.w] >= def.mag || (me.reserve[me.w] <= 0 && shared.mode !== 'practice')) return;
   me.reloading = true;
   me.reloadEnd = now + def.reloadMs;
   shared.aiming = false;
@@ -148,6 +149,7 @@ function fireGun(def, now) {
     tracer(from, end, me.w === 'sniper', last ? markOf(last, d, bodies) : null, me.w);
   }
   sendMsg({ t: 'shoot', w: me.w, o, d: aim, n, h, c, a: scoped ? 1 : 0 });
+  practiceShot(me.w);
 
   // Effects. The view climbs with the spray and comes back by itself (see viewPunch in the frame loop).
   me.recoil = Math.min(me.recoil + 1, 6);
@@ -179,6 +181,7 @@ function fireRocket(def, origin, base, spread) {
   const k = shared.rocketToken++;
   localRockets.set(k, addRocket(o, dir.map((c) => c * def.speed)));
   sendMsg({ t: 'shoot', w: me.w, o, d: dir, k });
+  practiceShot(me.w);
   me.recoil = Math.min(me.recoil + 1, 6);
   shared.shake = Math.max(shared.shake, 0.35);
   // back-blast smoke behind the shooter
@@ -332,9 +335,10 @@ function weaponTick(now) {
   const def = WEAPONS[me.w];
   if (me.reloading && now >= me.reloadEnd) {
     me.reloading = false;
-    const take = Math.min(def.mag - me.ammo[me.w], me.reserve[me.w]);
+    const endless = shared.mode === 'practice'; // on the firing range the spare ammunition does not run out
+    const take = endless ? def.mag - me.ammo[me.w] : Math.min(def.mag - me.ammo[me.w], me.reserve[me.w]);
     me.ammo[me.w] += take;
-    me.reserve[me.w] -= take;
+    if (!endless) me.reserve[me.w] -= take;
   }
   const byHand = shared.mouseDown || touch.fire || touch.fireTap || gpad.fire;
   const trigger = byHand || autoFire;
