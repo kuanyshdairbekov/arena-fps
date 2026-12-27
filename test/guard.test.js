@@ -27,11 +27,13 @@ for (const [id, MAP] of Object.entries(MAPS)) {
     const free = MAP.spawns.filter((s) => !hitWorld(solids, s[0], s[1], s[2]));
     const spawnPoint = () => free[Math.floor(rnd() * free.length)];
 
-    let now = 1e6, sent = 0, pads = 0, rides = 0;
+    let now = 1e6, sent = 0, pads = 0, rides = 0, lives = 0;
+    const sights = (MAP.pads || []).map((d) => ({ x: d.x, y: d.y, z: d.z, r: 1.3 })).concat(LIFTS.map((l) => ({ x: l.x, y: l.y0, z: l.z, r: l.half + 0.9 })));
     const srv = { p: spawnPoint().slice(), fx: {} };
     const me = { pos: { x: srv.p[0], y: srv.p[1], z: srv.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false };
     moves.reset(srv, now);
     const queue = []; // [arrives at, position, crouched, sent at]
+    const HANDS = Object.keys(WEAPONS); let w = 'rifle'; // what is in hand: it sets the pace, and the server hears of a switch late
     let yaw = 0, walk = true, sprint = true, crouch = false, hop = false, nextChoice = 0, lastSend = 0, stallUntil = 0, respawnAt = now + 45000;
     const DT = 1000 / 60;
     for (let f = 0; f < MINUTES * 3600; f++) {
@@ -46,17 +48,20 @@ for (const [id, MAP] of Object.entries(MAPS)) {
       });
       if (now >= nextChoice) {
         nextChoice = now + 200 + rnd() * 2500;
+        if (f % 5 < 2) w = HANDS[f % HANDS.length];
         yaw = rnd() * Math.PI * 2; walk = rnd() < 0.9; sprint = rnd() < 0.7; crouch = rnd() < 0.1; hop = rnd() < 0.15; // hop: the jump key held down
         if (boosts.has('haste') && rnd() < 0.08) srv.fx.haste = now + 20000;
         if (boosts.has('jump') && rnd() < 0.08) srv.fx.jump = now + 25000;
       }
-      const speed = PLAYER.speed * FAST * (sprint && !crouch ? 1.45 : 1) * (crouch ? 0.5 : 1) * (srv.fx.haste > now ? BOOST.speed : 1);
+      const speed = PLAYER.speed * WEAPONS[w].speedMul * (sprint && !crouch ? 1.45 : 1) * (crouch ? 0.5 : 1) * (srv.fx.haste > now ? BOOST.speed : 1);
       if (touchPad(me, MAP.pads)) pads++;
       stepPlayer(me, { wx: walk ? Math.sin(yaw) : 0, wz: walk ? Math.cos(yaw) : 0, speed, jump: hop || rnd() < 0.03, crouch, jumpV: srv.fx.jump > now ? BOOST.jump : 0 }, DT / 1000, solids);
       if (me.pos.y < -30) { const s = MAP.spawns[0]; me.pos = { x: s[0], y: s[1], z: s[2] }; me.vel = { x: 0, y: 0, z: 0 }; }
       if (now >= respawnAt) { // a respawn now and then, so the walk sees the whole map
         respawnAt = now + 45000; queue.length = 0;
-        srv.p = spawnPoint().slice(); srv.fx = {}; moves.reset(srv, now);
+        // every other time next to a jump pad or a lift: with a heavy gun the walk is too slow to find them by chance
+        const d = ++lives % 2 === 0 && sights.length ? sights[(lives / 2) % sights.length] : null;
+        srv.p = (d && [[d.r, 0], [-d.r, 0], [0, d.r], [0, -d.r]].map(([dx, dz]) => [d.x + dx, d.y, d.z + dz]).find((q) => !hitWorld(solids, q[0], q[1], q[2]))) || spawnPoint().slice(); srv.fx = {}; moves.reset(srv, now);
         me.pos = { x: srv.p[0], y: srv.p[1], z: srv.p[2] }; me.vel = { x: 0, y: 0, z: 0 }; me.fly = false;
       }
       // the network: 40 to 160 ms, and every so often nothing gets through for up to 1.2 s
@@ -64,13 +69,13 @@ for (const [id, MAP] of Object.entries(MAPS)) {
         lastSend = now;
         if (now > stallUntil && rnd() < 0.002) stallUntil = now + 200 + rnd() * 1000;
         const arrive = Math.max(now + 40 + rnd() * 120, stallUntil, queue.length ? queue[queue.length - 1][0] : 0);
-        queue.push([arrive, [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)], me.crouch, now]);
+        queue.push([arrive, [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)], me.crouch, now, w]);
       }
       while (queue.length && queue[0][0] <= now) {
-        const [, p, c, at] = queue.shift();
+        const [, p, c, at, hand] = queue.shift();
         sent++;
         assert.ok(moves.accept(srv, p, c, now), `refused ${JSON.stringify(srv.p)} -> ${JSON.stringify(p)}, ${Math.round(now - at)} ms late, after ${sent} positions`);
-        srv.p = p;
+        srv.p = p; srv.w = hand; // as the server does: the position first, then the weapon of the same message
       }
     }
     if (MAP.pads?.length) assert.ok(pads > 0, 'the walk used a jump pad');
@@ -85,8 +90,8 @@ for (const [id, MAP] of Object.entries(MAPS)) {
     const T = 5e6;
     const fresh = () => { const p = { p: s0.slice(), fx: {} }; moves.reset(p, T); return p; };
     // tries to go by `step` every 33 ms for 10 s and tells how far it really got
-    const push = (step) => {
-      const p = fresh();
+    const push = (step, w) => {
+      const p = fresh(); p.w = w;
       for (let i = 1; i <= 300; i++) { const q = p.p.map((v, k) => r2(v + step[k])); if (moves.accept(p, q, false, T + i * 33)) p.p = q; }
       return p.p.map((v, k) => v - s0[k]);
     };
@@ -107,6 +112,11 @@ for (const [id, MAP] of Object.entries(MAPS)) {
     const far = Math.max(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => Math.hypot(...push([dx * 0.6, 0, dz * 0.6]))));
     const sprint = PLAYER.speed * FAST * 1.45;
     assert.ok(far / 10 < sprint * 1.4, `got ${(far / 10).toFixed(1)} m/s, a sprint is ${sprint.toFixed(1)}`);
+
+    // with a sniper rifle in hand, running at the pace of a knife: held to the pace of the rifle
+    const pace = (w) => PLAYER.speed * WEAPONS[w].speedMul * 1.45;
+    const slow = Math.max(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => Math.hypot(...push([dx * pace('knife') * 0.033, 0, dz * pace('knife') * 0.033], 'sniper'))));
+    if (far > 60) assert.ok(slow / 10 < pace('knife') * 0.93, `a sniper rifle ran at ${(slow / 10).toFixed(1)} m/s, a knife does ${pace('knife').toFixed(1)}`);
 
     // through the nearest wall that is thick enough to stand behind
     const wall = MAP.boxes.find((b) => b.maxY - b.minY > 2.5 && b.minY < 0.5 && b.maxX - b.minX > 3 && b.maxZ - b.minZ > 0.15 && b.maxZ - b.minZ < 1);
