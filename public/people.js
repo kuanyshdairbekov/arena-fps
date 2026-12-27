@@ -3,7 +3,7 @@
 // Face, skin tone, hair and clothes vary from player to player on both sides.
 // Forward is -z; the hips are at y = 0.9 and the head centre at 1.67 (matches the hitboxes).
 import * as THREE from 'three';
-import { mesh, rbox as rboxFine, box, bakeNode, SOLDIER, atlasify, indexed, remoteGrips, MAT } from './models.js';
+import { mesh, rbox as rboxFine, box, bakeNode, SOLDIER, atlasify, indexed, remoteGrips, MAT, HAND_MATS } from './models.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const PI = Math.PI;
@@ -582,6 +582,7 @@ export function poseArms(arms, w, right) {
   arms.out.geometry = mergeGeometries(geos, false);
 }
 
+const WHITE = new THREE.Color(0xffffff), GLOVE_LIFT = new THREE.Color(0x8a8a86);
 // First-person hands and sleeves match the player's own character
 export function applyHands(id, skin, side, own) {
   const L = lookOf(id, skin, side);
@@ -589,6 +590,8 @@ export function applyHands(id, skin, side, own) {
   const glove = own?.glove ?? 0x15161a;
   MAT.glove.color.setHex(L.gloves ? glove : L.tone);
   MAT.gloveDark.color.setHex(L.gloves ? 0x0e0f12 : L.tone);
-  if (MAT.hand) { MAT.hand.color.copy(MAT.glove.color); MAT.hand.roughness = L.gloves ? 0.8 : 0.62; }
   MAT.sleeve.color.setHex(L.top);
+  // the modelled hands always wear gloves: a character with bare hands gets worn leather ones
+  for (const m of HAND_MATS.gloves) m.color.setHex(L.gloves ? glove : 0x6a5238).lerp(GLOVE_LIFT, 0.3); // black gloves still show their seams
+  for (const m of HAND_MATS.sleeves) m.color.setHex(L.top).lerp(WHITE, 0.06);
 }
