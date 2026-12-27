@@ -56,7 +56,7 @@ function showMenu() {
   cancelNade(); shared.nadeKeyHeld = false;
   if (!settings.toggleAim) shared.aiming = false;
   if (me.id) { shared.pickedMap = MAP.id; choice.mode = shared.mode; choice.team = me.team ?? choice.team; syncSetup(); }
-  if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; }
+  if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; $('leave-match').style.display = ''; }
 }
 function hideMenu() {
   shared.playing = true;
@@ -88,6 +88,18 @@ ui.play.onclick = () => {
     goFullscreen().then(lockPointer);
   }
 };
+// ---- Leaving: from the results window (its buttons on a phone, Esc and the menu on a computer, where
+// the game holds the mouse) or from the menu at any time ----
+// The page is built around one match, so leaving it starts the page over at the main menu
+function leaveMatch() {
+  late.hangUp();
+  const u = new URL(location.href);
+  u.searchParams.delete('room');
+  location.href = u.toString();
+}
+$('leave-match').onclick = leaveMatch;
+$('end-leave').onclick = leaveMatch;
+$('end-change').onclick = () => { showMenu(); document.querySelector('.m-nav [data-tab="match"]').click(); };
 ui.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.play.click(); });
 initRoom(() => ui.play.click(), serverUrl());
 function botCommand(msg) {
@@ -118,6 +130,8 @@ document.addEventListener('pointerlockchange', () => {
   if (isLocked() && !ws && !retry) { document.exitPointerLock(); return; }
   if (isLocked()) hideMenu(); else showMenu();
 });
+// Esc on the results window where the mouse is not held (no pointer lock in this browser): the menu all the same
+document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && shared.endShown && shared.playing && !isLocked()) showMenu(); });
 
 function look(dx, dy, base) {
   const zoom = shared.aiming ? settings.adsSens * (camera.fov / settings.fov) : 1;
