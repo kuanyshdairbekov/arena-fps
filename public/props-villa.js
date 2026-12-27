@@ -150,11 +150,11 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
     for (const s of [-1, 1]) for (const t of [-1, 1]) lathe([[0.05, 0], [0.06, 0.06], [0.035, 0.12], [0.06, h * 0.45], [0.04, h * 0.7], [0.065, h - 0.08]], M.wood, x + s * (w / 2 - 0.08), b.minY, z + t * (d / 2 - 0.08), 12);
   }
   // dinner service on the long table, fireplace, kitchen sink and hob, rugs, paintings
-  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const x = -9.5 + s * 0.5, z = -18.9 + i * 1.27; lathe([[0, 0], [0.09, 0.004], [0.14, 0.02]], M.marble, x, 0.862, z, 20); cyl(0.028, 0.034, 0.1, M.steel, x - s * 0.14, 0.91, z + 0.2, 10); }
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const x = -9.5 + s * 0.5, z = -22.4 + i * 1.27; lathe([[0, 0], [0.09, 0.004], [0.14, 0.02]], M.marble, x, 0.862, z, 20); cyl(0.028, 0.034, 0.1, M.steel, x - s * 0.14, 0.91, z + 0.2, 10); }
   for (const z of [-18, -16]) { cyl(0.05, 0.03, 0.05, M.gold, -9.5, 0.885, z, 10); cyl(0.014, 0.014, 0.22, M.linen, -9.5, 1.02, z, 8); }
   bx(-13.14, -12.95, 1.42, 1.62, -24.7, -21.8, M.trim); add(new THREE.PlaneGeometry(1.4, 0.95), M.dark, -13.085, 0.6, -23.25, PI / 2, false); for (let i = 0; i < 3; i++) { const l = cyl(0.06, 0.06, 0.8, M.wood, -13.02, 0.09 + (i === 2 ? 0.1 : 0), -23.25 + (i === 2 ? 0 : (i - 0.5) * 0.16), 8); l.rotation.x = PI / 2; }
-  bx(13.05, 13.82, 1, 1.05, -25.6, -16.95, M.marble); bx(10.35, 13.12, 1, 1.05, -25.62, -24.85, M.marble); bx(8.82, 10.18, 1, 1.05, -17.58, -14.42, M.marble); bx(13.2, 13.65, 1.045, 1.056, -21.4, -20.6, M.steel); cyl(0.014, 0.014, 0.3, M.steel, 13.7, 1.2, -21, 8); bx(13.2, 13.7, 1.05, 1.062, -19.3, -18.6, M.dark);
-  bx(13.42, 13.82, 1.75, 2.6, -25.5, -17, M.wood); for (let z = -25.5; z < -17; z += 0.85) bx(13.4, 13.43, 1.78, 2.57, z + 0.02, z + 0.83, M.shutter);
+  bx(13.05, 13.82, 1, 1.05, -25.6, -18.35, M.marble); bx(10.35, 13.12, 1, 1.05, -25.62, -24.85, M.marble); bx(8.82, 10.18, 1, 1.05, -22.08, -18.92, M.marble); bx(13.2, 13.65, 1.045, 1.056, -21.4, -20.6, M.steel); cyl(0.014, 0.014, 0.3, M.steel, 13.7, 1.2, -21, 8); bx(13.2, 13.7, 1.05, 1.062, -19.3, -18.6, M.dark);
+  bx(13.42, 13.82, 1.75, 2.6, -25.5, -18.7, M.wood); for (let z = -25.5; z < -18.71; z += 0.85) bx(13.4, 13.43, 1.78, 2.57, z + 0.02, z + 0.83, M.shutter);
   const rug = (x, z, w, d, y, c1, c2) => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 384; const g = c.getContext('2d'); g.fillStyle = c1; g.fillRect(0, 0, 256, 384);
     for (const [p, col, l] of [[10, c2, 5], [22, '#d8c79c', 3], [34, c2, 9], [50, '#d8c79c', 2]]) { g.strokeStyle = col; g.lineWidth = l; g.strokeRect(p, p, 256 - p * 2, 384 - p * 2); }
@@ -163,14 +163,16 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     const m = add(new THREE.PlaneGeometry(w, d), std({ map: t, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 }), x, y + 0.016, z, 0, false); m.rotation.x = -PI / 2;
   };
-  rug(0, -9.4, 3, 5, 0, '#6d1f26', '#1d2a44'); rug(-9.5, -17, 3.4, 6.6, 0, '#26364a', '#7a2b2b'); rug(10.4, -17.6, 3, 3.6, F2, '#4a3a2c', '#8a5a34'); rug(-10.4, -13.2, 2.6, 3.4, F2, '#5a2020', '#20303a');
+  rug(0, -9.4, 3, 5, 0, '#6d1f26', '#1d2a44'); rug(-9.5, -20.5, 3.4, 6.6, 0, '#26364a', '#7a2b2b'); rug(-11.2, -11.4, 4.4, 4.6, 0, '#7a6a52', '#3d4a3a'); rug(9.6, -9.6, 3.4, 4.4, 0, '#3a2a2a', '#7a5a34');
+  rug(-11.2, -12.2, 3, 3.6, F2, '#5a2020', '#20303a'); rug(-10.4, -21, 3, 3.8, F2, '#2f5d8a', '#d8a030'); rug(10.2, -9.3, 2.6, 4.6, F2, '#4a3a2c', '#8a5a34'); rug(10.5, -21.6, 3.2, 3, F2, '#39485a', '#8a8f6a');
   const art = (axis, at, s, y, w, h, dir, hue) => { // small landscape in a gilt frame
     const c = document.createElement('canvas'); c.width = 192; c.height = 128; const g = c.getContext('2d'), sk = g.createLinearGradient(0, 0, 0, 80); sk.addColorStop(0, `hsl(${hue},35%,45%)`); sk.addColorStop(1, `hsl(${hue - 170},55%,76%)`); g.fillStyle = sk; g.fillRect(0, 0, 192, 128);
     for (let k = 0; k < 4; k++) { g.fillStyle = `hsl(${90 + k * 8},${18 + k * 6}%,${44 - k * 9}%)`; g.beginPath(); g.moveTo(0, 128); for (let x = 0; x <= 192; x += 8) g.lineTo(x, 62 + k * 15 + Math.sin(x / (22 + k * 7) + k * 2 + hue) * 8); g.lineTo(192, 128); g.fill(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const ry = axis === 'x' ? (dir > 0 ? 0 : PI) : dir * PI / 2, p = axis === 'x' ? [s, y, at + dir * 0.035] : [at + dir * 0.035, y, s];
     rb(w + 0.16, h + 0.16, 0.05, 0.02, M.gold, axis === 'x' ? s : at + dir * 0.01, y, axis === 'x' ? at + dir * 0.01 : s, ry); add(new THREE.PlaneGeometry(w, h), std({ map: t, roughness: 0.6 }), ...p, ry, false);
   };
-  art('z', -5.15, -14.5, 1.85, 1.5, 1, -1, 210); art('z', 5.15, -14, 1.9, 1.2, 0.8, 1, 200); art('z', -4.85, -17.5, 5.4, 1.5, 1, 1, 215); art('z', 13.8, -13.5, 5.5, 1.3, 0.9, -1, 225); art('x', -25.8, -11.8, 5.6, 1.2, 0.8, 1, 205);
+  art('z', -5.15, -18.9, 1.85, 1.5, 1, -1, 210); art('z', 5.15, -19, 1.9, 1.2, 0.8, 1, 200); art('z', -13.8, -10.4, 1.9, 1.6, 1, 1, 30); art('x', -14.85, -6.4, 1.9, 1.1, 0.8, 1, 200); art('x', -12.85, 8.3, 1.9, 1.3, 0.9, 1, 215);
+  art('z', -7.05, -17.5, 5.5, 1.5, 1, 1, 215); art('z', 7.05, -15.5, 5.5, 1.3, 0.9, -1, 225); art('z', 13.8, -9.3, 5.75, 1.3, 0.8, -1, 225); art('x', -25.8, 10.5, 5.75, 1.2, 0.8, 1, 205); art('x', -25.8, -11.5, 5.5, 1.2, 0.8, 1, 40);
 
   // ---- Garden ----
   for (const b of looks('lounger')) {

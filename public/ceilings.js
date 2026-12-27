@@ -153,7 +153,7 @@ export function buildCeilings(scene, MAP, { surfaceMat, scaleOf, low = false }) 
   if (MAP.id === 'villa') {
     // the mansion's rooms on both floors and the guest house: [x0, x1, z0, z1, height of the ceiling]
     // (upstairs it hangs under the block that carries the cornice, props-villa.js)
-    const ROOMS = [[-13.8, -5.15, -25.8, -6.2, 3.485], [5.15, 13.8, -25.8, -6.2, 3.485], [-4.85, 4.85, -25.8, -20, 3.485], [-4.85, 4.85, -12.5, -6.2, 3.485], [-13.8, 13.8, -25.8, -6.2, 6.785], [22.2, 33.8, -45.8, -38.2, 3.36]];
+    const ROOMS = [[-13.8, -5.15, -14.85, -6.2, 3.485], [-13.8, -5.15, -25.8, -15.15, 3.485], [5.15, 13.8, -12.85, -6.2, 3.485], [5.15, 8.35, -15.85, -13.15, 3.485], [8.65, 13.8, -15.85, -13.15, 3.485], [5.15, 13.8, -25.8, -16.15, 3.485], [-4.85, 4.85, -25.8, -20, 3.485], [-4.85, 4.85, -12.5, -6.2, 3.485], [-13.8, 13.8, -25.8, -6.2, 6.785], [22.2, 33.8, -45.8, -38.2, 3.36]];
     const ps = scaleOf('plaster'), ws = scaleOf('parquet');
     // a ceiling only ever gets light bounced off the floor; it keeps a little glow of its own so white stays white
     const white = surfaceMat('plaster', 0xfbf8f0, { emissive: 0x8a8272 }), trim = surfaceMat('plaster', 0xf3eee2, { emissive: 0x6c665a });

@@ -139,9 +139,17 @@ wallZ(-14, T, -25.8, -6.2, F1, TOP, [door(-18, -16), win(-14, -10, F2)], C.house
 wallZ(14, T, -25.8, -6.2, F1, TOP, [door(-12, -10), win(-20, -17, F2)], C.house, 1);
 // A ladder up the east wall to the bedroom window: an unexpected way into the house (climbing is loud)
 Object.assign(box(14.2, 14.3, 0, F2 + WINDOW.sill, -18.85, -18.15, 0x3a3d42), { ladder: { ax: 'x', dir: 1 }, hidden: true });
-// Ground floor interior walls: dining room (west), grand hall (centre), kitchen (east)
-wallZ(-5, 0.3, -25.8, -6.2, F1, SLAB, [door(-10, -8.5), door(-22, -20.5)], C.inner);
-wallZ(5, 0.3, -25.8, -6.2, F1, SLAB, [door(-10, -8.5), door(-25, -23.2)], C.inner);
+// Ground floor: the grand hall in the centre. West of it the living room (front) and the dining
+// room (back) with a wide arch between them. East of it the study (front), then a strip with the
+// guest toilet (off the hall) and a walk-through pantry, then the kitchen (back).
+// New doorways sit on whole metres: the bots' paths run along a 1 m grid (nav.js).
+const WI = 0.3;
+wallZ(-5, WI, -25.8, -6.2, F1, SLAB, [door(-10, -8.5), door(-22, -20.5)], C.inner);
+wallZ(5, WI, -25.8, -6.2, F1, SLAB, [door(-10, -8.5), door(-25, -23.2), door(-14.7, -13.3)], C.inner);
+wallX(-15, WI, -13.8, -5.15, F1, SLAB, [door(-11, -8)], C.inner);            // living room | dining room
+wallX(-13, WI, 5.15, 13.8, F1, SLAB, [door(10.3, 11.7)], C.inner);           // study | pantry
+wallX(-16, WI, 5.15, 13.8, F1, SLAB, [door(9.3, 10.7)], C.inner);            // pantry | kitchen
+wallZ(8.5, WI, -15.85, -13.15, F1, SLAB, [], C.inner);                        // toilet | pantry
 // Grand double staircase in the hall, both flights rising towards the back
 const STEPS = 10, RISE = F2 / STEPS, RUN = 0.7, STAIR_Z = -13;
 for (let i = 0; i < STEPS; i++) {
@@ -155,14 +163,22 @@ box(-13.8, HOLE.x0, SLAB, F2, -25.8, -6.2, C.wood);
 box(HOLE.x1, 13.8, SLAB, F2, -25.8, -6.2, C.wood);
 box(HOLE.x0, HOLE.x1, SLAB, F2, -25.8, HOLE.z0, C.wood);
 box(HOLE.x0, HOLE.x1, SLAB, F2, HOLE.z1, -6.2, C.wood);
-// Gallery railings (front edge and the east side; the west side is the library wall)
+// Gallery railings: the front edge and both sides (a gap by the top steps lets you step off sideways)
 box(HOLE.x0, HOLE.x1, F2, F2 + 1, HOLE.z1, HOLE.z1 + 0.2, C.inner);
 box(HOLE.x1, HOLE.x1 + 0.2, F2, F2 + 1, HOLE.z0 + 1.2, HOLE.z1, C.inner);
+box(HOLE.x0 - 0.2, HOLE.x0, F2, F2 + 1, HOLE.z0 + 1.2, HOLE.z1, C.inner);
 // Hanging chandelier over the hall
 cbox(0, -16.2, 1.4, 1.4, 0.5, 5.6, C.gold).look = 'chandelier';
 cbox(0, -16.2, 0.1, 0.1, TOP - 6.1, 6.1, C.gold).look = 'part';
-// First-floor interior wall: library (west)
-wallZ(-5, 0.3, -25.8, -6.2, F2, TOP, [door(-24, -22.5, F2)], C.inner);
+// First floor: a gallery 2 m wide runs round the stair opening, the rooms open off it.
+// West: the library (front) and the children's room (back). East: the master bedroom (front),
+// a bathroom with a door to each bedroom, and the guest bedroom (back, the ladder window).
+const UP = 7.2;
+wallZ(-UP, WI, -25.8, -6.2, F2, TOP, [door(-23.7, -22.3, F2), door(-9.7, -8.3, F2)], C.inner);
+wallZ(UP, WI, -25.8, -6.2, F2, TOP, [door(-23.7, -22.3, F2), door(-9.7, -8.3, F2)], C.inner);
+wallX(-16, WI, -13.8, -UP - 0.15, F2, TOP, [door(-11.7, -10.3, F2)], C.inner);    // library | children's room
+wallX(-13, WI, UP + 0.15, 13.8, F2, TOP, [door(10.3, 11.7, F2)], C.inner);        // master bedroom | bathroom
+wallX(-16.6, WI, UP + 0.15, 13.8, F2, TOP, [door(8.3, 9.7, F2)], C.inner);        // bathroom | guest bedroom
 // Roof, extended forward over the portico
 box(-14.4, 14.4, TOP, TOP + 0.3, -26.4, -5.6, C.roof);
 box(-7, 7, TOP, TOP + 0.3, -5.6, -0.8, C.roof);
@@ -174,21 +190,22 @@ box(-6.6, -6.4, F2, F2 + 1, -6, -2.2, C.balcony);
 box(6.4, 6.6, F2, F2 + 1, -6, -2.2, C.balcony);
 // Entrance steps
 box(-3, 3, 0, 0.25, -6, -4.6, C.column);
-// Dining room (ground floor west): long table, fireplace
-cbox(-9.5, -17, 1.6, 5, 0.85, 0, C.wood).look = 'table';
+// Dining room (ground floor, back west): long table, fireplace
+cbox(-9.5, -20.5, 1.6, 5, 0.85, 0, C.wood).look = 'table';
 box(-13.8, -13.1, 0, 1.6, -24.5, -22, C.stone);
-cbox(-9.5, -8.5, 2, 1, 0.9, 0, C.wood);          // sideboard
-// Kitchen (ground floor east): counters along the wall and an island
-box(13.1, 13.8, 0, 1, -25.5, -17, C.counter);
+// Kitchen (ground floor, back east): counters along two walls and an island
+box(13.1, 13.8, 0, 1, -25.5, -18.4, C.counter);
 box(10.4, 13.1, 0, 1, -25.6, -24.9, C.counter);
-cbox(9.5, -16, 1.2, 3, 1, 0, C.counter);
-// Library (first floor west): wall shelves and two free-standing rows
-for (const b of [box(-13.8, -13.2, F2, F2 + 2.6, -25.5, -15, C.shelf), box(-13.8, -13.2, F2, F2 + 2.6, -9.5, -6.5, C.shelf),
-  cbox(-10, -20, 0.6, 5, 2.2, F2, C.shelf), cbox(-7.5, -11, 0.6, 4, 2.2, F2, C.shelf)]) b.look = 'shelf';
-cbox(-10.5, -12, 1.6, 1, 0.8, F2, C.wood).look = 'table';      // reading desk
-// Bedroom (first floor east): bed, sofa
-cbox(10.5, -21, 2.2, 2.6, 0.7, F2, C.bed).look = 'bed';
-cbox(9, -11, 3, 1, 1, F2, C.wood).look = 'sofa';
+cbox(9.5, -20.5, 1.2, 3, 1, 0, C.counter);
+cbox(6.2, -18.4, 1.2, 1.2, 0.8, 0, C.wood).look = 'table';      // breakfast table
+// Library (first floor, front west): book walls, a reading desk
+for (const b of [box(-13.8, -13.2, F2, F2 + 2.6, -9.5, -6.5, C.shelf), box(-13.8, -13.2, F2, F2 + 2.6, -15.8, -14.4, C.shelf),
+  box(-7.95, -7.35, F2, F2 + 2.6, -15.8, -10.3, C.shelf)]) b.look = 'shelf';
+cbox(-11.9, -7.1, 1.6, 1, 0.8, F2, C.wood).look = 'table';      // reading desk
+// Children's room: a desk for homework
+cbox(-10, -25.3, 1.6, 0.9, 0.75, F2, C.wood).look = 'table';
+// Study (ground floor, front east): bookcases either side of the garden door
+for (const b of [box(13.2, 13.8, 0, 2.6, -9.6, -6.4, C.shelf), box(5.15, 5.75, 0, 2.6, -8, -6.4, C.shelf)]) b.look = 'shelf';
 
 // ---------- Wooden doors on the ground floor ----------
 // Each leaf turns around its hinge h: it lies along dir when closed and along n when open.
@@ -203,6 +220,7 @@ doors.push({ leaves: [leaf(-5, -8.5, 0, -1, 1.5, -1, 0)] });  // hall -> dining
 doors.push({ leaves: [leaf(-5, -20.5, 0, -1, 1.5, -1, 0)] }); // hall -> dining (back)
 doors.push({ leaves: [leaf(5, -8.5, 0, -1, 1.5, 1, 0)] });    // hall -> kitchen
 doors.push({ leaves: [leaf(5, -23.2, 0, -1, 1.8, 1, 0)] });   // hall -> kitchen (back)
+doors.push({ leaves: [leaf(5, -13.3, 0, -1, 1.4, 1, 0)] });   // hall -> guest toilet
 doors.push({ leaves: [{ ...leaf(-37.7, 20.85, 1, 0, 1.2, 0, -1), tall: 2.08 }] }); // the hen house
 
 // ---------- Courtyard ----------
@@ -333,6 +351,9 @@ cbox(19, 10, 3.4, 3.4, 2, 3, C.sakura).tree = 'sakura';
 
 // Floors inside buildings (visual only, on top of the ground)
 deco.push({ minX: -13.8, maxX: 13.8, minZ: -25.8, maxZ: -6.2, color: 0x9a7048, kind: 'parquet', y: 0.008 });
+// tiles in the kitchen, the pantry and the toilet, and in the bathroom upstairs
+deco.push({ minX: 5.15, maxX: 13.8, minZ: -25.8, maxZ: -13.15, color: 0xc9c2b4, kind: 'tiles', y: 0.014 });
+deco.push({ minX: 7.35, maxX: 13.8, minZ: -16.45, maxZ: -13.15, color: 0xb9c7cc, kind: 'tiles', y: F2 + 0.008 });
 deco.push({ minX: 22.2, maxX: 33.8, minZ: -45.8, maxZ: -38.2, color: 0xb9b2a6, kind: 'tiles', y: 0.008 });
 deco.push({ minX: 24, maxX: 37.8, minZ: 2.2, maxZ: 15.8, color: 0x8d8c88, kind: 'asphalt', y: 0.008 });
 deco.push({ minX: -34, maxX: -26, minZ: 4, maxZ: 12, color: 0xb0a898, kind: 'paving', y: 0.008 });
@@ -353,39 +374,55 @@ place('lamp', -4.4, -12.25); place('lamp', 4.4, -12.25);
 place('dresser', -4.5, -7.3, { turn: 1 });
 place('bench', -3.4, -23.2, { turn: 2 }); place('bench', 3.4, -21.2, { turn: 2 });
 place('statue', 0, -25.3);
-// Gallery above the hall: a grand piano by the balcony door
+// Gallery: a grand piano and a sofa by the balcony door, a window seat on the back landing
 place('piano', -3.3, -8.1, { turn: 1, y: F2 });
+place('sofa', 3.6, -6.75, { turn: 2, y: F2, tint: [0.85, 0.62, 0.55] }); place('plant', 6.2, -6.9, { y: F2 }); place('plant', -6.2, -6.9, { y: F2 });
+place('bench', 0, -25.3, { y: F2 }); place('plant', -3.2, -25.2, { y: F2 }); place('plant', 3.2, -25.2, { y: F2 });
+place('clock', -6.75, -14.5, { turn: 1, y: F2 }); place('dresser', 6.65, -15.5, { turn: 3, y: F2 });
+// Living room: a corner sofa and armchairs round a coffee table, facing the television
+place('tvunit', -12.4, -14.45, { size: 1.5 });
+place('cornersofa', -11.6, -9.6, { turn: 2, size: 0.88 });
+place('coffee', -11.9, -11.9); place('armchair', -8.6, -12.2, { turn: 3, skew: 0.3 });
+place('lamp', -13.3, -8); place('plant', -13.2, -6.9); place('plant', -5.8, -6.8);
+place('shelf', -5.5, -12.6, { turn: 3 }); place('dresser', -5.6, -14.2, { turn: 3 });
 // Dining room: chairs along the table, a cabinet, an armchair by the fireplace
-for (const z of [-18.9, -17.63, -16.37, -15.1]) { place('chair', -10.55, z, { turn: 1 }); place('chair', -8.45, z, { turn: 3 }); }
-place('wardrobe', -13.4, -12.6, { turn: 1 });
-place('armchair', -11.5, -23.2, { turn: 3 }); place('armchair', -11.7, -21.2, { turn: 3 });
+for (const z of [-22.4, -21.13, -19.87, -18.6]) { place('chair', -10.55, z, { turn: 1 }); place('chair', -8.45, z, { turn: 3 }); }
 place('lamp', -13.3, -21.3);
-place('dresser', -5.5, -14, { turn: 3 }); place('dresser', -13.45, -8.2, { turn: 1 });
-place('wardrobe', -5.55, -17.5, { turn: 3 }); place('plant', -5.7, -19.3); place('clock', -13.55, -14.6, { turn: 1 }); place('plant', -13.3, -19.2);
-place('plant', -13.2, -25.2); place('plant', -5.8, -6.8);
-// Kitchen: fridge, a small table to eat at
-place('fridge', 13.3, -14.6, { turn: 3 }); place('stove', 13.4, -16.4, { turn: 3 });
-place('dresser', 5.7, -15, { turn: 1 }); place('wardrobe', 5.55, -18, { turn: 1 }); place('barrel', 5.65, -20.6);
-place('chair', 8.45, -15.3, { turn: 1 }); place('chair', 8.45, -16.7, { turn: 1 }); place('plant', 13.2, -7);
-cbox(11.6, -7.7, 1.2, 1.2, 0.8, 0, C.wood).look = 'table';
-place('chair', 10.55, -7.7, { turn: 1 }); place('chair', 11.6, -8.75);
-place('plant', 5.8, -6.8);
+place('wardrobe', -5.55, -17.4, { turn: 3 }); place('dresser', -13.45, -19.6, { turn: 1 });
+place('clock', -13.55, -15.6, { turn: 1 }); place('dresser', -6.6, -25.45); place('plant', -13.2, -25.2); place('plant', -5.8, -15.8); place('plant', -5.8, -25.2);
+// Kitchen: fridge and stove at the end of the counter, chairs at the breakfast table, an island
+place('fridge', 13.3, -16.65, { turn: 3 }); place('stove', 13.4, -17.75, { turn: 3 });
+place('chair', 6.2, -17.35, { turn: 2 }); place('chair', 6.2, -19.45);
+place('dresser', 5.7, -21.4, { turn: 1 }); place('plant', 5.8, -16.8);
+// Pantry and guest toilet
+place('washer', 12.75, -13.6, { turn: 2 }); place('shelf', 13.55, -15.1, { turn: 3 }); place('barrel', 9.1, -15.45); place('cabinet', 12.3, -15.5, { turn: 2 });
+place('toilet', 5.55, -15.4, { turn: 1 }); place('vanity', 8.07, -14.5, { turn: 3, size: 1.6 });
+// Study: a desk facing the door, a sofa, bookcases, a clock
+place('desk', 11.6, -8.6, { turn: 2 }); place('armchair', 11.6, -7.3, { turn: 2 });
+place('sofa', 7.2, -12.4, { tint: [0.6, 0.42, 0.34] }); place('lamp', 5.6, -12.4); place('coffee', 7.2, -11.2);
+place('clock', 13.5, -12.5, { turn: 3 });
 // Library
-place('chair', -10.5, -12.95, { y: F2 });
-place('armchair', -12.9, -13.9, { turn: 1, y: F2 }); place('lamp', -13.3, -14.7, { y: F2 });
-place('coffee', -11.6, -14.1, { turn: 1, y: F2 });
-place('armchair', -6, -17.5, { turn: 3, y: F2 }); place('dresser', -5.5, -19.5, { turn: 3, y: F2 });
-place('clock', -5.4, -15, { turn: 3, y: F2 });
-place('plant', -5.8, -6.8, { y: F2 });
-// Bedroom
-place('wardrobe', 13.4, -13.6, { turn: 3, y: F2 });
-place('armchair', 12.9, -7.1, { turn: 3, y: F2 }); place('lamp', 13.3, -8, { y: F2 });
-place('coffee', 9, -9.5, { y: F2 }); place('lamp', 7, -11.3, { y: F2 });
-place('dresser', 13.45, -23.5, { turn: 3, y: F2 }); place('dresser', 6.5, -25.4, { y: F2 });
-cbox(13.25, -18.5, 1, 1.8, 0.8, F2, C.wood).look = 'table'; place('chair', 12.35, -18.5, { turn: 1, y: F2 }); // writing desk under the window
-place('armchair', 11.3, -9.5, { turn: 3, y: F2 }); place('armchair', 6.7, -9.5, { turn: 1, y: F2 });
-place('wardrobe', 11, -25.4, { y: F2 }); place('lamp', 12.1, -22, { y: F2 }); place('lamp', 8.9, -22, { y: F2 });
-place('plant', 13.2, -25.2, { y: F2 });
+place('chair', -11.9, -7.95, { turn: 2, y: F2 });
+place('armchair', -12.6, -11.3, { turn: 1, y: F2, skew: -0.3 }); place('armchair', -10.2, -13.2, { turn: 2, y: F2, skew: 0.4 }); place('coffee', -11.4, -12.4, { turn: 1, y: F2 });
+place('lamp', -13.3, -13.8, { y: F2 }); place('plant', -7.9, -6.8, { y: F2 }); place('clock', -7.6, -7.9, { turn: 3, y: F2 });
+// Children's room: two beds, a desk, a wardrobe, a chest
+place('kidbed', -13.15, -24.8, { y: F2, size: 1.05 }); place('kidbed', -13.15, -17.15, { turn: 2, y: F2, size: 1.05, tint: [1, 0.78, 0.8] });
+place('chair', -10, -24.5, { turn: 2, y: F2, skew: 0.4 }); place('wardrobe', -7.75, -19.4, { turn: 3, y: F2 });
+place('dresser', -13.45, -21, { turn: 1, y: F2 }); place('lamp', -7.7, -25.4, { y: F2 });
+place('shelf', -7.6, -21.2, { turn: 3, y: F2 }); place('armchair', -11.6, -18.3, { turn: 1, y: F2, skew: 0.5, tint: [1, 0.85, 0.45] }); place('coffee', -10.2, -20.6, { y: F2, skew: 0.3 }); place('plant', -7.8, -16.6, { y: F2 });
+// Master bedroom: the bed against the far wall, wardrobe, dressing table
+place('doublebed', 12.8, -9.3, { turn: 3, y: F2, size: 1.3 });
+place('lamp', 13.4, -7.9, { y: F2 }); place('lamp', 13.4, -10.7, { y: F2 });
+place('wardrobe', 8.4, -12.4, { y: F2 }); place('dresser', 7.7, -11.2, { turn: 1, y: F2 });
+place('armchair', 12.9, -6.9, { turn: 3, y: F2 }); place('tvunit', 7.65, -7.3, { turn: 1, y: F2, size: 1.3 }); place('plant', 13.2, -12.3, { y: F2 });
+// Bathroom
+place('bathtub', 12.4, -15.85, { turn: 1, y: F2, size: 1.12 }); place('toilet', 13.4, -13.75, { turn: 3, y: F2 });
+place('vanity', 7.72, -14.8, { turn: 1, y: F2, size: 2 });
+// Guest bedroom
+place('doublebed', 10.5, -24.8, { y: F2, size: 1.2, tint: [0.78, 0.86, 1] });
+place('lamp', 12.1, -25.4, { y: F2 }); place('lamp', 8.9, -25.4, { y: F2 });
+place('wardrobe', 7.75, -19.6, { turn: 1, y: F2 }); place('dresser', 13.45, -23, { turn: 3, y: F2 });
+place('armchair', 12.6, -21.4, { turn: 3, y: F2, skew: 0.3 }); place('plant', 13.2, -25.2, { y: F2 });
 // Portico and courtyard
 place('plant', -4.4, -5.2); place('plant', 4.4, -5.2);
 place('statue', -15, 15); place('statue', 17, 4, { turn: 3 });
@@ -430,23 +467,23 @@ const VILLA = {
     [-12, 0, 27], [12, 0, 27], [0, 0, 27],
     [30, 0, 12.5], [-30, 0, 10.5],
     [-15, 0, -28.5], [15, 0, -28.5],
-    [-10, 0, -21], [7, 0, -12], [-10, F2, -10],
+    [-7, 0, -17], [8, 0, -9.5], [-10, F2, -10],
     [-35, 0, -14], [34, 0, -12],
-    [-25, 0, -33], [28, 0, -41], [12, 0, -46], [-3, POOL.floor, -36], [10, F2, -16],
+    [-25, 0, -33], [28, 0, -41], [12, 0, -46], [-3, POOL.floor, -36], [10, F2, -18.5],
     [-20, 0, 38], [20, 0, 38], [0, 0, 40],
   ],
   // Team mode: the house team defends the mansion, the street team starts behind the fence
   teamSpawns: [
-    [[-10, 0, -21], [-9, 0, -12], [7, 0, -12], [10, 0, -21], [-3, 0, -8], [3, 0, -8],
-      [-12, F2, -10], [-12, F2, -20], [8, F2, -24], [10, F2, -14]],
+    [[-7, 0, -17], [-7, 0, -9], [8, 0, -9.5], [11.6, 0, -21], [-3, 0, -8], [3, 0, -8],
+      [-10, F2, -9.5], [-12, F2, -20], [8, F2, -24], [10, F2, -14.5]],
     [[-34, 0, 38], [-24, 0, 40], [-14, 0, 37], [-5, 0, 40], [5, 0, 40], [14, 0, 37], [24, 0, 40], [34, 0, 38]],
   ],
   // Ammo crates refill reserve ammo and one grenade; medkits heal 50 HP
   pickups: [
     { type: 'ammo', p: [0, 0, 14] }, { type: 'ammo', p: [28, 0, 13] }, { type: 'ammo', p: [0, 0, -9] },
-    { type: 'ammo', p: [9, F2, -16] }, { type: 'ammo', p: [-30, 0, 5] }, { type: 'ammo', p: [25, 0, -44] },
+    { type: 'ammo', p: [9, F2, -18] }, { type: 'ammo', p: [-30, 0, 5] }, { type: 'ammo', p: [25, 0, -44] },
     { type: 'ammo', p: [-13, 0, -31] },
-    { type: 'med', p: [-11.5, 0, -10] }, { type: 'med', p: [11, F2, -8] }, { type: 'med', p: [12, 0, -44] },
+    { type: 'med', p: [-7, 0, -13.5] }, { type: 'med', p: [11, F2, -8] }, { type: 'med', p: [12, 0, -44] },
     { type: 'med', p: [35, 0, -5] }, { type: 'med', p: [-35, 0, -26] }, { type: 'med', p: [-8, F2, -24] },
   ],
 };
@@ -574,7 +611,7 @@ export const BOMB = {
 // so that the bomb is set indoors and not against the wall outside. swap: the sides start at each other's bases (on the Villa the
 // terrorists come from the street and the bomb is set inside the house, so the house is worth entering and holding).
 export const BOMB_SITES = {
-  villa: { swap: true, sites: [[-9.5, 0, -11.5], [9.5, 0, -11.5]] }, // inside the mansion: the dining room and the kitchen
+  villa: { swap: true, sites: [[-9.5, 0, -10.5], [9.5, 0, -9.6]] }, // inside the mansion: the living room and the study
   desert: { sites: [[-16, 0, 20], [23, 0, 21]] },
   fort: { sites: [[-19, 4, 19], [19, 4, 19]] },
   office: { sites: [[17, 4, 11], [18, 4, -12]] },

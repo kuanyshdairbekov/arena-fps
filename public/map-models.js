@@ -21,6 +21,15 @@ export const MODEL_SIZE = {
   bench: [1.47, 0.95, 0.83],
   workbench: [1.66, 1.15, 1.1],
   stove: [0.71, 1.1, 0.57],
+  // the Villa's rooms
+  bathtub: [0.76, 1.0, 1.42],
+  toilet: [0.46, 0.8, 0.7],
+  vanity: [0.75, 1.0, 0.33],
+  tvunit: [1.16, 1.0, 0.36],
+  doublebed: [1.36, 1.0, 1.47],
+  kidbed: [1.11, 1.0, 1.72],
+  washer: [0.6, 1.15, 0.6],
+  cornersofa: [2.95, 1.0, 2.22],
   // the office
   desk: [1.56, 1.2, 0.76],
   officechair: [0.69, 1.1, 0.67],
