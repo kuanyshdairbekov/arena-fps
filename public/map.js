@@ -468,14 +468,14 @@ export const WEAPONS = {
     slot: 5, name: 'Дробовик', short: 'SG', type: 'gun', auto: false, pellets: 9,
     dmg: 11, headMul: 1.5, fireMs: 850, mag: 6, reserve: 30, reloadMs: 2600,
     spread: 0.06, adsSpread: 0.045, moveSpread: 0.01, recoil: 0.05,
-    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.02,
+    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.07,
     range: 45, falloffStart: 10, speedMul: 0.93, adsFov: 65,
   },
   sniper: {
     slot: 6, name: 'Снайперка', short: 'SR', type: 'gun', auto: false, scope: true,
     dmg: 110, headMul: 2, fireMs: 1400, mag: 5, reserve: 20, reloadMs: 3000,
     spread: 0.08, adsSpread: 0, moveSpread: 0.05, recoil: 0.06,
-    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.08, pierce: 0.45,
+    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.22, pierce: 0.45,
     range: 300, speedMul: 0.76, adsFov: 18,
   },
   pistol: {
@@ -483,13 +483,14 @@ export const WEAPONS = {
     dmg: 22, headMul: 3, fireMs: 160, mag: 12, reserve: 48, reloadMs: 1500,
     spread: 0.009, adsSpread: 0.003, moveSpread: 0.01, recoil: 0.02,
     // slow taps stay on the spot, fast ones walk upwards
-    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.03,
+    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.1,
     falloffStart: 22, falloffEnd: 90, falloffMin: 0.5, pierce: 0.1,
     range: 150, speedMul: 1, adsFov: 62,
   },
   knife: {
     slot: 3, name: 'Нож', short: 'K', type: 'melee',
-    dmg: 45, heavyDmg: 90, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
+    // the quick slash (the fire button) and the slow thrust (the aim button); in the back either one kills (knife.js)
+    dmg: 45, heavyDmg: 60, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
     // the blade connects this long after the swing starts; a slash sweeps wide, a thrust reaches further
     hitMs: 140, heavyHitMs: 250, range: 2.1, heavyRange: 2.5, cone: 0.62, heavyCone: 0.88,
   },
@@ -514,11 +515,12 @@ export const MODE_NAME = { ffa: 'все против всех', tdm: 'коман
 // Modes with two sides
 export const teamsIn = (mode) => mode === 'tdm' || mode === 'bomb';
 // «Бомба»: short rounds with one life. Террористы (team 0) carry a bomb to one of two points and set it,
-// Спецназ (team 1) stop them or take the bomb apart. The first side to win `wins` rounds takes the match.
+// Спецназ (team 1) stop them or take the bomb apart. How many rounds make a match, when the sides change
+// places and what everything costs is in economy.js. defuseMs is halved by the «Набор сапёра».
 // Times are in ms. siteR: how far from the middle of a point the bomb can be set; reach: how close to
 // the bomb a player must stand to take it apart (or pick it up); dmg and radius: the explosion.
 export const BOMB = {
-  wins: 6, freezeMs: 5000, roundMs: 120000, overMs: 6000, plantMs: 3200, defuseMs: 6000, fuseMs: 40000,
+  freezeMs: 15000, roundMs: 115000, overMs: 6000, plantMs: 3200, defuseMs: 10000, fuseMs: 40000,
   siteR: 4.5, reach: 1.9, still: 0.7, dmg: 420, radius: 17,
 };
 // Where the points are, per map: [x, y, z] or [x, y, z, radius] for a point inside a small building,

@@ -1,6 +1,7 @@
 // Pickups on the map, and what tells the player what just happened: hit marker, kill feed, messages, sounds.
 import * as THREE from 'three';
-import { MAP, POWERUPS } from '../map.js';
+import { MAP, POWERUPS, WEAPONS } from '../map.js';
+import { IS_TOUCH } from '../touch.js';
 import { ZONE_NAME } from '../ballistics.js';
 import { say, cry, announce, myKill, myDeath, sting } from '../audio.js';
 import { createDamage } from '../damage.js';
@@ -96,13 +97,27 @@ function showHitmarker(head, zone) {
   ui.hit.style.opacity = 1;
   shared.hitTimer = 0.12;
 }
-function killfeed(html) {
+// A line in the corner. Kills stay longer than notes and are told apart at a glance:
+// cls 'won' is my kill, 'lost' my death
+function killfeed(html, cls = '') {
   const el = document.createElement('div');
-  el.className = 'kf';
+  el.className = `kf ${cls}`;
   el.innerHTML = html;
   ui.feed.prepend(el);
-  setTimeout(() => el.remove(), 5000);
-  while (ui.feed.children.length > 6) ui.feed.lastChild.remove();
+  setTimeout(() => el.remove(), cls ? 8000 : 5000);
+  while (ui.feed.children.length > (IS_TOUCH ? 4 : 6)) ui.feed.lastChild.remove();
+}
+// Who killed whom and how: the weapon's silhouette, then marks for a head shot, a shot through a wall, a knife in the back
+const KF_HEAD = '<svg class="how" viewBox="0 0 16 16" aria-label="в голову"><title>В голову</title><circle cx="8" cy="8" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5" stroke="currentColor" stroke-width="1.6"/></svg>';
+const KF_WALL = '<svg class="how wall" viewBox="0 0 16 16" aria-label="сквозь стену"><title>Сквозь стену</title><path d="M5 1h3v14H5z" fill="currentColor"/><path d="M0 8h16M12 5l4 3-4 3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+function killLine(m) {
+  const cls = m.killer === me.id && m.victim !== me.id ? 'won' : m.victim === me.id ? 'lost' : 'k';
+  if (m.w === 'train') return killfeed(`${nameOf(m.victim)}<span class="note">сбит поездом</span>`, cls);
+  if (m.w === 'bomb') return killfeed(`${nameOf(m.victim)}<span class="note">погиб от взрыва бомбы</span>`, cls);
+  const d = WEAPONS[m.w], icon = d ? `<i class="wi" style="--m:url(/ui/w-${m.w}.png)" title="${esc(d.name)}"></i>` : '';
+  if (m.killer === m.victim) return killfeed(`${nameOf(m.victim)}${icon}<span class="note">подорвал себя</span>`, cls);
+  const how = (m.wb ? KF_WALL : '') + (m.head ? (m.w === 'knife' ? '<span class="note back">в спину</span>' : KF_HEAD) : '');
+  killfeed(`${nameOf(m.killer)}${icon}${how}${nameOf(m.victim)}`, cls);
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function nameOf(id) {
@@ -136,4 +151,4 @@ function endSound(m) {
   announce(draw ? 'draw' : won ? 'victory' : 'defeat');
 }
 
-export { pickupMeshes, animatePickups, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound };
+export { pickupMeshes, animatePickups, toast, damage, showHitmarker, killfeed, killLine, esc, nameOf, posOf, whoOf, killSound, endSound };

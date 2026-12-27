@@ -1,7 +1,7 @@
 // Key bindings: which key or mouse button does what. The player changes them in the menu's
 // "Управление" section. They live in sessionStorage, so they last until the tab is closed.
 
-const KEY = 'arena-keybinds-v2'; // v2: the number keys changed weapons, so older saved ones would point at the wrong gun
+const KEY = 'arena-keybinds-v3'; // v2: the number keys changed weapons; v3: Shift became the silent walk and Ctrl the crouch
 
 // A binding is a KeyboardEvent.code ('KeyW', 'ShiftLeft') or 'Mouse<button>' ('Mouse0').
 export const ACTIONS = [
@@ -10,14 +10,16 @@ export const ACTIONS = [
   { id: 'left', label: 'Влево', code: 'KeyA' },
   { id: 'right', label: 'Вправо', code: 'KeyD' },
   { id: 'jump', label: 'Прыжок', code: 'Space' },
-  { id: 'sprint', label: 'Бег', code: 'ShiftLeft' },
-  { id: 'crouch', label: 'Присесть', code: 'KeyC' },
+  { id: 'walk', label: 'Тихий шаг (удерживать)', code: 'ShiftLeft' },
+  { id: 'crouch', label: 'Присесть', code: 'ControlLeft' },
+  { id: 'crouch2', label: 'Присесть, вторая клавиша', code: 'KeyC' },
   { id: 'fire', label: 'Огонь', code: 'Mouse0' },
   { id: 'aim', label: 'Прицел, сильный удар ножом', code: 'Mouse2' },
   { id: 'reload', label: 'Перезарядка', code: 'KeyR' },
   { id: 'nade', label: 'Удерживать: граната с прицелом', code: 'KeyG' },
   { id: 'nadeKind', label: 'Другая граната: осколочная, дымовая, световая', code: 'KeyX' },
   { id: 'use', label: 'Дверь; удерживать: заложить или обезвредить бомбу', code: 'KeyE' },
+  { id: 'buy', label: 'Магазин (в режиме «Бомба»)', code: 'KeyB' },
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
   { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },
@@ -104,10 +106,10 @@ export function keyName(code) {
 
 // ---------- The form in the menu ----------
 const GROUPS = [
-  ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch']],
+  ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'walk', 'crouch', 'crouch2']],
   ['Бой', ['fire', 'aim', 'reload', 'nade', 'lastWeapon', 'inspect']],
   ['Оружие', ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7']],
-  ['Прочее', ['use', 'score']],
+  ['Прочее', ['use', 'buy', 'score']],
 ];
 const LABEL = Object.fromEntries(ACTIONS.map((a) => [a.id, a.label]));
 

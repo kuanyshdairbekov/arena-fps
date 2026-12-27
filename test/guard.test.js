@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAPS, PLAYER, WEAPONS, BOOST, leafBox, liftBox, liftTop, liftTrip } from '../public/map.js';
-import { stepPlayer, touchPad, hitWorld } from '../public/physics.js';
+import { stepPlayer, touchPad, hitWorld, PACE, CROUCH } from '../public/physics.js';
 import { createMoveCheck, createGate } from '../guard.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -28,7 +28,7 @@ for (const [id, MAP] of Object.entries(MAPS)) {
     const spawnPoint = () => free[Math.floor(rnd() * free.length)];
 
     let now = 1e6, sent = 0, pads = 0, rides = 0, lives = 0;
-    const sights = (MAP.pads || []).map((d) => ({ x: d.x, y: d.y, z: d.z, r: 1.3 })).concat(LIFTS.map((l) => ({ x: l.x, y: l.y0, z: l.z, r: l.half + 0.9 })));
+    const sights = LIFTS.map((l) => ({ x: l.x, y: l.y0, z: l.z, r: l.half + 0.9 })).concat((MAP.pads || []).map((d) => ({ x: d.x, y: d.y, z: d.z, r: 1.3 }))); // lifts first: there are fewer lives than sights on some maps
     const srv = { p: spawnPoint().slice(), fx: {} };
     const me = { pos: { x: srv.p[0], y: srv.p[1], z: srv.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false };
     moves.reset(srv, now);
@@ -53,7 +53,7 @@ for (const [id, MAP] of Object.entries(MAPS)) {
         if (boosts.has('haste') && rnd() < 0.08) srv.fx.haste = now + 20000;
         if (boosts.has('jump') && rnd() < 0.08) srv.fx.jump = now + 25000;
       }
-      const speed = PLAYER.speed * WEAPONS[w].speedMul * (sprint && !crouch ? 1.45 : 1) * (crouch ? 0.5 : 1) * (srv.fx.haste > now ? BOOST.speed : 1);
+      const speed = PLAYER.speed * WEAPONS[w].speedMul * (crouch ? CROUCH.speedMul : sprint ? PACE.run : PACE.walk) * (srv.fx.haste > now ? BOOST.speed : 1);
       if (touchPad(me, MAP.pads)) pads++;
       stepPlayer(me, { wx: walk ? Math.sin(yaw) : 0, wz: walk ? Math.cos(yaw) : 0, speed, jump: hop || rnd() < 0.03, crouch, jumpV: srv.fx.jump > now ? BOOST.jump : 0 }, DT / 1000, solids);
       if (me.pos.y < -30) { const s = MAP.spawns[0]; me.pos = { x: s[0], y: s[1], z: s[2] }; me.vel = { x: 0, y: 0, z: 0 }; }
@@ -63,6 +63,7 @@ for (const [id, MAP] of Object.entries(MAPS)) {
         const d = ++lives % 2 === 0 && sights.length ? sights[(lives / 2) % sights.length] : null;
         srv.p = (d && [[d.r, 0], [-d.r, 0], [0, d.r], [0, -d.r]].map(([dx, dz]) => [d.x + dx, d.y, d.z + dz]).find((q) => !hitWorld(solids, q[0], q[1], q[2]))) || spawnPoint().slice(); srv.fx = {}; moves.reset(srv, now);
         me.pos = { x: srv.p[0], y: srv.p[1], z: srv.p[2] }; me.vel = { x: 0, y: 0, z: 0 }; me.fly = false;
+        if (d) { yaw = Math.atan2(d.x - srv.p[0], d.z - srv.p[2]); walk = true; crouch = false; hop = false; nextChoice = now + 1500; } // and walks onto it
       }
       // the network: 40 to 160 ms, and every so often nothing gets through for up to 1.2 s
       if (now - lastSend >= 33) {
@@ -110,7 +111,7 @@ for (const [id, MAP] of Object.entries(MAPS)) {
 
     // running three times too fast, in whichever direction is open: no faster than a sprint in the end
     const far = Math.max(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => Math.hypot(...push([dx * 0.6, 0, dz * 0.6]))));
-    const sprint = PLAYER.speed * FAST * 1.45;
+    const sprint = PLAYER.speed * FAST * PACE.run;
     assert.ok(far / 10 < sprint * 1.4, `got ${(far / 10).toFixed(1)} m/s, a sprint is ${sprint.toFixed(1)}`);
 
     // with a sniper rifle in hand, running at the pace of a knife: held to the pace of the rifle

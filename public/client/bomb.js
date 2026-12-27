@@ -14,6 +14,7 @@ import { solids } from './world.js';
 import { remotes, TEAM_CSS, TEAM_NAME } from './remotes.js';
 import { blastFx } from './effects.js';
 import { killfeed, nameOf, esc, toast } from './feedback.js';
+import { MATCH, ECON, partOf } from '../economy.js';
 
 const $ = (id) => document.getElementById(id);
 const SITES = BOMB_SITES[MAP.id].sites;
@@ -98,9 +99,10 @@ function onBomb(m) {
   if (m.ph === 'warm' && was.ph !== 'warm') banner(`Соперников нет${sub('Добавьте ботов в меню (раздел «Боты») или позовите друзей: раунды начнутся сами')}`, 9000);
   if (m.ph === 'freeze' && was.ph !== 'freeze') {
     bomb.spec = 0;
-    if (me.team !== null) banner(`Раунд ${m.n} · вы ${side(me.team)}${sub(GOAL[me.team])}${m.c === me.id ? sub('<b style="color:#ffb74d">Бомба у вас</b>') : ''}`, BOMB.freezeMs + 1500);
+    const part = ['', 'первая половина', 'вторая половина', 'дополнительные раунды'][partOf(m.n)];
+    if (me.team !== null) banner(`Раунд ${m.n} · вы ${side(me.team)}${sub(`${part} · ${GOAL[me.team]}`)}${m.c === me.id ? sub('<b style="color:#ffb74d">Бомба у вас</b>') : ''}${sub(`${IS_TOUCH ? '🛒' : keyName(binds.buy)}: магазин`)}`, 7000);
   }
-  if (m.ph === 'live' && was.ph === 'freeze') { play('horn', { vol: 0.6 }); toast('Раунд начался'); }
+  if (m.ph === 'live' && was.ph === 'freeze') { play('horn', { vol: 0.6 }); toast('Раунд начался'); if (shared.eco) shared.eco.openUntil = now + ECON.buyMs; }
   if (m.c === me.id && was.c !== me.id && m.ph === 'live') { play('gunpick', { vol: 0.9 }); toast('Бомба у вас'); }
   if (bomb.pl && !was.pl && was.on) {
     play('bomb_plant', { vol: 1 });
@@ -113,7 +115,7 @@ function onBomb(m) {
     const mine = me.team === m.win;
     play(m.why === 'defuse' ? 'bomb_defuse' : 'killding', { vol: 1 });
     if (m.why !== 'boom') play('horn', { vol: 0.5 });
-    banner(`Раунд за командой «${side(m.win)}»${sub(WHY[m.why] || '')}${me.team !== null ? sub(mine ? 'Раунд выигран' : 'Раунд проигран') : ''}`, BOMB.overMs);
+    banner(`Раунд за командой «${side(m.win)}»${sub(WHY[m.why] || '')}${me.team !== null ? sub(mine ? 'Раунд выигран' : 'Раунд проигран') : ''}${m.nx === 'swap' ? sub('<b style="color:#ffb74d">Смена сторон</b>: деньги и оружие начинаются заново') : m.nx === 'ot' ? sub(`<b style="color:#ffb74d">${MATCH.half}:${MATCH.half}</b>: ещё по ${MATCH.otHalf} раунда за каждую сторону, у всех по $${ECON.otStart}`) : ''}`, BOMB.overMs);
     killfeed(`<span style="opacity:.9">Раунд ${m.n}: «${esc(TEAM_NAME[m.win])}», ${WHY[m.why] || ''}</span>`);
   }
 }
@@ -262,11 +264,9 @@ function bombFrame(now, dt) {
 function bombBar(fmt) {
   const now = performance.now();
   const left = Math.max(0, Math.ceil(((bomb.pl ? bomb.boomAt : bomb.until) - now) / 1000));
-  const alive = [0, 0];
-  for (const p of shared.lastSnap) if (p.a && (p.tm === 0 || p.tm === 1)) alive[p.tm]++;
   const clock = bomb.ph === 'live' ? `<span class="time${bomb.pl || left <= 20 ? ' low' : ''}">${bomb.pl ? '💣 ' : ''}${fmt(left)}</span>`
     : `<span class="time">${bomb.ph === 'freeze' ? `старт ${left}` : bomb.ph === 'warm' ? 'разминка' : 'раунд окончен'}</span>`;
-  return { clock, alive };
+  return { clock };
 }
 
 export { bomb, onBomb, onAct, onBoom, bombOff, useDown, useUp, useTap, specCam, bombFrame, bombBar, SITES };

@@ -72,7 +72,7 @@ function keyHelpTick() {
   keyHelp = 1;
   const k = (...ids) => ids.map((id) => keyName(binds[id])).join(' ');
   const rows = [
-    [k('forward', 'left', 'back', 'right'), 'движение'], [k('sprint'), 'бег'], [k('jump'), 'прыжок'], [k('crouch'), 'присесть'],
+    [k('forward', 'left', 'back', 'right'), 'движение'], [k('walk'), 'тихий шаг'], [k('jump'), 'прыжок'], [k('crouch'), 'присесть'],
     [k('fire'), 'огонь'], [k('aim'), 'прицел'], [k('reload'), 'перезарядка'],
     [`${k('slot1')}–${k('slot7')}`, 'оружие'], [k('nade'), 'граната'], [k('score'), 'счёт'], ['Esc', 'меню'],
   ];
@@ -176,13 +176,16 @@ function updateHUD(now, dt) {
     const t = shared.timeLeft >= 0 ? fmtTime(shared.timeLeft) : 'итоги';
     const timer = `<span class="time${shared.timeLeft >= 0 && shared.timeLeft <= 60 ? ' low' : ''}">${t}</span>`;
     const bb = bomb.on && shared.timeLeft >= 0 ? bombBar(fmtTime) : null; // «Бомба»: rounds won, the round's clock, who is still alive
-    const men = (n) => `<i class="men">${'●'.repeat(Math.min(n, 8))}${n ? '' : '—'}</i>`;
+    // how many of each side are still alive: one mark per fighter (lit while alive) and the number, at the outer ends of the bar
+    const side = [[0, 0], [0, 0]]; // [alive, all] by side
+    if (shared.teamMode) for (const p of shared.lastSnap) if (p.tm === 0 || p.tm === 1) { side[p.tm][1]++; if (p.a) side[p.tm][0]++; }
+    const men = (t) => { const [a, n] = side[t]; return `<span class="al a${t}${a ? '' : ' none'}" title="Живы: ${a} из ${n}"><u>${Array.from({ length: Math.min(n, 8) }, (_, i) => `<i${i < a ? ' class="on"' : ''}></i>`).join('')}</u><b>${a}</b><small>/${n}</small></span>`; };
     setHTML(ui.teamScore, bb
-      ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${men(bb.alive[0])}${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${bb.clock}`
-        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}${men(bb.alive[1])}</span>`
+      ? `${men(0)}<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${bb.clock}`
+        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>${men(1)}`
       : shared.teamMode
-      ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${timer}`
-        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>`
+      ? `${men(0)}<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${timer}`
+        + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>${men(1)}`
       : shared.mode === 'gun' ? raceBar(timer) : shared.mode === 'ffa' ? ffaBar(timer) : timer);
     if (shared.endShown && shared.timeLeft < 0) setText(ui.endTimer, `${bomb.on ? 'Новый матч' : 'Новый раунд'} через ${-shared.timeLeft} сек`);
   }
