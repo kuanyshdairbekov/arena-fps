@@ -118,5 +118,22 @@ export const LIGHT = {
   "voxel": 0.5,
   "cols": 2,
   "max": 3
+ },
+ "range": {
+  "file": "range-227f10b8.png",
+  "hash": "227f10b8",
+  "min": [
+   -48,
+   -6.5,
+   -100
+  ],
+  "size": [
+   192,
+   33,
+   296
+  ],
+  "voxel": 0.5,
+  "cols": 5,
+  "max": 3
  }
 };

@@ -16,6 +16,7 @@ test('the mode is known and has two sides', () => {
 });
 
 for (const id of Object.keys(MAPS)) {
+  if (MAPS[id].modes && !MAPS[id].modes.includes('bomb')) continue; // the firing range: training only
   test(`map ${id}: two points where a bomb can be set, reachable from both bases`, () => {
     const M = MAPS[id], S = BOMB_SITES[id];
     assert.ok(S && S.sites.length === 2, 'two points');

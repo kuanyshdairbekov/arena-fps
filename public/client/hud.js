@@ -14,6 +14,7 @@ import { doorOpen, solids, nearDoor } from './world.js';
 import { remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, fmtTime } from './remotes.js';
 import { pickupMeshes, esc } from './feedback.js';
 import { rtt } from './net.js';
+import { practiceBar } from './practice.js';
 import { switchTo, cycleNade } from './weapons.js';
 import './input.js'; // loaded first
 
@@ -166,7 +167,7 @@ function updateHUD(now, dt) {
     ui.stats.textContent = DEBUG_STATS
       ? `FPS ${fps} (мин ${Math.min(...fpsLog)}) · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}${loadInfo()} · Текстур ${renderer.info.memory.textures}`
       : `FPS ${fps} · Пинг ${Math.round(rtt)} мс`;
-    const nb = shared.lastSnap.filter((p) => p.b).length;
+    const nb = shared.lastSnap.filter((p) => p.b === 1).length; // b: 2 is a target of the firing range
     ui.botCount.textContent = nb ? `(в игре: ${nb})` : '';
   }
 
@@ -180,7 +181,7 @@ function updateHUD(now, dt) {
     const side = [[0, 0], [0, 0]]; // [alive, all] by side
     if (shared.teamMode) for (const p of shared.lastSnap) if (p.tm === 0 || p.tm === 1) { side[p.tm][1]++; if (p.a) side[p.tm][0]++; }
     const men = (t) => { const [a, n] = side[t]; return `<span class="al a${t}${a ? '' : ' none'}" title="Живы: ${a} из ${n}"><u>${Array.from({ length: Math.min(n, 8) }, (_, i) => `<i${i < a ? ' class="on"' : ''}></i>`).join('')}</u><b>${a}</b><small>/${n}</small></span>`; };
-    setHTML(ui.teamScore, bb
+    setHTML(ui.teamScore, shared.mode === 'practice' ? practiceBar(fmtTime) : bb
       ? `${men(0)}<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${bb.clock}`
         + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>${men(1)}`
       : shared.teamMode
@@ -202,12 +203,12 @@ function updateHUD(now, dt) {
     const people = shared.lastSnap.filter((p) => !p.b).length;
     const pingColor = rtt < 80 ? '#4ade80' : rtt < 150 ? '#facc15' : '#ef4444';
     setHTML(ui.sbStats, `${room.code ? `<span>Комната <b>${room.code}</b></span>` : ''}<span>FPS <b>${fps}</b></span><span>Пинг <b style="color:${pingColor}">${Math.round(rtt)}</b> мс</span>`
-      + `<span>Игроков <b>${people}</b></span><span>Ботов <b>${shared.lastSnap.length - people}</b></span>`
+      + `<span>Игроков <b>${people}</b></span><span>${shared.mode === 'practice' ? 'Мишеней' : 'Ботов'} <b>${shared.lastSnap.length - people}</b></span>`
       + (shared.teamMode ? `<span style="color:${TEAM_CSS[0]}">${TEAM_NAME[0]} <b>${shared.teamScore[0]}</b></span><span style="color:${TEAM_CSS[1]}">${TEAM_NAME[1]} <b>${shared.teamScore[1]}</b></span>` : '')
       + (shared.timeLeft !== null && shared.timeLeft >= 0 ? `<span>Раунд <b>${bomb.on ? bomb.n : fmtTime(shared.timeLeft)}</b></span>` : ''));
     const rows = [...shared.lastSnap].sort((a, b) => (shared.teamMode ? (a.tm ?? 0) - (b.tm ?? 0) : 0) || (b.lv ?? 0) - (a.lv ?? 0) || b.k - a.k || a.d - b.d);
     setHTML(ui.sbBody, rows.map((p) => {
-      const ping = p.b ? 'BOT' : p.id === me.id ? Math.round(rtt) : p.r;
+      const ping = p.b === 2 ? '—' : p.b ? 'BOT' : p.id === me.id ? Math.round(rtt) : p.r;
       const style = shared.teamMode ? ` style="border-left:4px solid ${TEAM_CSS[p.tm ?? 0]}"` : '';
       return `<tr class="${p.id === me.id ? 'me' : ''}${p.b ? ' bot' : ''}${bomb.on && !p.a ? ' out' : ''}"><td${style}>${esc(p.n)}${p.s === 'f' ? ' ♀' : ''}</td>`
         + `<td class="n rc">${p.lv === undefined ? '' : `${p.lv + 1} · ${WEAPONS[GUN_RACE.ladder[p.lv]].name}`}</td>`

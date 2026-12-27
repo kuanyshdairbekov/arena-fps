@@ -205,6 +205,8 @@ for (const t of tabs) t.addEventListener('click', () => { openTab(t.dataset.tab)
 for (const b of document.querySelectorAll('.m-nav button')) b.addEventListener('pointerenter', () => uiSound('hover'));
 // a link into a friend's room opens on the room, where its code and state are shown
 if (new URLSearchParams(location.search).get('room')) openTab('friends');
+// the firing range opens on its own section: what it is and how to leave
+else if (new URLSearchParams(location.search).get('map') === 'range') openTab('practice');
 // coming back from a match the menu opens on the match section again
 new MutationObserver(() => {
   if (document.body.classList.contains('playing')) openTab('match');

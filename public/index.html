@@ -150,6 +150,14 @@
   .rc { display: none; }
   body.race td.rc, body.race th.rc { display: table-cell; }
   body.race #teamscore .rc { display: inline; }
+  .pr-card { height: 150px; border-radius: 12px; background: #2a2f29 center/cover; display: flex; flex-direction: column; justify-content: flex-end; padding: 12px 16px; text-shadow: 0 1px 4px #000; margin-bottom: 12px; }
+  .pr-card b { font-size: 24px; letter-spacing: 1px; } .pr-card i { font-style: normal; font-size: 13px; opacity: .92; }
+  .pr-list { margin: 0 0 14px; padding-left: 20px; font-size: 14px; line-height: 1.45; } .pr-list li { margin-bottom: 5px; }
+  #practice-go { display: block; margin-bottom: 6px; } #practice-note { margin-bottom: 12px; }
+  #teamscore .pr { color: #e8e4d0; font-weight: 600; border-radius: 8px; align-self: center; font-size: 14px; white-space: nowrap; } #teamscore .pr b { color: #fde68a; font-size: 16px; margin: 0 2px; }
+  #teamscore .hitline { color: #fca5a5; margin-left: 2px; }
+  body.touch #teamscore .pr { font-size: 11px; padding: 4px 8px; }
+  @media (max-height: 520px) { .pr-card { height: 84px; } .pr-list { font-size: 12.5px; line-height: 1.3; } }
   #mode-note { flex-basis: 100%; font-size: 13px; opacity: .8; margin-top: 4px; }
   #teamscore .mine { background: rgba(255,255,255,.14); }
   #teamscore b { font-size: 20px; margin: 0 4px; }
@@ -439,6 +447,7 @@
         <nav class="m-nav">
           <button class="btn" id="play">ИГРАТЬ</button>
           <button class="nav on" data-tab="match">Игра</button>
+          <button class="nav" data-tab="practice">Тренировка</button>
           <button class="nav" data-tab="fighter">Боец</button>
           <button class="nav" data-tab="weapons">Оружие</button>
           <button class="nav" data-tab="friends">С друзьями</button>
@@ -473,6 +482,19 @@
               <div class="seg" id="team-seg"><button data-v="0">Террористы</button><button data-v="1">Спецназ</button><button data-v="-1">Авто</button></div></div>
             <button class="btn-secondary" id="apply"></button>
           </div>
+        </section>
+        <section data-panel="practice">
+          <div class="pr-card" style="background-image:url(/ui/map-range.jpg)"><b>Полигон</b><i>Учебное стрельбище в степи: стреляйте сколько хотите, в ответ никто не стреляет</i></div>
+          <button class="btn-secondary" id="practice-go">На полигон</button>
+          <div class="note" id="practice-note"></div>
+          <ul class="pr-list">
+            <li><b>Мишени не стреляют.</b> Одни стоят или сидят, другие ходят из стороны в сторону, бегут или выглядывают из-за плиты. Упавшая мишень встаёт через 3 секунды.</li>
+            <li><b>Всё оружие с собой</b>, патроны и гранаты не кончаются.</li>
+            <li><b>Три дорожки</b>: пистолет и дробовик (7–18 м), автомат (25–55 м), снайперка (50–90 м) с вышкой. Слева яма для гранат и гранатомёта, справа штурмовой дом для ближнего боя и ножа.</li>
+            <li><b>Счёт стрельбы</b> вверху экрана: точность, попадания в голову, урон и дальность последнего попадания.</li>
+            <li><b>Зачёт</b>: встаньте на жёлтый квадрат, и за 45 секунд поразите как можно больше мишеней. Рекорд запоминается.</li>
+            <li>Опыт и уровни здесь не идут. В комнате с друзьями можно тренироваться вместе.</li>
+          </ul>
         </section>
         <section data-panel="fighter">
           <div class="m-sec">

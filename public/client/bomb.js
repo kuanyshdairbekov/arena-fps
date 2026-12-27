@@ -17,7 +17,7 @@ import { killfeed, nameOf, esc, toast } from './feedback.js';
 import { MATCH, ECON, partOf } from '../economy.js';
 
 const $ = (id) => document.getElementById(id);
-const SITES = BOMB_SITES[MAP.id].sites;
+const SITES = BOMB_SITES[MAP.id]?.sites || []; // the firing range has none
 // What the server last said about the round (see server/bomb.js); times are in this page's clock
 const bomb = shared.bomb = { on: false, ph: 'idle', n: 0, until: 0, c: 0, at: null, pl: false, site: -1, boomAt: 0, act: null, spec: 0 };
 shared.frozen = false; // the sides stand at their bases: no walking, no shooting

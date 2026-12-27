@@ -11,6 +11,7 @@ import { OFFICE } from './map-office.js';
 import { METRO } from './map-metro.js';
 import { BAIKONUR } from './map-baikonur.js';
 import { SKI } from './map-ski.js';
+import { RANGE } from './map-range.js';
 import { modelPlacer } from './map-models.js';
 
 export const C = {
@@ -490,7 +491,7 @@ const VILLA = {
 
 // All maps. The server runs every map at once; the page builds the one picked in the menu
 // (?map=… in the address, or the last choice saved on this device).
-export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT, office: OFFICE, metro: METRO, ski: SKI, baikonur: BAIKONUR };
+export const MAPS = { villa: VILLA, desert: DESERT, fort: FORT, office: OFFICE, metro: METRO, ski: SKI, baikonur: BAIKONUR, range: RANGE };
 const wanted = typeof location !== 'undefined'
   ? new URLSearchParams(location.search).get('map') || globalThis.localStorage?.getItem('arena-map')
   : null;
@@ -596,6 +597,14 @@ export const GUN_RACE = { ladder: ['rifle', 'shotgun', 'rpg', 'sniper', 'pistol'
 export const raceNeed = (lv) => (lv >= GUN_RACE.ladder.length - 1 ? 1 : GUN_RACE.kills);
 export const MODES = ['ffa', 'tdm', 'gun', 'bomb'];
 export const MODE_NAME = { ffa: 'все против всех', tdm: 'команда на команду', gun: 'гонка вооружений', bomb: 'бомба' };
+// Training («Тренировка», mode 'practice') is played on its own map, the firing range, and nothing else is
+// played there (MAP.modes). The enemies are targets that never shoot (MAP.targets, server/practice.js).
+// respawnMs: a target that was shot stands up again this soon. A timed test («Зачёт») starts when a player
+// steps on one of MAP.drillPads (within padR of its middle) and counts the targets shot in drillMs.
+export const PRACTICE = { respawnMs: 3000, drillMs: 45000, padR: 1.3 };
+MODE_NAME.practice = 'тренировка';
+// The modes a map can be played in
+export const modesOf = (mapId) => MAPS[mapId]?.modes || MODES;
 // Modes with two sides
 export const teamsIn = (mode) => mode === 'tdm' || mode === 'bomb';
 // «Бомба»: short rounds with one life. Террористы (team 0) carry a bomb to one of two points and set it,

@@ -79,7 +79,7 @@ addEventListener('keydown', unlockAudio, true);
 
 ui.play.onclick = () => {
   initAudio();
-  playMusic(MAP.music); startAmbience(MAP.id);
+  playMusic(MAP.music); startAmbience(MAP.ambience || MAP.id);
   if (!ws && !retry) connect(!!me.id);
   if (IS_TOUCH) {
     enableGyro(); // iPhone asks for permission here, once

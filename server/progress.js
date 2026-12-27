@@ -69,7 +69,7 @@ function award(p, n, stats, why) {
 }
 
 function onKill(killer, victim, w, head) {
-  if (killer.isBot) return;
+  if (killer.isBot || G.practice) return; // shooting targets on the range earns nothing
   const knife = w === 'knife', hs = head && !knife; // a knife's "head" means a stab in the back
   const base = victim.isBot ? XP.bot[victim.bot.diff] ?? XP.bot.normal : XP.kill;
   const stats = ['kills'];

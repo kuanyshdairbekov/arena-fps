@@ -1,5 +1,5 @@
 // People: joining, coming back after a dropped connection, and every message a player's device sends.
-import { MAPS, PLAYER, WEAPONS, MODES } from '../public/map.js';
+import { MAPS, PLAYER, WEAPONS, modesOf } from '../public/map.js';
 import { createGate } from '../guard.js';
 import { ROOM_MAX_PLAYERS, ids, ownKey, logError } from './common.js';
 import { signProgress } from './progress.js';
@@ -158,13 +158,14 @@ function connect(ws) {
         break;
       // Friends in a room move to another map or mode together and keep their code
       case 'roomset':
-        if (room && ownKey(MAPS, msg.map) && MODES.includes(msg.mode) && (msg.map !== mapId || msg.mode !== mode)) {
+        if (room && ownKey(MAPS, msg.map) && modesOf(msg.map).includes(msg.mode) && (msg.map !== mapId || msg.mode !== mode)) {
           room.move(msg.map, msg.mode, me.name);
         }
         break;
       case 'bots': {
         if (now - (me.lastBots || 0) < 500) break;
         me.lastBots = now;
+        if (G.practice) { send(ws, { t: 'chat', text: 'На полигоне только мишени: боты здесь не воюют' }); break; }
         if (msg.action === 'add') {
           const n = Math.max(1, Math.min(5, Number(msg.n) || 1));
           const added = [];
