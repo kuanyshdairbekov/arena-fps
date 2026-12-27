@@ -16,7 +16,7 @@ const me = {
   w: 'rifle', prevW: 'pistol',
   ammo: {}, reserve: {}, nades: 0, sm: 0, fl: 0, nk: 'he', // grenades: ordinary, smoke, flash, and which kind is in the hand
   reloading: false, reloadEnd: 0, switchEnd: 0,
-  lastFire: 0, recoil: 0, heat: 0, heatAt: 0, heatW: null, shotN: 0, punch: [0, 0], sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, sprinting: false, fired: false,
+  lastFire: 0, recoil: 0, heat: 0, heatAt: 0, heatW: null, shotN: 0, punch: [0, 0], sw: null, swings: 0, throwAnim: 0, team: null, landed: 0, fired: false,
   jumpQueued: false,
   pace: 1, crouch: false, crouchToggle: false, eyeH: PLAYER.eye,
   nadeAiming: false, quickFrom: null,

@@ -26,6 +26,28 @@ async function lockPointer() {
   }
 }
 
+// Ctrl is the crouch key, and a browser keeps Ctrl+W (close the tab), Ctrl+T, Ctrl+N and Ctrl+Tab for itself
+// whatever the page says: crouch-walking forwards would close the game. Two guards:
+// in full screen Chrome and Edge hand those keys to the game (Keyboard Lock), and everywhere
+// the browser asks before the page is closed in the middle of a match.
+const LOCKED_KEYS = ['KeyW', 'KeyT', 'KeyN', 'KeyQ', 'KeyR', 'KeyD', 'KeyS', 'KeyA', 'Tab'];
+async function goFullscreen() {
+  if (!settings.fullscreen) return;
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    await navigator.keyboard?.lock?.(LOCKED_KEYS);
+  } catch { /* not allowed here (an embedded preview): the question before closing still protects */ }
+}
+document.addEventListener('fullscreenchange', () => {
+  if (IS_TOUCH || document.fullscreenElement) return;
+  navigator.keyboard?.unlock?.();
+  if (settings.fullscreen && isLocked()) document.exitPointerLock(); // Esc left the full screen: that is the menu
+});
+addEventListener('beforeunload', (e) => {
+  if (!shared.playing || !me.id || IS_TOUCH) return;
+  e.preventDefault(); e.returnValue = '';
+});
+
 function showMenu() {
   shared.playing = false;
   document.body.classList.remove('playing');
@@ -34,7 +56,7 @@ function showMenu() {
   cancelNade(); shared.nadeKeyHeld = false;
   if (!settings.toggleAim) shared.aiming = false;
   if (me.id) { shared.pickedMap = MAP.id; choice.mode = shared.mode; choice.team = me.team ?? choice.team; syncSetup(); }
-  if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; }
+  if (me.id) { ui.play.textContent = 'ПРОДОЛЖИТЬ'; ui.name.style.display = 'none'; ui.scoreBtn.style.display = ''; $('leave-match').style.display = ''; }
 }
 function hideMenu() {
   shared.playing = true;
@@ -62,9 +84,22 @@ ui.play.onclick = () => {
     enterMobileFullscreen();
     hideMenu();
   } else {
-    lockPointer();
+    // full screen first: asked for together, the browser grants one and drops the other
+    goFullscreen().then(lockPointer);
   }
 };
+// ---- Leaving: from the results window (its buttons on a phone, Esc and the menu on a computer, where
+// the game holds the mouse) or from the menu at any time ----
+// The page is built around one match, so leaving it starts the page over at the main menu
+function leaveMatch() {
+  late.hangUp();
+  const u = new URL(location.href);
+  u.searchParams.delete('room');
+  location.href = u.toString();
+}
+$('leave-match').onclick = leaveMatch;
+$('end-leave').onclick = leaveMatch;
+$('end-change').onclick = () => { showMenu(); document.querySelector('.m-nav [data-tab="match"]').click(); };
 ui.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.play.click(); });
 initRoom(() => ui.play.click(), serverUrl());
 function botCommand(msg) {
@@ -95,6 +130,8 @@ document.addEventListener('pointerlockchange', () => {
   if (isLocked() && !ws && !retry) { document.exitPointerLock(); return; }
   if (isLocked()) hideMenu(); else showMenu();
 });
+// Esc on the results window where the mouse is not held (no pointer lock in this browser): the menu all the same
+document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && shared.endShown && shared.playing && !isLocked()) showMenu(); });
 
 function look(dx, dy, base) {
   const zoom = shared.aiming ? settings.adsSens * (camera.fov / settings.fov) : 1;
@@ -172,7 +209,11 @@ document.addEventListener('mousedown', (e) => {
   if (pressInput(`Mouse${e.button}`, false) && e.button > 0) e.preventDefault(); // no autoscroll, no "back"
 });
 document.addEventListener('mouseup', (e) => { releaseInput(`Mouse${e.button}`); });
-document.addEventListener('wheel', (e) => { if (isLocked()) cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+document.addEventListener('wheel', (e) => {
+  if (!isLocked()) return;
+  e.preventDefault(); // with Ctrl held (crouching) the wheel would zoom the page
+  cycleWeapon(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (!isLocked()) return;

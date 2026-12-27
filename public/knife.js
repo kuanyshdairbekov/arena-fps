@@ -23,6 +23,16 @@ const TWIST = {
   slashL: [[0, 0], [75, 0.35], [140, 0], [200, -0.4], [395, 0]],
   stab: [[0, 0], [150, -0.4], [250, 0.4], [330, 0.38], [760, 0]],
 };
+// What a blow does. A stab in the back kills outright, whichever attack it was and whatever the victim's
+// health; from the front and the sides the quick slash and the slow thrust take def.dmg and def.heavyDmg.
+// look: where the attacker looks (x, y, z); yaw: the way the victim faces. In the back = both look the same
+// way, to within 60 degrees: the attacker has the victim in front of the blade, so stands behind them.
+export const KNIFE_KILL = 1000;
+export function knifeBlow(def, heavy, look, yaw) {
+  const flat = Math.hypot(look[0], look[2]) || 1;
+  const back = (-Math.sin(yaw) * look[0] - Math.cos(yaw) * look[2]) / flat > 0.5;
+  return { back, dmg: back ? KNIFE_KILL : heavy ? def.heavyDmg : def.dmg };
+}
 export const SWING_MS = { slashR: 395, slashL: 395, stab: 760 };
 
 // Smooth curve through the keys (Hermite with slopes from the neighbours; still at both ends)

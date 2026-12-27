@@ -4,12 +4,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAPS, PLAYER, WEAPONS, COOP, WINDOW, BOMB_SITES, leafBox } from '../public/map.js';
-import { stepPlayer, hitWorld, TUCK, LADDER } from '../public/physics.js';
+import { stepPlayer, hitWorld, TUCK, LADDER, PACE } from '../public/physics.js';
 import { createMoveCheck } from '../guard.js';
 
 const RATES = [30, 60, 144];
 const V = MAPS.villa, F2 = 3.8;
-const pace = (w) => PLAYER.speed * WEAPONS[w].speedMul;
+const pace = (w) => PLAYER.speed * WEAPONS[w].speedMul * PACE.run; // an ordinary run
 const man = (x, y, z) => ({ pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false });
 const box = (minX, maxX, minY, maxY, minZ, maxZ, extra = {}) => ({ minX, maxX, minY, maxY, minZ, maxZ, ...extra });
 

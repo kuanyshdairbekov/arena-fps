@@ -256,8 +256,8 @@ export const COOP = { x0: -39.6, x1: -34.6, z0: 15, z1: 21, wall: 2.5, eave: 2.8
   planks(box(-39.1, -35.1, 2.55, 2.7, z1 + O, z1 + O + 1.2, plank));   // the porch roof over the door: half a metre below the second roof strip, a step up
   planks(box(x0 + t, x0 + t + 0.7, 0, 0.9, z0 + 0.6, z0 + 3.6, plank)); // nesting boxes along the back wall
   for (const x of [-38.95, -35.25]) planks(cbox(x, z1 + O + 1.1, 0.14, 0.14, 2.55, 0, plank)); // the porch posts
-  box(-37.35, -36.85, 0, 2.2, 25, 30, C.fence);                       // the brick wall, from the street fence
-  box(-36.85, -35.85, 0, 1.1, 25.6, 28.9, C.hedge);                       // the clipped hedge beside it
+  box(-37.35, -36.85, 0, 2.2, 25.4, 30, C.fence);                       // the brick wall, from the street fence
+  box(-36.85, -35.85, 0, 1.1, 25.9, 28.9, C.hedge);                       // the clipped hedge beside it
   deco.push({ minX: x0 + t, maxX: x1 - t, minZ: z0 + t, maxZ: z1 - t, color: 0xb59a62, kind: 'planks', y: 0.008 });
 }
 
@@ -515,14 +515,14 @@ export const WEAPONS = {
     slot: 5, name: 'Дробовик', short: 'SG', type: 'gun', auto: false, pellets: 9,
     dmg: 11, headMul: 1.5, fireMs: 850, mag: 6, reserve: 30, reloadMs: 2600,
     spread: 0.06, adsSpread: 0.045, moveSpread: 0.01, recoil: 0.05,
-    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.02,
+    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.07,
     range: 45, falloffStart: 10, speedMul: 0.93, adsFov: 65,
   },
   sniper: {
     slot: 6, name: 'Снайперка', short: 'SR', type: 'gun', auto: false, scope: true,
     dmg: 110, headMul: 2, fireMs: 1400, mag: 5, reserve: 20, reloadMs: 3000,
     spread: 0.08, adsSpread: 0, moveSpread: 0.05, recoil: 0.06,
-    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.08, pierce: 0.45,
+    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.22, pierce: 0.45,
     range: 300, speedMul: 0.76, adsFov: 18,
   },
   pistol: {
@@ -530,13 +530,14 @@ export const WEAPONS = {
     dmg: 22, headMul: 3, fireMs: 160, mag: 12, reserve: 48, reloadMs: 1500,
     spread: 0.009, adsSpread: 0.003, moveSpread: 0.01, recoil: 0.02,
     // slow taps stay on the spot, fast ones walk upwards
-    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.03,
+    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.1,
     falloffStart: 22, falloffEnd: 90, falloffMin: 0.5, pierce: 0.1,
     range: 150, speedMul: 1, adsFov: 62,
   },
   knife: {
     slot: 3, name: 'Нож', short: 'K', type: 'melee',
-    dmg: 45, heavyDmg: 90, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
+    // the quick slash (the fire button) and the slow thrust (the aim button); in the back either one kills (knife.js)
+    dmg: 45, heavyDmg: 60, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
     // the blade connects this long after the swing starts; a slash sweeps wide, a thrust reaches further
     hitMs: 140, heavyHitMs: 250, range: 2.1, heavyRange: 2.5, cone: 0.62, heavyCone: 0.88,
   },
