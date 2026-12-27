@@ -34,6 +34,13 @@ test('recoil: the same pattern every time, climbing upwards', () => {
     }
   }
   const def = WEAPONS.rifle;
+  // the automatic rifle: two bullets on the spot, then the spray leaves it and has to be held down
+  assert.deepEqual(punchOf(def, 1), [0, 0], 'the second bullet goes where the first went');
+  assert.equal(coneOf(def, { speed: 0, heat: 1 }), coneOf(def, { speed: 0 }), 'and scatters no more than it');
+  assert.ok(punchOf(def, 2)[1] > 0.01, 'the third bullet already climbs');
+  assert.ok(punchOf(def, 9)[1] > 0.07, 'ten bullets in, the spray is well above the sight');
+  assert.ok(Math.max(...[...Array(20)].map((_, h) => Math.abs(punchOf(def, h + 4)[0]))) > 0.02, 'and wanders sideways');
+  assert.ok(coneOf(def, { speed: 0, heat: 8 }) > coneOf(def, { speed: 0 }) * 1.5, 'and scatters');
   assert.ok(punchOf(def, 10, { ads: true })[1] < punchOf(def, 10)[1], 'aiming down the sights tames the recoil');
   assert.ok(punchOf(def, 10, { crouch: true })[1] < punchOf(def, 10)[1], 'so does crouching');
 });

@@ -1,7 +1,7 @@
 // Key bindings: which key or mouse button does what. The player changes them in the menu's
 // "Управление" section. They live in sessionStorage, so they last until the tab is closed.
 
-const KEY = 'arena-keybinds-v1';
+const KEY = 'arena-keybinds-v2'; // v2: the number keys changed weapons, so older saved ones would point at the wrong gun
 
 // A binding is a KeyboardEvent.code ('KeyW', 'ShiftLeft') or 'Mouse<button>' ('Mouse0').
 export const ACTIONS = [
@@ -21,11 +21,11 @@ export const ACTIONS = [
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
   { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },
-  { id: 'slot2', label: 'Дробовик', code: 'Digit2' },
-  { id: 'slot3', label: 'Снайперка', code: 'Digit3' },
-  { id: 'slot4', label: 'Пистолет', code: 'Digit4' },
-  { id: 'slot5', label: 'Нож', code: 'Digit5' },
-  { id: 'slot6', label: 'Граната', code: 'Digit6' },
+  { id: 'slot2', label: 'Пистолет', code: 'Digit2' },
+  { id: 'slot3', label: 'Нож', code: 'Digit3' },
+  { id: 'slot4', label: 'Гранаты', code: 'Digit4' },
+  { id: 'slot5', label: 'Дробовик', code: 'Digit5' },
+  { id: 'slot6', label: 'Снайперка', code: 'Digit6' },
   { id: 'slot7', label: 'Гранатомёт', code: 'Digit7' },
   { id: 'score', label: 'Счёт', code: 'Tab' },
   { id: 'muteOwn', label: 'Голос своего бойца: вкл/выкл', code: 'KeyK' },

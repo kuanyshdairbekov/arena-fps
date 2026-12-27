@@ -450,32 +450,36 @@ export const HITBOX = {
 };
 
 // slot = number key. type: gun | melee | nade
+// slot: the number key (as in CS2: 1 the main gun, 2 the pistol, 3 the knife, 4 grenades; the other guns follow).
+// speedMul: how fast the player moves with it in hand (the knife is the fastest, the sniper rifle the slowest);
+// the server holds players to the same numbers (guard.js).
 export const WEAPONS = {
   rifle: {
     slot: 1, name: 'Автомат', short: 'AR', type: 'gun', auto: true,
     dmg: 26, headMul: 3, fireMs: 100, mag: 30, reserve: 120, reloadMs: 2200,
     spread: 0.011, adsSpread: 0.0015, moveSpread: 0.022, recoil: 0.012,
-    // a spray climbs for the first shots, then wanders left and right; bursts stay tight
-    rise: 0.065, riseN: 5, sway: 0.02, swayW: 0.55, swayFrom: 5, drift: -0.006, bloom: 0.0011, cool: 12,
+    // the first two bullets go where the sight is; from the third the spray climbs, then wanders left
+    // and right and scatters, so a long burst has to be pulled down against (or fired in short ones)
+    rise: 0.105, riseN: 5, riseFrom: 1, sway: 0.03, swayW: 0.55, swayFrom: 3, drift: -0.008, bloom: 0.0016, bloomFrom: 2, cool: 12,
     falloffStart: 45, falloffEnd: 160, falloffMin: 0.65, pierce: 0.22,
-    range: 200, speedMul: 0.92, adsFov: 55,
+    range: 200, speedMul: 0.88, adsFov: 55,
   },
   shotgun: {
-    slot: 2, name: 'Дробовик', short: 'SG', type: 'gun', auto: false, pellets: 9,
+    slot: 5, name: 'Дробовик', short: 'SG', type: 'gun', auto: false, pellets: 9,
     dmg: 11, headMul: 1.5, fireMs: 850, mag: 6, reserve: 30, reloadMs: 2600,
     spread: 0.06, adsSpread: 0.045, moveSpread: 0.01, recoil: 0.05,
     rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.02,
-    range: 45, falloffStart: 10, speedMul: 0.9, adsFov: 65,
+    range: 45, falloffStart: 10, speedMul: 0.93, adsFov: 65,
   },
   sniper: {
-    slot: 3, name: 'Снайперка', short: 'SR', type: 'gun', auto: false, scope: true,
+    slot: 6, name: 'Снайперка', short: 'SR', type: 'gun', auto: false, scope: true,
     dmg: 110, headMul: 2, fireMs: 1400, mag: 5, reserve: 20, reloadMs: 3000,
     spread: 0.08, adsSpread: 0, moveSpread: 0.05, recoil: 0.06,
     rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.08, pierce: 0.45,
-    range: 300, speedMul: 0.8, adsFov: 18,
+    range: 300, speedMul: 0.76, adsFov: 18,
   },
   pistol: {
-    slot: 4, name: 'Пистолет', short: 'P', type: 'gun', auto: false,
+    slot: 2, name: 'Пистолет', short: 'P', type: 'gun', auto: false,
     dmg: 22, headMul: 3, fireMs: 160, mag: 12, reserve: 48, reloadMs: 1500,
     spread: 0.009, adsSpread: 0.003, moveSpread: 0.01, recoil: 0.02,
     // slow taps stay on the spot, fast ones walk upwards
@@ -484,8 +488,9 @@ export const WEAPONS = {
     range: 150, speedMul: 1, adsFov: 62,
   },
   knife: {
-    slot: 5, name: 'Нож', short: 'K', type: 'melee',
-    dmg: 45, heavyDmg: 90, fireMs: 420, heavyMs: 1000, speedMul: 1.12,
+    slot: 3, name: 'Нож', short: 'K', type: 'melee',
+    // the quick slash (the fire button) and the slow thrust (the aim button); in the back either one kills (knife.js)
+    dmg: 45, heavyDmg: 60, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
     // the blade connects this long after the swing starts; a slash sweeps wide, a thrust reaches further
     hitMs: 140, heavyHitMs: 250, range: 2.1, heavyRange: 2.5, cone: 0.62, heavyCone: 0.88,
   },
@@ -494,11 +499,11 @@ export const WEAPONS = {
     dmg: 125, radius: 5.5, headMul: 1, fireMs: 900, mag: 1, reserve: 5, reloadMs: 2600,
     spread: 0.012, adsSpread: 0.002, moveSpread: 0.02, recoil: 0.09,
     rise: 0.16, riseN: 1.2, cool: 1.5,
-    speed: 42, gravity: 1.6, range: 170, speedMul: 0.86, adsFov: 52,
+    speed: 42, gravity: 1.6, range: 170, speedMul: 0.82, adsFov: 52,
   },
   grenade: {
-    slot: 6, name: 'Граната', short: 'G', type: 'nade',
-    count: 2, max: 3, fireMs: 900, throwSpeed: 18, fuseMs: 2200, radius: 7, dmg: 110, speedMul: 1,
+    slot: 4, name: 'Граната', short: 'G', type: 'nade',
+    count: 2, max: 3, fireMs: 900, throwSpeed: 18, fuseMs: 2200, radius: 7, dmg: 110, speedMul: 1.05,
   },
 };
 // «Гонка вооружений»: the weapons in the order they are earned. Every step takes `kills` kills,

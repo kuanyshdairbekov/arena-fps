@@ -16,7 +16,7 @@ import {
   tracer, puff, blastFx, rocketObjs, localRockets, addRocket, dropRocket, nadeObjs, localNades, addNade, dropNade,
   syncNades, addSmoke, clearSmokes, flashFx, blind,
 } from './effects.js';
-import { flashAt, addCase } from './marks.js';
+import { flashAt, addCase, blood } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { proof, takeXp } from './profile.js';
 import { pickupMeshes, toast, damage, showHitmarker, killfeed, killLine, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
@@ -381,12 +381,16 @@ function onMessage(m) {
     }
 
     case 'hit':
-      if (m.at && m.target !== me.id) puff(new THREE.Vector3().fromArray(m.at), 0x8a1410, { t: 0.3, max: 0.3, base: 0.05, grow: 1.1, op: 0.7, off: new THREE.Vector3(0, -0.15, 0) });
+      if (m.at && m.target !== me.id) { // blood where the bullet or the blade went in; a knife spills far more and stains the floor
+        const k = m.w === 'knife', dx = m.at[0] - (m.from?.[0] ?? m.at[0]), dy = m.at[1] - (m.from?.[1] ?? m.at[1]), dz = m.at[2] - (m.from?.[2] ?? m.at[2]), l = Math.hypot(dx, dy, dz) || 1;
+        blood(m.at, [dx / l, dy / l, dz / l], k ? (m.head ? 2.2 : m.d >= WEAPONS.knife.heavyDmg ? 1.5 : 1) : 0.35, k);
+      }
       { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
         damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
+        if (m.w === 'knife') shared.shake = Math.max(shared.shake, m.head ? 0.45 : 0.3); // the blade met something
       }
       if (m.target !== me.id && m.hp > 0) { // the one who was hit: a thud, a grunt, and a call for help when badly hurt
         const p = posOf(m.target);

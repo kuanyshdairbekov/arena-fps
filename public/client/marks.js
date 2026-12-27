@@ -59,9 +59,9 @@ function surfaceAt(p, d) {
 
 // ---------- bullet holes: one instanced batch, the oldest hole makes room for the newest ----------
 const HOLES = SMALL ? 96 : 192;
-const TILE = { stone: [0, 2], wood: [1, 2], metal: [2, 2], soft: [3, 1], glass: [3, 1, 1] }; // column, variants, first row
+const TILE = { stone: [0, 2], wood: [1, 2], metal: [2, 2], soft: [3, 1], glass: [3, 1, 1], blood: [4, 2] }; // column, variants, first row
 const holeTex = (() => {
-  const T = 64, c = document.createElement('canvas'); c.width = T * 4; c.height = T * 2;
+  const T = 64, c = document.createElement('canvas'); c.width = T * 5; c.height = T * 2;
   const g = c.getContext('2d');
   const blob = (cx, cy, r, rough, n = 14) => { // an uneven round patch
     g.beginPath();
@@ -116,6 +116,17 @@ const holeTex = (() => {
     for (const r of [9, 16]) { g.beginPath(); for (let i = 0; i <= 9; i++) { const a = (i / 9) * 6.2832, k = r * (0.8 + rnd() * 0.4); g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * k, y + Math.sin(a) * k); } g.stroke(); }
     g.fillStyle = 'rgba(232,242,248,0.5)'; blob(x, y, 6.5, 0.2, 10);
     hole(x, y, 3.4); }
+  // blood: a dark wet patch with fingers and thrown drops, one rounder and one drawn out
+  for (let v = 0; v < 2; v++) {
+    const x = 4 * T + T / 2, y = v * T + T / 2, long = v ? 1.9 : 1;
+    g.save(); g.translate(x, y); g.scale(1, 1 / long); g.translate(-x, -y);
+    g.fillStyle = 'rgba(96,5,7,0.5)'; blob(x, y, 16, 0.45, 15);
+    g.fillStyle = 'rgba(150,10,12,0.95)'; blob(x + rnd() * 3 - 1.5, y + rnd() * 3 - 1.5, 11.5, 0.4, 13);
+    for (let i = 0; i < 7; i++) { const a = rnd() * 6.2832, r = 9 + rnd() * 7; g.fillStyle = 'rgba(142,9,11,0.92)'; blob(x + Math.cos(a) * r, y + Math.sin(a) * r, 2.4 + rnd() * 3, 0.35, 8); }
+    for (let i = 0; i < 22; i++) { const a = rnd() * 6.2832, r = 13 + rnd() * 15; g.fillStyle = `rgba(138,8,10,${0.6 + rnd() * 0.4})`; g.beginPath(); g.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, 0.5 + rnd() * 1.3, 0, 6.2832); g.fill(); }
+    g.fillStyle = 'rgba(190,22,20,0.5)'; blob(x - 2, y - 2, 4.5, 0.4, 9);
+    g.restore();
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
@@ -124,7 +135,7 @@ const holeMat = new THREE.MeshLambertMaterial({ map: holeTex, transparent: true,
 // each hole shows its own tile of the picture; the map's light and haze (look.js) still apply
 holeMat.onBeforeCompile = function (sh, r) {
   THREE.Material.prototype.onBeforeCompile.call(this, sh, r);
-  sh.vertexShader = `attribute vec2 tile;\n${sh.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = (vMapUv + tile) * vec2(0.25, 0.5);');
+  sh.vertexShader = `attribute vec2 tile;\n${sh.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = (vMapUv + tile) * vec2(0.2, 0.5);');
 };
 holeMat.customProgramCacheKey = () => 'bullet-holes';
 const holeGeo = new THREE.PlaneGeometry(1, 1);
@@ -453,15 +464,58 @@ function pierceMark(at, d, entering) {
   burst(arr, s.n, entering ? dirA : s.n, cls, s.box, entering ? 0.7 : 1);
 }
 
+// ---------- blood ----------
+// A blade or a bullet went into a body at p, moving along d. power: 1 a knife slash, more for a thrust
+// or a blow in the back, less for a bullet. Mist and drops burst out of the wound, mostly back at whoever
+// struck and to the sides; a knife also leaves a stain on the floor under the victim and on a wall close behind them.
+const stains = []; // waiting for the drops to land: { t, p, d, size }
+function blood(p, d, power = 1, stain = false) {
+  if (camera.position.distanceToSquared(vecP.set(p[0], p[1], p[2])) > (SMALL ? 40 * 40 : 60 * 60)) return;
+  const lit = 0.35 + 0.65 * Math.min(1, gfx.lightAt(lightAt.set(p[0], p[1], p[2])));
+  const down = traceWorld(solids, p, [0, -1, 0], 3).t, floor = down < 3 ? p[1] - down + 0.012 : -1e9;
+  const few = SMALL ? 0.6 : 1;
+  for (let i = 0; i < Math.round(4 * Math.min(2, power)); i++) { // a red haze that hangs for a moment
+    const k = i > 2 ? 0.8 : -(0.2 + rnd() * 0.7), s = (0.34 + rnd() * 0.26) * Math.min(1.6, 0.55 + power * 0.45);
+    addBit(0, p[0], p[1], p[2], d[0] * k + (rnd() - 0.5) * 0.9, d[1] * k + 0.3 + (rnd() - 0.5) * 0.6, d[2] * k + (rnd() - 0.5) * 0.9, 0.62 * lit, 0.02 * lit, 0.03 * lit, 0.85, 0.08, s, 0.4 + rnd() * 0.35, 0.8, 3.2);
+  }
+  const drops = Math.round(18 * few * Math.min(2.2, power));
+  for (let i = 0; i < drops; i++) { // most of it bursts back out of the wound and to the sides, where it can be seen; some follows the blade
+    const k = rnd() < 0.3 ? 1.2 + rnd() * 2.2 : -(0.3 + rnd() * 1.6), s = (0.022 + rnd() * 0.034) * Math.min(1.3, 0.75 + power * 0.25);
+    const c = (0.5 + rnd() * 0.22) * lit;
+    addBit(1, p[0], p[1], p[2], d[0] * k + (rnd() - 0.5) * 3, d[1] * k + 0.4 + rnd() * 2.2, d[2] * k + (rnd() - 0.5) * 3, c, 0.03 * lit, 0.035 * lit, 1, s, s * 0.8, 0.7 + rnd() * 0.6, 11, 0.5, floor);
+  }
+  if (!stain) return;
+  const size = (0.6 + rnd() * 0.25) * Math.min(1.6, 0.7 + power * 0.3);
+  if (down < 3) stains.push({ t: 0.12 + Math.sqrt(down / 5), p: [p[0] + d[0] * 0.25, p[1] - down, p[2] + d[2] * 0.25], d: [0, -1, 0], size });
+  const flat = Math.hypot(d[0], d[2]);
+  if (flat > 0.3) { // a wall within arm's reach behind the victim is splashed too
+    const w = [d[0] / flat, 0, d[2] / flat], far = traceWorld(solids, p, w, 1.9).t;
+    if (far < 1.9) stains.push({ t: 0.1, p: [p[0] + w[0] * far, p[1] + (rnd() - 0.5) * 0.25, p[2] + w[2] * far], d: w, size: size * 1.15 });
+  }
+}
+function stepStains(dt) {
+  for (let i = stains.length - 1; i >= 0; i--) {
+    const q = stains[i];
+    if ((q.t -= dt) > 0) continue;
+    stains.splice(i, 1);
+    const s = surfaceAt(q.p, q.d);
+    if (!s || !fixed.has(s.box) || shaped(s.box) || s.box.glass) continue; // nothing to stain: a door, a car, a window
+    const room = roomOn(s.box, s.n, q.p, q.size);
+    if (s.box.under) q.p[1] += s.box.under.y ?? 0.005;
+    if (room > 0.14) addHole(q.p, s.n, 'blood', room);
+  }
+}
+
 function stepMarks(dt) {
   bitMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
-  stepBits(dt); stepTracers(dt); stepCases(dt); stepFlashes(dt);
+  stepBits(dt); stepTracers(dt); stepCases(dt); stepFlashes(dt); stepStains(dt);
 }
 // the map is being left: nothing stays behind
 function clearMarks() {
   mtx.makeScale(0, 0, 0);
   for (let i = 0; i < HOLES; i++) holes.setMatrixAt(i, mtx);
   holes.instanceMatrix.needsUpdate = true;
+  stains.length = 0;
 }
 
-export { bulletMark, pierceMark, addTracer, addCase, buildFlash, turnFlash, flashAt, stepMarks, clearMarks, surfaceAt, classOf };
+export { blood, bulletMark, pierceMark, addTracer, addCase, buildFlash, turnFlash, flashAt, stepMarks, clearMarks, surfaceAt, classOf };
