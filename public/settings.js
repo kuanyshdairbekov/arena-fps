@@ -24,7 +24,7 @@ export const DEFAULTS = {
   touchPos: {},       // button id -> [dx, dy] from its standard place (set by dragging)
   padSens: 1.0,       // gamepad right stick
   crosshair: '#ffffff',
-  showStats: true,
+  showStats: false,   // FPS and ping under the radar
   showRadar: true,
   showDamage: true,
   graphics: 'auto',   // auto | high | low (applies after reload)
@@ -46,46 +46,68 @@ const listeners = new Set();
 export function onChange(fn) { listeners.add(fn); }
 function emit() { for (const fn of listeners) fn(settings); }
 
-// Field definitions for the settings form
-const FIELDS = [
-  { key: 'sens', mouse: true, label: 'Чувствительность мыши', type: 'range', min: 0.1, max: 5, step: 0.05 },
-  { key: 'adsSens', label: 'Чувствительность в прицеле', type: 'range', min: 0.1, max: 2, step: 0.05 },
-  { key: 'invertY', label: 'Инвертировать ось Y', type: 'check' },
-  { key: 'rawInput', mouse: true, label: 'Прямой ввод мыши (без ускорения)', type: 'check' },
-  { key: 'toggleAim', label: 'Прицел по нажатию (а не удержанию)', type: 'check' },
-  { key: 'fov', label: 'Поле зрения (FOV)', type: 'range', min: 60, max: 110, step: 1 },
-  { key: 'volume', label: 'Громкость', type: 'range', min: 0, max: 1, step: 0.05 },
-  { key: 'music', label: 'Музыка', type: 'range', min: 0, max: 1, step: 0.05 },
-  { key: 'voices', label: 'Голоса и диктор', type: 'range', min: 0, max: 1, step: 0.05 },
-  { key: 'touchSens', phone: true, label: 'Чувствительность обзора пальцем (телефон)', type: 'range', min: 0.2, max: 3, step: 0.05 },
-  { key: 'touchAccel', phone: true, label: 'Ускорение обзора: быстрый свайп поворачивает дальше', type: 'check' },
-  { key: 'aimAssist', phone: true, label: 'Помощь в прицеливании (телефон и геймпад)', type: 'check' },
-  { key: 'autoFire', phone: true, label: 'Автоогонь, когда враг в прицеле (телефон)', type: 'check' },
-  { key: 'gyro', phone: true, label: 'Наводка наклоном телефона (гироскоп)', type: 'select', options: [['off', 'Выключена'], ['ads', 'Только в прицеле'], ['always', 'Всегда']] },
-  { type: 'info', key: 'gyro', phone: true, touchOnly: true },
-  { key: 'gyroSens', phone: true, label: 'Чувствительность гироскопа', type: 'range', min: 0.2, max: 3, step: 0.05 },
-  { key: 'gyroInvX', phone: true, label: 'Гироскоп: перевернуть влево-вправо', type: 'check' },
-  { key: 'gyroInvY', phone: true, label: 'Гироскоп: перевернуть вверх-вниз', type: 'check' },
-  { key: 'btnScale', phone: true, label: 'Размер кнопок (телефон)', type: 'range', min: 0.7, max: 1.5, step: 0.05 },
-  { key: 'btnOpacity', phone: true, label: 'Непрозрачность кнопок (телефон)', type: 'range', min: 0.25, max: 1, step: 0.05 },
-  { label: 'Расставить кнопки на экране', type: 'button', event: 'arena-edit-layout', touchOnly: true, phone: true },
-  { key: 'touchLayout', phone: true, label: 'Раскладка кнопок (телефон)', type: 'select', options: [['auto', 'Авто'], ['android', 'Android'], ['ios', 'iOS']] },
-  { key: 'padSens', label: 'Чувствительность геймпада', type: 'range', min: 0.3, max: 3, step: 0.05 },
-  { key: 'crosshair', label: 'Цвет прицела', type: 'color' },
-  { key: 'showStats', label: 'Показывать FPS и пинг', type: 'check' },
-  { key: 'showRadar', label: 'Показывать радар', type: 'check' },
-  { key: 'showDamage', label: 'Показывать урон', type: 'check' },
-  { key: 'graphics', label: 'Качество графики (после перезагрузки)', type: 'select', options: [['auto', 'Авто (рекомендуется)'], ['high', 'Ультра (мощный ПК)'], ['low', 'Низкое (быстрее)']] },
+// Field definitions for the settings form, in groups. `phone`: only where there is a touch screen,
+// `mouse`: only where there is none.
+const GROUPS = [
+  { title: 'Телефон', phone: true, fields: [
+    { key: 'touchSens', label: 'Чувствительность обзора пальцем', type: 'range', min: 0.2, max: 3, step: 0.05 },
+    { key: 'touchAccel', label: 'Ускорение обзора: быстрый свайп поворачивает дальше', type: 'check' },
+    { key: 'autoFire', label: 'Автоогонь, когда враг в прицеле', type: 'check' },
+    { key: 'gyro', label: 'Наводка наклоном телефона (гироскоп)', type: 'select', options: [['off', 'Выключена'], ['ads', 'Только в прицеле'], ['always', 'Всегда']] },
+    { type: 'info', key: 'gyro' },
+    { key: 'gyroSens', label: 'Чувствительность гироскопа', type: 'range', min: 0.2, max: 3, step: 0.05 },
+    { key: 'gyroInvX', label: 'Гироскоп: перевернуть влево-вправо', type: 'check' },
+    { key: 'gyroInvY', label: 'Гироскоп: перевернуть вверх-вниз', type: 'check' },
+    { key: 'btnScale', label: 'Размер кнопок', type: 'range', min: 0.7, max: 1.5, step: 0.05 },
+    { key: 'btnOpacity', label: 'Непрозрачность кнопок', type: 'range', min: 0.25, max: 1, step: 0.05 },
+    { label: 'Расставить кнопки на экране', type: 'button', event: 'arena-edit-layout' },
+    { key: 'touchLayout', label: 'Раскладка кнопок', type: 'select', options: [['auto', 'Авто'], ['android', 'Android'], ['ios', 'iOS']] },
+  ] },
+  { title: 'Мышь и прицел', titlePhone: 'Прицел', fields: [
+    { key: 'sens', mouse: true, label: 'Чувствительность мыши', type: 'range', min: 0.1, max: 5, step: 0.05 },
+    { key: 'adsSens', label: 'Чувствительность в прицеле', type: 'range', min: 0.1, max: 2, step: 0.05 },
+    { key: 'invertY', label: 'Инвертировать ось Y', type: 'check' },
+    { key: 'rawInput', mouse: true, label: 'Прямой ввод мыши (без ускорения)', type: 'check' },
+    { key: 'toggleAim', label: 'Прицел по нажатию (а не удержанию)', type: 'check' },
+    { key: 'crosshair', label: 'Цвет прицела', type: 'color' },
+  ] },
+  { title: 'Звук', fields: [
+    { key: 'volume', label: 'Громкость', type: 'range', min: 0, max: 1, step: 0.05 },
+    { key: 'music', label: 'Музыка', type: 'range', min: 0, max: 1, step: 0.05 },
+    { key: 'voices', label: 'Голоса и диктор', type: 'range', min: 0, max: 1, step: 0.05 },
+  ] },
+  { title: 'Графика и экран', fields: [
+    { key: 'graphics', label: 'Качество графики (после перезагрузки)', type: 'select', options: [['auto', 'Авто (рекомендуется)'], ['high', 'Ультра (мощный ПК)'], ['low', 'Низкое (быстрее)']] },
+    { key: 'fov', label: 'Поле зрения (FOV)', type: 'range', min: 60, max: 110, step: 1 },
+    { key: 'showRadar', label: 'Показывать радар', type: 'check' },
+    { key: 'showDamage', label: 'Показывать урон', type: 'check' },
+    { key: 'showStats', label: 'Показывать FPS и пинг', type: 'check' },
+  ] },
+  { title: 'Геймпад', fields: [
+    { key: 'padSens', label: 'Чувствительность геймпада', type: 'range', min: 0.3, max: 3, step: 0.05 },
+    { key: 'aimAssist', label: 'Помощь в прицеливании (геймпад и телефон)', type: 'check' },
+  ] },
 ];
 
 export function buildSettingsForm(container) {
   container.innerHTML = '';
-  // on a phone its own settings come first, and the mouse ones are left out
   const phone = document.body.classList.contains('touch');
-  const fields = phone ? [...FIELDS.filter((f) => f.phone), ...FIELDS.filter((f) => !f.phone && !f.mouse)] : FIELDS;
+  const fields = [];
+  for (const g of GROUPS) {
+    if (g.phone && !phone) continue;
+    const own = g.fields.filter((f) => !(f.mouse && phone));
+    if (own.length) fields.push({ type: 'head', label: (phone && g.titlePhone) || g.title }, ...own);
+  }
   for (const f of fields) {
+    if (f.type === 'head') {
+      const h = document.createElement('h3');
+      h.className = 'set-head';
+      h.textContent = f.label;
+      container.append(h);
+      continue;
+    }
     if (f.type === 'info') {
-      if ((f.touchOnly && !phone) || !info[f.key]) continue;
+      if (!info[f.key]) continue;
       const line = document.createElement('div');
       line.className = 'set-info';
       const show = () => { if (line.isConnected) { line.textContent = info[f.key](); setTimeout(show, 300); } };
@@ -94,7 +116,6 @@ export function buildSettingsForm(container) {
       continue;
     }
     if (f.type === 'button') {
-      if (f.touchOnly && !document.body.classList.contains('touch')) continue;
       const b = document.createElement('button');
       b.className = 'btn-secondary';
       b.textContent = f.label;

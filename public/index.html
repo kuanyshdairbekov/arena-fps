@@ -114,6 +114,10 @@
   #teamscore .t1 { color: #93c5fd; border-radius: 0 8px 8px 0; border-bottom: 3px solid #2f6fe0; }
   #teamscore .rc { color: #fde68a; border-radius: 8px; align-self: center; font-size: 14px; white-space: nowrap; }
   #teamscore .rc b { font-size: 16px; }
+  #teamscore .ff { align-self: center; font-size: 14px; white-space: nowrap; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; }
+  #teamscore .ff b { font-size: 17px; margin: 0 0 0 4px; }
+  #teamscore .ff.mine { color: #ffd9a8; }
+  body.touch #teamscore .ff { font-size: 12px; padding: 4px 8px; }
   .rc { display: none; }
   body.race td.rc, body.race th.rc { display: table-cell; }
   body.race #teamscore .rc { display: inline; }
@@ -186,6 +190,13 @@
   #voicekeys i { font-style: normal; opacity: .75; }
   #voicekeys .off { color: #ff9a8a; }
   #voicekeys .off i { opacity: 1; font-weight: 700; }
+  #voicekeys:not(.show) div:not(.off) { display: none; }
+  #keyhelp { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: 50%; transform: translateY(-40%); display: none; flex-direction: column; gap: 5px; padding: 12px 14px; font-size: 13px; color: #fff; background: rgba(8,10,14,.72); border-left: 2px solid #ff7a1a; pointer-events: none; opacity: 0; transition: opacity .6s; }
+  #keyhelp.on { display: flex; } #keyhelp.in { opacity: 1; }
+  #keyhelp div { display: flex; align-items: center; gap: 10px; }
+  #keyhelp b { min-width: 74px; padding: 2px 6px; border: 1px solid rgba(255,255,255,.5); border-radius: 4px; text-align: center; background: rgba(0,0,0,.35); font-size: 12px; white-space: nowrap; }
+  #keyhelp small { margin-top: 4px; opacity: .7; font-size: 12px; }
+  body:not(.playing) #keyhelp, body.touch #keyhelp { display: none; }
   body.touch #voicekeys, body:not(.playing) #voicekeys { display: none; }
   body.touch .big { font-size: 26px; }
   #radar { position: fixed; display: none; top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); width: clamp(150px, 24vh, 230px); height: clamp(150px, 24vh, 230px); pointer-events: none; }
@@ -253,6 +264,7 @@
   <div id="blind"></div>
   <div id="killfeed"></div>
   <div id="voicekeys"></div>
+  <div id="keyhelp"></div>
   <div id="center-msg"></div>
   <canvas id="radar"></canvas>
   <div id="stats"></div>
