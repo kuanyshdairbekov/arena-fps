@@ -3,7 +3,7 @@
 // shared: variables that more than one part changes. Each is set up by the part it belongs to:
 //   player.js: mouseDown, aiming, scoreboardOpen, playing, semiLatch
 //   ui.js: teamMode, pickedMap
-//   scene.js: shadowTick, composer
+//   scene.js: shadowTick, composer, farShadows (world.js sets it again when late scenery has loaded)
 //   remotes.js: drawOffset, clockOffset, teamScore, timeLeft, endShown
 //   effects.js: rocketToken, shake, nadeToken
 //   feedback.js: hitTimer, zoneTimer, spreadNow, gapShown, firstBlood

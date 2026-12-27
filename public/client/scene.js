@@ -12,6 +12,7 @@ import { SOLDIER } from '../models.js';
 import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from '../look.js';
 import { sunPosition } from '../light/sun.js';
 import { SKY_PHOTO, skyHaze, photoSkyMaterial } from '../sky-photo.js';
+import { initSunShadow } from '../shadows.js';
 import { shared } from './state.js';
 import { stage } from './boot.js';
 import './ui.js'; // loaded first
@@ -21,7 +22,12 @@ import './ui.js'; // loaded first
 // heavy post-processing. "High" adds ambient occlusion, bloom and grading (needs a strong GPU).
 const HIGH = settings.graphics === 'high';
 const LOW = settings.graphics === 'low';
-const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH && !HIGH, powerPreference: 'high-performance' });
+// Phones smooth the edges too (their graphics chips do it cheaply), unless this phone has shown in
+// the last two weeks that it cannot keep its frame rate that way (see adaptQuality below).
+const AA_KEY = 'arena-aa-slow';
+const aaSlow = (() => { try { return Date.now() - Number(localStorage.getItem(AA_KEY) || 0) < 14 * 864e5; } catch { return false; } })();
+const PHONE_AA = IS_TOUCH && !LOW && !HIGH && !aaSlow;
+const renderer = new THREE.WebGLRenderer({ antialias: IS_TOUCH ? PHONE_AA : !HIGH, powerPreference: 'high-performance' });
 // Up to 1.5x pixels like on phones (laptops with 125-150% Windows scaling stay sharp);
 // with post-processing ("Ultra") or on "Low", 1x. Dynamic resolution below backs off if slow.
 renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH || (!HIGH && !LOW) ? 1.5 : 1));
@@ -30,6 +36,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // redrawn every other frame (see frame())
 shared.shadowTick = 0;
+shared.farShadows = true; // draw the whole-map shadow picture before the next frame (shadows.js)
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
@@ -55,9 +62,6 @@ sun.position.set(...sunPosition(DESERT_LOOK, MAP.sunHeight)); // late afternoon:
 sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
 scene.userData.sun = sun; scene.userData.horizon = new THREE.Color(HORIZON); // for office-look.js
-const SHADOW = IS_TOUCH || LOW ? 1024 : 2048;
-sun.shadow.mapSize.set(SHADOW, SHADOW);
-Object.assign(sun.shadow.camera, { left: -66, right: 66, top: 62, bottom: -62, near: 1, far: 180 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -73,6 +77,12 @@ const gfx = initLook(renderer, {
   shade: [0.9, 0.98, 1.12], lit: [1.06, 1.0, 0.92], // cool shadows, warm lights
 });
 SOLDIER.userData.look = 'rim';
+// The sun's shadow map follows the player instead of covering the whole map: the same number of
+// points over 52 m (phones) or 72 m instead of 132 m. Beyond it, a picture drawn once (shadows.js).
+const sunShadow = initSunShadow(renderer, scene, sun, gfx.uniforms, {
+  size: IS_TOUCH || LOW ? 1024 : 2048, radius: IS_TOUCH || LOW ? 26 : 36,
+  whole: { left: -66, right: 66, top: 62, bottom: -62, near: 1, far: 180 },
+});
 
 // Sky: vertical gradient dome with a soft glow around the sun
 {
@@ -217,12 +227,24 @@ function setRenderScale(s) {
   if (shared.composer) { shared.composer.setPixelRatio(BASE_PR * s); shared.composer.setSize(innerWidth, innerHeight); }
 }
 function adaptQuality(dt) {
-  if (IS_TOUCH || document.hidden || !shared.playing) { dyn.acc = dyn.n = 0; return; }
+  if ((IS_TOUCH && !PHONE_AA) || document.hidden || !shared.playing) { dyn.acc = dyn.n = 0; return; }
   dyn.acc += dt; dyn.n++;
   if (dyn.acc < 1.5) return;
   const rate = dyn.n / dyn.acc;
   dyn.acc = dyn.n = 0;
   if (dyn.wait > 0) { dyn.wait--; return; } // let loading and spawning settle first
+  if (IS_TOUCH) {
+    // A phone that stays under 45 frames a second with smoothed edges: draw a little smaller for
+    // the rest of this visit, and start without smoothing next time (it cannot be switched off
+    // while the page is open).
+    dyn.slow = rate < 45 ? (dyn.slow || 0) + 1 : 0;
+    if (dyn.slow >= 4 && !dyn.told) {
+      dyn.told = true;
+      try { localStorage.setItem(AA_KEY, String(Date.now())); } catch { /* storage is off */ }
+      setRenderScale(0.82);
+    }
+    return;
+  }
   // only steps in when it's really slow, and never below 85% so the picture stays sharp
   if (rate < 40 && dyn.scale > DYN_MIN) {
     dyn.cap = Math.min(dyn.cap, dyn.scale - 0.03); // don't climb back to a size that was too slow
@@ -236,4 +258,4 @@ function adaptQuality(dt) {
 
 const fx = [];
 
-export { HIGH, LOW, renderer, DESERT_LOOK, scene, camera, gfx, PHOTO, adaptQuality, fx };
+export { HIGH, LOW, renderer, DESERT_LOOK, scene, camera, gfx, PHOTO, adaptQuality, fx, sunShadow };
