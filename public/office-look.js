@@ -104,6 +104,22 @@ function lamps(scene, MAP) {
   scene.add(mesh);
 }
 
+// what the polished floors mirror (look.js): the ceilings seen from below, lamps of each floor and the skylight
+function mirror(look, MAP) {
+  const B = MAP.bounds, PX = 12, c = document.createElement('canvas');
+  c.width = 1024; c.height = 512; // powers of two, so it can be blurred by distance
+  const g = c.getContext('2d'), sx = c.width / (B.maxX - B.minX), sz = c.height / (B.maxZ - B.minZ);
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'lighter';
+  const split = Math.max(...MAP.lamps.map((l) => l[1])) / 2 + 0.3; // lamps under this height hang over the lower floor
+  for (const [x, y, z] of MAP.lamps) { g.fillStyle = y < split ? '#f00' : '#0f0'; g.fillRect((x - 0.6 - B.minX) * sx, (z - 0.15 - B.minZ) * sz, 1.2 * sx, Math.max(0.3 * sz, PX / 4)); }
+  const sky = MAP.boxes.find((b) => b.glass && b.roof); // the skylight over the atrium
+  if (sky) { g.fillStyle = '#00f'; g.fillRect((sky.minX - B.minX) * sx, (sky.minZ - B.minZ) * sz, (sky.maxX - sky.minX) * sx, (sky.maxZ - sky.minZ) * sz); }
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.flipY = false;
+  const low = Math.min(...MAP.lamps.map((l) => l[1])), high = Math.max(...MAP.lamps.map((l) => l[1]));
+  look.setReflect(t, [B.minX, B.minZ, B.maxX, B.maxZ], [split - 0.5, low, high - low - 0.4]); // the slab between the floors is 0.4 thick
+}
+
 // ---------- the city ----------
 // the horizon: a picture of the whole skyline wrapped round the map, fading into the sky at its top
 function panorama(scene, tex, sunAz, horizon) {
@@ -163,6 +179,7 @@ export async function buildOffice(scene, MAP, { sun, look, horizon, low = false,
   columns(scene, MAP, mat, scaleOf, low);
   stairs(scene, MAP, mat, scaleOf, low);
   lamps(scene, MAP);
+  if (MAP.lamps?.length) mirror(look, MAP);
   // indoors the ambient light is the lamps' warm white, not the blue of the sky
   scene.traverse((o) => { if (o.isHemisphereLight) { o.color.set(0xfff2e2); o.groundColor.set(0xd2c8ba); o.intensity = 0.8; } });
   scene.environmentIntensity = 0.3;

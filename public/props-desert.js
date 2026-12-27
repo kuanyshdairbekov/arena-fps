@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palmTree } from './nature.js';
+import { softDot } from './ceilings.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -136,7 +137,7 @@ export function buildDesertProps(scene, props, { surfaceMat, rnd, shots, low }) 
   for (let i = 0; i < count; i++) { pos[i * 3] = (rnd() - 0.5) * 40; pos[i * 3 + 1] = rnd() * 6; pos[i * 3 + 2] = (rnd() - 0.5) * 40; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const dust = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffe2b0, size: 0.035, transparent: true, opacity: 0.5, depthWrite: false }));
+  const dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: softDot(), color: 0xffe2b0, size: 0.06, transparent: true, opacity: 0.45, depthWrite: false }));
   dust.frustumCulled = false;
   scene.add(dust);
   // the cloud of dust wraps around the camera, so it is everywhere at once

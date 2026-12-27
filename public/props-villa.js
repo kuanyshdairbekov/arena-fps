@@ -2,6 +2,7 @@
 // hedges, ivy, fountain, pool water. Purely visual: the boxes in map.js stay the collision.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { softDot } from './ceilings.js';
 
 const PI = Math.PI;
 export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, low }) {
@@ -105,12 +106,7 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
   // balcony balustrade handrail
   bx(-6.68, 6.68, F2 + 1, F2 + 1.08, -2.28, -1.92, M.trim); for (const s of [-1, 1]) bx(s * 6.5 - 0.17, s * 6.5 + 0.17, F2 + 1, F2 + 1.08, -6, -1.92, M.trim);
 
-  // white ceilings over both floors
-  const ceil = surfaceMat('plaster', 0xfbf8f0);
-  for (const [x0, x1, z0, z1, y] of [[-13.8, -5.15, -25.8, -6.2, 3.485], [5.15, 13.8, -25.8, -6.2, 3.485], [-4.85, 4.85, -25.8, -20, 3.485], [-4.85, 4.85, -12.5, -6.2, 3.485], [-13.8, 13.8, -25.8, -6.2, 6.985], [22.2, 33.8, -45.8, -38.2, 3.385]]) {
-    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / 2.5, uv.getY(i) * (z1 - z0) / 2.5);
-    add(g, ceil, (x0 + x1) / 2, y, (z0 + z1) / 2, 0, false).rotation.x = PI / 2;
-  }
+  // the ceilings, their beams and lamps are in ceilings.js
   // pool: tiled sides under a stone coping
   const tile = surfaceMat('tiles', 0x9cc9d6), ps = scaleOf('tiles');
   for (const [x0, x1, z0, z1] of [[-9, -8.97, -40, -32], [8.97, 9, -40, -32], [-9, 9, -40, -39.97], [-9, 9, -32.03, -32]]) bx(x0, x1, -1.6, 0, z0, z1, tile, ps, false);
@@ -132,10 +128,10 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
     rb(w, 0.36, d, 0.07, M.leather, x, y + 0.26, z); rb(w, 0.62, 0.28, 0.1, M.leather, x, y + 0.7, b.minZ + 0.14); for (const s of [-1, 1]) rb(0.26, 0.6, d, 0.1, M.leather, x + s * (w / 2 - 0.13), y + 0.4, z);
     for (let i = 0; i < 3; i++) { const cw = (w - 0.56) / 3; rb(cw - 0.02, 0.18, d - 0.32, 0.07, M.leather, x + (i - 1) * cw, y + 0.52, z + 0.13); } for (const s of [-1, 1]) for (const t of [-1, 1]) cyl(0.03, 0.03, 0.09, M.dark, x + s * (w / 2 - 0.15), y + 0.045, z + t * (d / 2 - 0.12), 8);
   }
-  // books: one texture for every shelf front
+  // books: one texture for every shelf front (old leather and cloth bindings, not paint)
   const bookTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); g.fillStyle = '#1c120b'; g.fillRect(0, 0, 512, 512);
-    for (let r = 0; r < 5; r++) { const y0 = r * 102.4, base = y0 + 92; let x = 4; while (x < 505) { const w = 9 + rnd() * 17, h = 58 + rnd() * 26, hue = [8, 25, 38, 120, 210, 350][Math.floor(rnd() * 6)]; if (rnd() < 0.07) { x += w * 2; continue; } const l = 18 + rnd() * 22; const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, `hsl(${hue},35%,${l * 0.6}%)`); gr.addColorStop(0.4, `hsl(${hue},38%,${l * 1.25}%)`); gr.addColorStop(1, `hsl(${hue},35%,${l * 0.55}%)`); g.fillStyle = gr; g.fillRect(x, base - h, w - 1, h); g.fillStyle = 'rgba(214,176,92,0.75)'; g.fillRect(x + 1, base - h + 8, w - 3, 2); g.fillRect(x + 1, base - 14, w - 3, 2); x += w; }
+    for (let r = 0; r < 5; r++) { const y0 = r * 102.4, base = y0 + 92; let x = 4; while (x < 505) { const w = 9 + rnd() * 17, h = 58 + rnd() * 26, [hue, sat] = [[8, 30], [24, 26], [36, 20], [130, 16], [212, 20], [350, 28]][Math.floor(rnd() * 6)]; if (rnd() < 0.07) { x += w * 2; continue; } const l = 11 + rnd() * 13; const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, `hsl(${hue},${sat}%,${l * 0.6}%)`); gr.addColorStop(0.4, `hsl(${hue},${sat}%,${l * 1.25}%)`); gr.addColorStop(1, `hsl(${hue},${sat}%,${l * 0.55}%)`); g.fillStyle = gr; g.fillRect(x, base - h, w - 1, h); g.fillStyle = 'rgba(190,156,88,0.5)'; g.fillRect(x + 1, base - h + 8, w - 3, 2); g.fillRect(x + 1, base - 14, w - 3, 2); x += w; }
       g.fillStyle = '#5a3c25'; g.fillRect(0, base, 512, 10.4); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, y0, 512, 7); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t;
   })();
@@ -231,7 +227,7 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
   const basin = add(new THREE.PlaneGeometry(4.3, 4.3), waterMat(0x3d6f73, 0.82), 0, 0.72, 8, 0, false); basin.rotation.x = -PI / 2;
   const n = low ? 90 : 220, drops = new Float32Array(n * 3), seedT = Float32Array.from({ length: n }, () => rnd()), seedA = Float32Array.from({ length: n }, () => rnd() * PI * 2);
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(drops, 3));
-  const pts = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xe8f4fa, size: 0.045, transparent: true, opacity: 0.75, depthWrite: false })); pts.frustumCulled = false; pts.position.set(0, 0, 8); scene.add(pts);
+  const pts = new THREE.Points(dg, new THREE.PointsMaterial({ map: softDot(), color: 0xe8f4fa, size: 0.07, transparent: true, opacity: 0.7, depthWrite: false })); pts.frustumCulled = false; pts.position.set(0, 0, 8); scene.add(pts);
   const animate = (dt, now) => {
     ripples.offset.set(now / 26000, now / 19000);
     for (let i = 0; i < n; i++) { const t = (seedT[i] + now / 1000 * 0.95) % 1, a = seedA[i], top = i % 3 === 0, r = top ? 0.05 + t * 0.55 : 1.08 + t * 0.4; drops[i * 3] = Math.cos(a) * r; drops[i * 3 + 2] = Math.sin(a) * r; drops[i * 3 + 1] = top ? 2.3 + t * 1.5 - t * t * 1.75 : 1.5 - t * t * 0.78; }
