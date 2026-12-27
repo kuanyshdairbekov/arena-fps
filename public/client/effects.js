@@ -11,21 +11,18 @@ import { me } from './player.js';
 import { ui, flashScreen } from './ui.js';
 import { scene, fx } from './scene.js';
 import { solids, flashLightAt } from './world.js';
+import { bulletMark, addTracer, stepMarks } from './marks.js';
 import './remotes.js'; // loaded first
 
 // ================= Effects =================
 const sparkGeo = new THREE.SphereGeometry(0.05, 6, 6);
-function tracer(from, to, color = 0xffe08a, life = 0.08) {
+// One bullet: the sound of it, the streak in the air and what it does to the wall (marks.js).
+// hit: what the player's own ray met; shots of other players carry none.
+function tracer(from, to, sniper = false, hit = null, w = '') {
   bulletFx(from, to);
-  if (document.hidden || fx.length > 150) return; // nothing to see; don't pile up effects
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]),
-    new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
-  scene.add(line);
-  fx.push({ obj: line, t: life, max: life });
-  const spark = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffcc66, transparent: true }));
-  spark.position.copy(to);
-  scene.add(spark);
-  fx.push({ obj: spark, t: 0.15, max: 0.15, smoke: true });
+  if (document.hidden) return; // nothing to see
+  addTracer(from, to, sniper ? 0xffffff : 0xffe08a, sniper);
+  bulletMark(from, to, { hit, size: w === 'shotgun' ? 0.1 : sniper ? 0.18 : 0.14, power: w === 'shotgun' ? 0.6 : sniper ? 1.3 : 1 });
 }
 // Explosion: bright core, fireball, rolling dark smoke, flying debris and a flash of light
 // Soft puff texture for smoke and fire billboards
@@ -134,6 +131,7 @@ function stepRockets(dt) {
 }
 
 function updateFx(dt) {
+  stepMarks(dt);
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i];
     f.t -= dt;

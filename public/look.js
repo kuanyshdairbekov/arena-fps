@@ -31,6 +31,7 @@ const U = {
   uLookMixA: { value: null }, uLookMixB: { value: null }, // a second picture for the ground and for the walls (setMix)
   uLookMixCfgA: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, uLookMixCfgB: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, // how much, repeats per metre, brightness
   uLookFar: { value: null }, uLookFarM: { value: new THREE.Matrix4() }, uLookFarCfg: { value: new THREE.Vector4(0, 2048, 0, 0) }, // the whole-map sun shadow (shadows.js)
+  uLookRefMap: { value: null }, uLookRefBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uLookRefH: { value: new THREE.Vector4(99, 3.6, 3.6, 0) }, // what a polished floor mirrors (setReflect)
   uLookWater: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uLookWaterY: { value: new THREE.Vector4(-99, -99, -99, -99) },
 };
 
@@ -79,6 +80,7 @@ uniform mediump sampler3D uLookVolA; uniform mediump sampler3D uLookVolB;
 uniform vec3 uLookVolMin; uniform vec3 uLookVolInv; uniform float uLookVolMax; uniform float uLookTime;
 uniform vec4 uLookWater[4]; uniform vec4 uLookWaterY;
 uniform sampler2D uLookMixA; uniform sampler2D uLookMixB; uniform vec4 uLookMixCfgA; uniform vec4 uLookMixCfgB;
+uniform sampler2D uLookRefMap; uniform vec4 uLookRefBox; uniform vec4 uLookRefH;
 ${HAZE}
 // baked ambient light for a face at world position p turned towards n (1 = open ground)
 float lookAmbient(vec3 p, vec3 n) {
@@ -134,6 +136,35 @@ const WORLD_COLOUR = /* glsl */`
   #endif
   diffuseColor.rgb *= 0.8 + 0.4 * lookN; }`;
 
+// A polished floor mirrors what is over it, without anything being drawn twice: the ray from the eye
+// is bounced off the floor and followed to the ceiling, where a small picture of the ceiling seen
+// from below (its lamps, its skylight) says what is there. Rays that leave the building before they
+// reach the ceiling show the daylight in the windows, as strong as the baked light says daylight is
+// on that side of the room. LOOK_REFLECT is how shiny the floor is.
+const REFLECT = /* glsl */`
+#ifdef LOOK_REFLECT
+{ vec3 lookUp = inverseTransformDirection(normal, viewMatrix);
+  if (lookUp.y > 0.8) {
+    vec3 lookV = normalize(vLookPos - cameraPosition);
+    vec3 lookR = reflect(lookV, normalize(mix(vec3(0.0, 1.0, 0.0), lookUp, 0.3)));
+    lookR.y = max(lookR.y, 0.03);
+    float lookF = 0.045 + 0.955 * pow(1.0 - lookR.y, 4.0);
+    bool lookTop = vLookPos.y > uLookRefH.x;
+    float lookT = (lookTop ? uLookRefH.z : uLookRefH.y) / lookR.y, lookD = lookT * length(lookR.xz);
+    vec2 lookQ = (vLookPos.xz + lookR.xz * lookT - uLookRefBox.xy) * uLookRefBox.zw;
+    vec4 lookC = texture2D(uLookRefMap, lookQ, min(0.5 + lookD * 0.22, 4.0));
+    float lookIn = step(0.0, lookQ.x) * step(lookQ.x, 1.0) * step(0.0, lookQ.y) * step(lookQ.y, 1.0);
+    vec3 lookH = normalize(vec3(lookR.x, 0.0, lookR.z) + vec3(1e-4, 0.0, 0.0));
+    float lookDay = smoothstep(0.2, 0.9, lookAmbient(vLookPos + vec3(0.0, 1.3, 0.0) + lookH * 2.5, lookH));
+    vec3 lookSky = lookHaze(normalize(lookH + vec3(0.0, 0.2, 0.0))) * 1.6;
+    vec3 lookLamp = vec3(2.2, 2.05, 1.8) * (lookTop ? lookC.g : lookC.r) * 2.2 + lookSky * lookC.b;
+    vec3 lookSeen = mix(lookSky * lookDay, lookLamp * exp(-lookD * 0.06) + vec3(0.16), lookIn * (1.0 - 0.6 * lookDay * smoothstep(8.0, 20.0, lookD)));
+    outgoingLight += lookSeen * lookF * float(LOOK_REFLECT);
+  }
+}
+#endif
+`;
+
 const AMBIENT = /* glsl */`
 { vec3 lookWn = inverseTransformDirection(normal, viewMatrix);
   float lookGi = lookAmbient(vLookPos, lookWn);
@@ -177,13 +208,15 @@ export function lookPatch(sh, material) {
   if (material.fog !== false) f = f.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = lookAir(gl_FragColor.rgb);').replace('#include <fog_fragment>', '');
   if (lit) {
     f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>${AMBIENT}`);
+    if (kind === 'world' && material.userData.reflect && !LOW_DETAIL) f = f.replace('#include <opaque_fragment>', `${REFLECT}#include <opaque_fragment>`);
     if (kind === 'world' && !LOW_DETAIL) f = f.replace('#include <map_fragment>', `#include <map_fragment>${WORLD_COLOUR}`);
   }
   const defines = ({ world: '#define LOOK_WORLD\n', rim: '#define LOOK_RIM\n', leaf: '#define LOOK_LEAF\n' }[kind] || '')
-    + (kind === 'world' && material.userData.mix ? `#define LOOK_MIX_${material.userData.mix}\n` : '');
+    + (kind === 'world' && material.userData.mix ? `#define LOOK_MIX_${material.userData.mix}\n` : '')
+    + (kind === 'world' && material.userData.reflect && !LOW_DETAIL ? `#define LOOK_REFLECT ${material.userData.reflect.toFixed(2)}\n` : '');
   sh.fragmentShader = f.replace('#include <common>', `${defines}#include <common>\n${PARS_FRAGMENT}`);
 }
-export const lookKey = (material) => `look:${material.userData.look || ''}:${material.userData.mix || ''}:${material.fog === false ? 0 : 1}`;
+export const lookKey = (material) => `look:${material.userData.look || ''}:${material.userData.mix || ''}:${material.userData.reflect || ''}:${material.fog === false ? 0 : 1}`;
 let LOW_DETAIL = false;
 
 // The last step on "Ultra", where the picture goes through post-processing first: the same
@@ -223,6 +256,9 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
     // where the water surface of pool i really is (the map file only says where the pool is)
     // the second picture of the ground ('A') or of the walls ('B'): cfg = [patch threshold (lower = more of it), repeats per metre, brightness, how much the picture breaks up the edge]
     setMix(slot, texture, cfg) { U[`uLookMix${slot}`].value = texture; U[`uLookMixCfg${slot}`].value.set(...cfg); },
+    // what polished floors mirror: a picture of the ceilings seen from below (red = lamps of the lower floor, green = of the upper one,
+    // blue = open sky), the rectangle [minX, minZ, maxX, maxZ] it covers, and [height where the upper floor starts, room height below, above]
+    setReflect(texture, box, heights) { U.uLookRefMap.value = texture; U.uLookRefBox.value.set(box[0], box[1], 1 / (box[2] - box[0]), 1 / (box[3] - box[1])); U.uLookRefH.value.set(...heights, 0); },
     setWaterLevel(i, y) { if (i < 4) U.uLookWaterY.value.setComponent(i, y); },
     // Loads the baked light of this map. Without it (not baked, or baked for another layout)
     // the game looks as it did before: evenly lit.

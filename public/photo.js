@@ -39,6 +39,7 @@ const SKI_TINT = { snow: 1, log: 0.2, planks: 0.35, stone: 0.4, concrete: 0.25, 
 const SKI_GAIN = { snow: 1.0, log: 1.25, planks: 1.5, stone: 1.3, concrete: 1.05, metal: 1.2, parquet: 1.2 };
 const OFFICE_TINT = { paving: 0.2, stone: 0.25, tiles: 0.15, parquet: 0.2, asphalt: 0.55, plaster: 0.7, metal: 0.5 };
 const OFFICE_GAIN = { paving: 1.05, stone: 1.1, tiles: 1.0, parquet: 1.15, asphalt: 2.4, plaster: 1.1, metal: 1.2 };
+const OFFICE_SHINE = { paving: 0.75, parquet: 0.3, metal: 0.45 }; // floors that mirror the lamps and the windows (look.js)
 const OFFICE_SCALE = { paving: 3, stone: 2.4, tiles: 1.2, parquet: 1.6, asphalt: 2 }; // metres per repeat
 // The Metro: paving = polished granite floor, stone = pale marble, tiles = coffered ceiling,
 // brick = cast-iron tunnel lining, asphalt = ballast between the rails
@@ -104,7 +105,7 @@ function drawCasement(g, s, normal) {
 const MIX = {
   villa: { A: { kinds: ['grass'], file: 'hf_earth', cfg: [0.53, 1 / 3.2, 1.0, 0.25] }, B: { kinds: ['brick'], file: 'hf_stucco', cfg: [0.67, 1 / 3, 0.95, 0.2] } },
   desert: { A: { kinds: ['sand'], file: 'hf_dune', cfg: [0.47, 1 / 3.5, 0.95, 0.2] }, B: { kinds: ['sandstone'], file: 'hf_ochre', cfg: [0.54, 1 / 3, 0.9, 0.25] } },
-  fort: { A: { kinds: ['paving'], file: 'hf_mossfloor', cfg: [0.47, 1 / 3, 1.0, 0.3] }, B: { kinds: ['stone'], file: 'hf_mosswall', cfg: [0.5, 1 / 2.6, 1.1, 0.3] } },
+  fort: { A: { kinds: ['paving', 'tiles'], file: 'hf_mossfloor', cfg: [0.47, 1 / 3, 1.0, 0.3] }, B: { kinds: ['stone'], file: 'hf_mosswall', cfg: [0.5, 1 / 2.6, 1.1, 0.3] } },
 };
 
 // set: a map's own surfaces, { kinds, tint, gain, scale } (MAP.photo, see map-baikonur.js)
@@ -163,7 +164,7 @@ export async function loadPhoto(renderer, { low = false, villa = false, fort = f
       cache.set(key, new THREE.MeshStandardMaterial({
         color: white.clone().lerp(new THREE.Color(color), set?.tint?.[kind] || (ski && SKI_TINT[kind]) || (metro && METRO_TINT[kind]) || (office && OFFICE_TINT[kind]) || (fort && FORT_TINT[kind]) || TINT[kind]).multiplyScalar(set?.gain?.[kind] || (ski && SKI_GAIN[kind]) || (metro && METRO_GAIN[kind]) || (office && OFFICE_GAIN[kind]) || (fort && FORT_GAIN[kind]) || (villa && !fort && VILLA_GAIN[kind]) || (GAIN[kind] ?? 1)),
         map: m.map, normalMap: m.normalMap, normalScale: new THREE.Vector2(1, 1),
-        roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world', ...(mixOf[kind] && { mix: mixOf[kind] }) }, ...extra,
+        roughnessMap: m.arm, aoMap: m.arm, aoMapIntensity: 0.8, roughness: m.arm ? 1 : 0.9, metalness: 0, userData: { look: 'world', ...(mixOf[kind] && { mix: mixOf[kind] }), ...(office && OFFICE_SHINE[kind] && { reflect: OFFICE_SHINE[kind] }) }, ...extra,
       }));
     }
     return cache.get(key);
