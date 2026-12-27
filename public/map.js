@@ -562,28 +562,32 @@ export const MODE_NAME = { ffa: 'все против всех', tdm: 'коман
 // Modes with two sides
 export const teamsIn = (mode) => mode === 'tdm' || mode === 'bomb';
 // «Бомба»: short rounds with one life. Террористы (team 0) carry a bomb to one of two points and set it,
-// Спецназ (team 1) stop them or take the bomb apart. The first side to win `wins` rounds takes the match.
+// Спецназ (team 1) stop them or take the bomb apart. How many rounds make a match, when the sides change
+// places and what everything costs is in economy.js. defuseMs is halved by the «Набор сапёра».
 // Times are in ms. siteR: how far from the middle of a point the bomb can be set; reach: how close to
 // the bomb a player must stand to take it apart (or pick it up); dmg and radius: the explosion.
 export const BOMB = {
-  wins: 6, freezeMs: 5000, roundMs: 120000, overMs: 6000, plantMs: 3200, defuseMs: 6000, fuseMs: 40000,
+  freezeMs: 15000, roundMs: 115000, overMs: 6000, plantMs: 3200, defuseMs: 10000, fuseMs: 40000,
   siteR: 4.5, reach: 1.9, still: 0.7, dmg: 420, radius: 17,
 };
-// Where the points are, per map. swap: the sides start at each other's bases (on the Villa the
+// Where the points are, per map: [x, y, z] or [x, y, z, radius] for a point inside a small building,
+// so that the bomb is set indoors and not against the wall outside. swap: the sides start at each other's bases (on the Villa the
 // terrorists come from the street and the bomb is set inside the house, so the house is worth entering and holding).
 export const BOMB_SITES = {
   villa: { swap: true, sites: [[-9.5, 0, -11.5], [9.5, 0, -11.5]] }, // inside the mansion: the dining room and the kitchen
-  desert: { sites: [[-16, 0, 20], [22, 0, 16]] },
+  desert: { sites: [[-16, 0, 20], [23, 0, 21]] },
   fort: { sites: [[-19, 4, 19], [19, 4, 19]] },
   office: { sites: [[17, 4, 11], [18, 4, -12]] },
   metro: { sites: [[13, 0, -2], [29, 4.6, -3]] },
-  ski: { sites: [[-27, 0, 2], [6, 0, 12]] },
-  baikonur: { sites: [[-26, 0, 13], [29, 0, 14]] },
+  ski: { sites: [[-3, 0, 3], [28, 0, 24.5, 3.4]] },
+  baikonur: { sites: [[1, 0, 7.2, 3.3], [29, 0, 14]] },
 };
 export const SITE_NAME = ['A', 'B'];
+// How far from its middle a point reaches
+export const siteR = (s) => s[3] || BOMB.siteR;
 // The point a place belongs to (its number), or -1
 export function siteAt(mapId, p) {
-  return BOMB_SITES[mapId].sites.findIndex((s) => Math.hypot(p[0] - s[0], p[2] - s[2]) <= BOMB.siteR && Math.abs(p[1] - s[1]) < 1.5);
+  return BOMB_SITES[mapId].sites.findIndex((s) => Math.hypot(p[0] - s[0], p[2] - s[2]) <= siteR(s) && Math.abs(p[1] - s[1]) < 1.5);
 }
 // Grenades besides the ordinary one (WEAPONS.grenade): both are thrown the same way.
 // smoke: a cloud of `radius` that stands for `ms`; flash: blinds whoever sees it go off within `radius`, for up to `ms`.

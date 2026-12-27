@@ -216,10 +216,12 @@ const CREDITS = [
   `<div class="blk"><span class="mark" data-brand="mark"></span><div class="wordmark" data-brand="name"></div><div class="cap" data-brand="tagline"></div></div>`,
   `<div class="blk"><span class="studio-mark" data-brand="studio-mark"></span><div class="mid" data-brand="studio"></div><div class="cap">представляет</div></div>`,
   `<div class="blk"><div class="cap">Автор игры</div><div class="big" data-brand="author"></div><div class="mid" data-brand="author-latin"></div></div>`,
+  ...BRAND.team.map((t) => `<div class="blk"><div class="cap">${t.role}</div>${t.people.map((n) => `<div class="name">${n}</div>`).join('')}</div>`),
   `<div class="blk"><div class="cap">Сделано с помощью</div><div class="txt">Claude · Higgsfield · ElevenLabs</div></div>`,
   `<div class="blk"><div class="cap">Технологии</div><div class="txt">three.js · WebGL · Web Audio · WebSocket</div></div>`,
   `<div class="blk"><div class="cap">Материалы и небо</div><div class="txt">Poly Haven, лицензия CC0</div></div>`,
   `<div class="blk"><div class="cap">Шрифты</div><div class="txt">Tektur и Onest, лицензия SIL Open Font</div></div>`,
+  `<div class="blk"><div class="note">${BRAND.note}</div></div>`,
   `<div class="blk"><div class="mid">Спасибо за игру</div><div class="txt">© <span data-brand="year"></span> <span data-brand="studio"></span></div></div>`,
 ];
 function openCredits() {

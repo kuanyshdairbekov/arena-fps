@@ -1,5 +1,5 @@
 // Bots: who they are, how they see, walk, aim and shoot.
-import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, stormSight, smokeBetween } from '../public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, siteR, stormSight, smokeBetween } from '../public/map.js';
 import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
@@ -44,6 +44,7 @@ const readChars = (ch) => [0, 1].map((s) => skinFor(Array.isArray(ch) ? ch[s] : 
 const charOf = (p) => SKIN[p.chs[teams ? p.team : p.look]] || SKINS[0];
 function moveTeam(p, team) {
   p.team = team;
+  G.ecoDied(p); // what was bought stays with the old side
   if (!p.alive) return; // already waiting: the pending respawn uses the new side
   p.alive = false;
   const seq = p.seq;
@@ -89,6 +90,7 @@ function botRespawn(b) {
   let r = Math.random(), w = 'rifle';
   for (const [name, chance] of BOT_GUNS) { if ((r -= chance) <= 0) { w = name; break; } }
   if (LOADOUT) w = LOADOUT[0]; // starts like everybody else and looks for something better
+  if (G.E.on && !G.E.free) w = b.w; // what it has just bought (server/economy.js)
   b.w = w;
   Object.assign(b.bot, {
     st: { pos: { x: b.p[0], y: b.p[1], z: b.p[2] }, vel: { x: 0, y: 0, z: 0 }, onGround: true, crouch: false },
@@ -151,7 +153,7 @@ function bombGoal(b, now) {
   if (b.team === 0) {
     if (S.planted) return { p: postNear(b, `guard${S.n}`, S.at, 9), near: 1 }; // stay around the bomb until it goes off
     if (S.carrier === b.id) {
-      const p = postNear(b, `plant${S.n}`, SITES[S.goal], BOMB.siteR - 1.5);
+      const p = postNear(b, `plant${S.n}`, SITES[S.goal], siteR(SITES[S.goal]) - 1.5);
       return { p, near: 0.6, arrive: () => { if (b.bot.st.onGround) G.bombAct(b, 'plant', now); } };
     }
     if (!S.carrier && S.at) return { p: S.at, near: 0.3 }; // the bomb lies on the floor: pick it up

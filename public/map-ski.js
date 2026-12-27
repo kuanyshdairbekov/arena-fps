@@ -242,6 +242,25 @@ for (const [x, z, y = 0] of [[-13, 11.5], [7.5, 12], [20.5, 19], [-28.5, 15.5], 
 // slalom gates down the piste: thin poles with a flag, nothing stops on them. [x, z, blue]
 for (let i = 0; i < 8; i++) gates.push([i % 2 ? 26.5 : 17.5, -15 + i * 2.9, i % 2]);
 
+// ---------- Firing positions ----------
+// A chest-high wall with one tall end. Crouched behind the wall you are hidden, standing you shoot
+// over it, behind the tall end you are hidden standing. 0.6 m thick: no gun shoots through it
+// (WEAPONS.pierce). (x, z) is where the wall starts, `len` how far it runs along `axis`; the tall
+// end stands after it (end 1) or before it (end -1). `put` is box, pair or another mirroring helper.
+function nest(put, x, z, axis, len, end, y, wallC, capC, extra) {
+  const r = (a0, a1, half, y0, y1, c) => (axis === 'x' ? put(a0, a1, y0, y1, z - half, z + half, c, extra) : put(x - half, x + half, y0, y1, a0, a1, c, extra));
+  const a = axis === 'x' ? x : z, p0 = end > 0 ? a + len : a - 0.9;
+  r(a, a + len, 0.3, y, y + 1.2, wallC);
+  r(end > 0 ? a - 0.05 : a, end > 0 ? a + len : a + len + 0.05, 0.36, y + 1.2, y + 1.3, capC);
+  r(p0, p0 + 0.9, 0.4, y, y + 2.2, wallC);
+  r(p0 - 0.06, p0 + 0.96, 0.46, y + 2.2, y + 2.32, capC);
+}
+// log walls: on the square in front of the chalet's door (bomb point A is in the bar), beside the
+// rental hut's side door (point B is in the hut), and on the terrace behind the chalet
+nest(box, -5.5, 13.9, 'x', 3, -1, 0, C.log, C.plank, LG);
+nest(box, 21.5, 23.8, 'z', 3, -1, 0, C.log, C.plank, LG);
+nest(box, -3, -5.3, 'x', 3, 1, M, C.log, C.plank, LG);
+
 const top = [[-22, T, -19], [-18, T, -22.5], [-12, T, -24], [-8, T, -20], [-27, T, -19.3], [-31, T, -24.5], [-14, T, -27.5], [-10, T, -28]];
 const low = [[-22, 0, 14.5], [-17, 0, 16], [-27, 0, 13], [-12, 0, 24], [-15, 0, 28], [-31, 0, 23.5], [-8, 0, 27.5], [-29.5, 0, 28.5]];
 
