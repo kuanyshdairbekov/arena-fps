@@ -275,12 +275,18 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
     for (let i = 0; i < (low ? 14 : 30); i++) tint(new THREE.BoxGeometry(0.5 + rnd() * 0.5, 0.012, 0.05), i % 3 ? 0xcdb062 : 0xb59648, at(x0 + 0.5 + rnd() * (x1 - x0 - 1), 0.02 + rnd() * 0.01, z0 + 0.5 + rnd() * (z1 - z0 - 1), rnd() * PI));
     add(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.95 }), 0, 0, 0);
   }
-  // ---- The ladder up the east wall: two rails and rungs ----
+  // ---- The ladder up the east wall: rungs stop at the window sill, so the opening stays clear; above it
+  // only two short grab rails that hook over the sill ----
   for (const b of MAP.boxes) if (b.ladder) {
-    const parts = [], z = (b.minZ + b.maxZ) / 2, x = b.maxX + 0.03, top = b.maxY + 0.9;
-    for (const s of [-1, 1]) { const g = new THREE.BoxGeometry(0.05, top, 0.05); g.translate(x, top / 2, z + s * 0.3); parts.push(g); }
-    for (let y = 0.3; y < top - 0.1; y += 0.3) { const g = new THREE.CylinderGeometry(0.018, 0.018, 0.6, 6); g.rotateX(PI / 2); g.translate(x, y, z); parts.push(g); }
-    for (const y of [1.2, 3.2, top - 0.3]) for (const s of [-1, 1]) { const g = new THREE.BoxGeometry(0.16, 0.04, 0.04); g.translate(b.minX + 0.05, y, z + s * 0.3); parts.push(g); } // brackets into the wall
+    const parts = [], z = (b.minZ + b.maxZ) / 2, x = b.maxX + 0.03, sill = b.maxY, top = sill + 0.45;
+    for (const s of [-1, 1]) {
+      const g = new THREE.BoxGeometry(0.05, top, 0.05); g.translate(x, top / 2, z + s * 0.3); parts.push(g);
+      const h = new THREE.BoxGeometry(0.42, 0.05, 0.05); h.translate(x - 0.185, top, z + s * 0.3); parts.push(h);      // over the sill
+      const d = new THREE.BoxGeometry(0.05, 0.45, 0.05); d.translate(x - 0.37, top - 0.225, z + s * 0.3); parts.push(d); // down onto it
+    }
+    for (let y = 0.3; y < sill - 0.02; y += 0.3) { const g = new THREE.CylinderGeometry(0.018, 0.018, 0.6, 6); g.rotateX(PI / 2); g.translate(x, y, z); parts.push(g); }
+    { const g = new THREE.CylinderGeometry(0.018, 0.018, 0.6, 6); g.rotateX(PI / 2); g.translate(x, sill - 0.04, z); parts.push(g); } // the top rung, level with the sill
+    for (const y of [1.2, 3.2]) for (const s of [-1, 1]) { const g = new THREE.BoxGeometry(0.16, 0.04, 0.04); g.translate(b.minX + 0.05, y, z + s * 0.3); parts.push(g); } // brackets into the wall
     shots.push(add(mergeGeometries(parts), M.iron, 0, 0, 0));
   }
 
