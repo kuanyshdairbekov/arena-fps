@@ -468,14 +468,14 @@ export const WEAPONS = {
     slot: 5, name: 'Дробовик', short: 'SG', type: 'gun', auto: false, pellets: 9,
     dmg: 11, headMul: 1.5, fireMs: 850, mag: 6, reserve: 30, reloadMs: 2600,
     spread: 0.06, adsSpread: 0.045, moveSpread: 0.01, recoil: 0.05,
-    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.02,
+    rise: 0.11, riseN: 1.6, cool: 2.4, airSpread: 0.07,
     range: 45, falloffStart: 10, speedMul: 0.93, adsFov: 65,
   },
   sniper: {
     slot: 6, name: 'Снайперка', short: 'SR', type: 'gun', auto: false, scope: true,
     dmg: 110, headMul: 2, fireMs: 1400, mag: 5, reserve: 20, reloadMs: 3000,
     spread: 0.08, adsSpread: 0, moveSpread: 0.05, recoil: 0.06,
-    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.08, pierce: 0.45,
+    rise: 0.13, riseN: 1.4, sway: 0.012, swayW: 2.1, cool: 1.6, airSpread: 0.22, pierce: 0.45,
     range: 300, speedMul: 0.76, adsFov: 18,
   },
   pistol: {
@@ -483,7 +483,7 @@ export const WEAPONS = {
     dmg: 22, headMul: 3, fireMs: 160, mag: 12, reserve: 48, reloadMs: 1500,
     spread: 0.009, adsSpread: 0.003, moveSpread: 0.01, recoil: 0.02,
     // slow taps stay on the spot, fast ones walk upwards
-    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.03,
+    rise: 0.05, riseN: 3, sway: 0.008, swayW: 1.3, bloom: 0.002, cool: 7, airSpread: 0.1,
     falloffStart: 22, falloffEnd: 90, falloffMin: 0.5, pierce: 0.1,
     range: 150, speedMul: 1, adsFov: 62,
   },

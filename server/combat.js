@@ -1,13 +1,13 @@
 // Fighting: line of sight, lag compensation, damage, guns, rockets, the knife and grenades.
 import { PLAYER, WEAPONS, NET, BOOST, BOMB, NADES, flashPower } from '../public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, traceWorld, hitBody, bulletDamage, MAX_HEAT } from '../public/ballistics.js';
-import { CROUCH, hitWorld } from '../public/physics.js';
+import { CROUCH, hitWorld, loud } from '../public/physics.js';
 import { knifeBlow } from '../public/knife.js';
 import { RESPAWN_MS, r2, ownKey } from './common.js';
 
 export function installCombat(G) {
 const { teams, players, nades, rockets, smokes, teamScore, SOLIDS, enemies, send, broadcast, spawn } = G;
-Object.assign(G, { lineOfSight, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver, bombBlast });
+Object.assign(G, { lineOfSight, noisy, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver, bombBlast });
 
 // ---------- geometry ----------
 // Ray vs AABB (slab method). Returns distance or Infinity.
@@ -204,6 +204,9 @@ function handleShoot(shooter, msg, now) {
 
 // How steady the shooter is: speed over the ground and whether they are in the air, from where they have just been.
 function stanceOf(p, msg) {
+  return { ads: !!msg.a, ...motionOf(p), crouch: !!p.c };
+}
+function motionOf(p) {
   let speed = 0, air = false;
   if (p.isBot) {
     const v = p.bot.st.vel;
@@ -215,10 +218,17 @@ function stanceOf(p, msg) {
     const a = h[i], dt = b ? (b.t - a.t) / 1000 : 0;
     if (dt > 0.03) {
       speed = Math.hypot(b.p[0] - a.p[0], b.p[2] - a.p[2]) / dt;
-      air = Math.abs(b.p[1] - a.p[1]) / dt > 2.5; // stairs and ramps are slower than this, a jump or a fall is faster
+      // stairs and ramps are slower than this, a jump or a fall is faster; at the top of a jump there is nothing under the feet
+      air = Math.abs(b.p[1] - a.p[1]) / dt > 2.5 || !hitWorld(SOLIDS, b.p[0], b.p[1] - 0.3, b.p[2], 0.3);
     }
   }
-  return { ads: !!msg.a, speed, air, crouch: !!p.c };
+  return { speed, air };
+}
+// Can this player be heard right now (by the bots)? A run, a jump or a fall, a shot. A walk and a crouch are silent.
+function noisy(p, now) {
+  if (now - (p.shotAt || 0) < 500) return true;
+  const m = motionOf(p);
+  return m.air || loud(m.speed, p.w, !!p.c);
 }
 
 // Ray against a player's body as it was at time t. Returns { t, head, zone } or null.

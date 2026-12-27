@@ -52,6 +52,8 @@ test('spread: aiming and crouching tighten it, moving, jumping and spraying wide
     assert.ok(coneOf(def, { speed: 0, ads: true }) <= still, `${id} ads`);
     assert.ok(coneOf(def, { speed: 6 }) > still, `${id} moving`);
     assert.ok(coneOf(def, { speed: 0, air: true }) > still, `${id} in the air`);
+    assert.ok(coneOf(def, { speed: 7, air: true }) >= Math.max(0.06, coneOf(def, { speed: 7 }) * 1.5), `${id}: a jump scatters far more than a run`);
+    assert.equal(coneOf(def, { speed: 0, air: true, crouch: true }), coneOf(def, { speed: 0, air: true }), `${id}: crouching in the air does not help`);
     assert.ok(coneOf(def, { speed: 0, crouch: true }) <= still, `${id} crouched`);
     assert.ok(coneOf(def, { speed: 0, heat: 50 }) === coneOf(def, { speed: 0, heat: 12 }), `${id}: bloom stops growing`);
   }

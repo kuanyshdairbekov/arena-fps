@@ -72,7 +72,7 @@ function keyHelpTick() {
   keyHelp = 1;
   const k = (...ids) => ids.map((id) => keyName(binds[id])).join(' ');
   const rows = [
-    [k('forward', 'left', 'back', 'right'), 'движение'], [k('sprint'), 'бег'], [k('jump'), 'прыжок'], [k('crouch'), 'присесть'],
+    [k('forward', 'left', 'back', 'right'), 'движение'], [k('walk'), 'тихий шаг'], [k('jump'), 'прыжок'], [k('crouch'), 'присесть'],
     [k('fire'), 'огонь'], [k('aim'), 'прицел'], [k('reload'), 'перезарядка'],
     [`${k('slot1')}–${k('slot7')}`, 'оружие'], [k('nade'), 'граната'], [k('score'), 'счёт'], ['Esc', 'меню'],
   ];
