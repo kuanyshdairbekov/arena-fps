@@ -16,9 +16,12 @@ import {
   tracer, puff, blastFx, rocketObjs, localRockets, addRocket, dropRocket, nadeObjs, localNades, addNade, dropNade,
   syncNades, addSmoke, clearSmokes, flashFx, blind,
 } from './effects.js';
+import { flashAt, addCase } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { proof, takeXp } from './profile.js';
 import { pickupMeshes, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
+
+const shotEnd = new THREE.Vector3(), shotDir = new THREE.Vector3();
 
 // ================= Networking =================
 let movedBots = null;
@@ -343,7 +346,15 @@ function onMessage(m) {
       const from = new THREE.Vector3().fromArray(m.o);
       from.y -= 0.25;
       const sniper = m.w === 'sniper';
-      for (const e of m.e) tracer(from, new THREE.Vector3().fromArray(e), sniper ? 0xffffff : 0xffe08a, sniper ? 0.25 : 0.08);
+      for (const e of m.e) tracer(from, shotEnd.fromArray(e), sniper, null, m.w);
+      if (m.e.length) {
+        flashAt(from, shotEnd.fromArray(m.e[0]));
+        const r = remotes.get(m.id);
+        if (r && r.group.visible) { // the casing flies out to the shooter's right
+          const yaw = r.group.rotation.y;
+          addCase(m.w, shotEnd.set(from.x + Math.cos(yaw) * 0.25, from.y, from.z - Math.sin(yaw) * 0.25), shotDir.set(Math.cos(yaw) * 2 + Math.random() - 0.5, 1.6 + Math.random(), -Math.sin(yaw) * 2 + Math.random() - 0.5));
+        }
+      }
       play(m.w, { at: m.o, vol: 0.9, maxDist: 150 });
       { const r = remotes.get(m.id); if (r) { r.kick = Math.min(1.5, r.kick + 1); r.seenAt = performance.now(); } }
       late.radar.shot(m.id, performance.now());

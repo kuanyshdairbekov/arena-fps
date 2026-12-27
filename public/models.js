@@ -582,31 +582,45 @@ export function nadeMesh() {
 // A gun whose file does not load keeps its built-in shape.
 const GLB = {};
 // metal: full metal turns a dark finish into chrome.  tint: darkens a finish that came out too pale.  relief: generated relief is too strong up close.
+// env: how much of the sky the finish mirrors.  matte, steel: see matte() below.
 // info: muzzle, hands and grips where they differ from the built-in shape.  view: the same for VM_POSE.
 // fit(g, parts): built-in pieces the model needs around its moving parts.
 const MODELLED = {
   rifle: {
-    metal: 0.65, relief: 0.6,
+    metal: 0.5, relief: 0.6, tint: 0.85, env: 0.5, matte: 0.62, steel: 0.72,
     fit(g) { g.add(cyl(0.0012, 0.0009, 0.014, MAT.blued, 0, 0.058, -0.592, 'y', 8)); }, // front sight post, tip at y = 0.065
   },
   pistol: {
-    metal: 0.8, relief: 0.6, view: { ads: [0, -0.0655, -0.34] },
+    metal: 0.5, relief: 0.6, tint: 0.85, env: 0.5, matte: 0.62, steel: 0.68, view: { ads: [0, -0.0655, -0.34] },
     info: { muzzle: [0, 0.05, -0.175], hands: () => [arm(0.0, -0.046, 0.04, 1, 0.3), arm(-0.022, -0.062, 0.043, -1, 0.5, 0.2)], grip: [[0, -0.046, 0.04], [-0.01, -0.056, 0.04]] },
     fit(g, parts) { // the magazine body inside the grip, seen when it drops out
       const body = rbox(0.016, 0.085, 0.03, MAT.steel, 0, -0.042, 0.036, 0.003); body.rotation.x = -0.33; parts.mag.add(body);
     },
   },
   shotgun: {
-    metal: 0.3, relief: 0.6, tint: 0.55, view: { ads: [0, -0.052, -0.3] },
+    metal: 0.3, relief: 0.6, tint: 0.55, env: 0.6, matte: 0.6, steel: 0.65, view: { ads: [0, -0.052, -0.3] },
     info: { muzzle: [0, 0.025, -0.63], hands: () => [arm(0.0, -0.1, 0.137, 1), hold(0, -0.046, -0.32, ...HOLD, () => arm(-0.008, -0.044, -0.32, -1, 0.55, 0.32))], grip: [[0, -0.1, 0.135], [0, -0.03, -0.32]] },
     fit(g) { g.add(cyl(0.0125, 0.0125, 0.25, MAT.gunSteel, 0, -0.02, -0.31)); }, // magazine tube, seen when the pump is back
   },
   sniper: {
-    metal: 0.35, relief: 0.6, tint: 0.7, drop: ['bolt'],
+    metal: 0.35, relief: 0.6, tint: 0.7, env: 0.6, matte: 0.55, steel: 0.3, drop: ['bolt'],
     info: { muzzle: [0, -0.002, -0.87], hands: () => [arm(0.0, -0.145, 0.138, 1), hold(0, -0.064, -0.3, ...HOLD, () => arm(-0.006, -0.062, -0.3, -1, 0.55, 0.3))], grip: [[0, -0.14, 0.135], [0, -0.05, -0.3]] },
     fit(g, parts) { parts.mag.userData.grab = [-0.004, -0.19, -0.06]; },
   },
 };
+// No part of the finish may be smoother than `least`, and its metal parts are darkened by `steel` (0 to 1): the
+// generated pictures paint gun metal pale and mirror-smooth, so in the sun it flared white like chrome. Wood and
+// plastic keep their colour. The look of the map (look.js) is applied as for any material.
+function matte(m, least, steel = 0) {
+  m.onBeforeCompile = function (sh, r) {
+    THREE.Material.prototype.onBeforeCompile.call(this, sh, r);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = max(roughnessFactor, ${least.toFixed(2)});`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n diffuseColor.rgb *= 1.0 - ${steel.toFixed(2)} * smoothstep(0.05, 0.3, metalnessFactor);`);
+  };
+  const key = m.customProgramCacheKey;
+  m.customProgramCacheKey = function () { return `${key.call(this)}:matte${least}:${steel}`; };
+}
 export async function loadGunModels({ low = false } = {}) {
   lowFiles = low;
   let loader;
@@ -638,6 +652,8 @@ export async function loadGunModels({ low = false } = {}) {
       const m = parts.body.material; // shared by all parts
       m.normalScale.setScalar(M.relief); m.metalness = M.metal;
       if (M.tint) m.color.setScalar(M.tint);
+      if (M.env) m.envMapIntensity = M.env;
+      if (M.matte) matte(m, M.matte, M.steel);
       GLB[w] = parts;
     } catch (e) { console.warn('gun model', w, e); }
   }));

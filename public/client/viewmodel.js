@@ -8,6 +8,7 @@ import { late } from './state.js';
 import { choice } from './ui.js';
 import { stage } from './boot.js';
 import { LOW, camera } from './scene.js';
+import { buildFlash } from './marks.js';
 import './world.js'; // loaded first
 
 // ================= Weapon viewmodels (built in models.js) =================
@@ -26,12 +27,10 @@ for (const w of WEAPON_ORDER) {
 function dressMine() { for (const w of SKINNED) if (viewmodels[w]) dressGun(viewmodels[w], w, choice.wsk[w]); }
 dressMine();
 Object.assign(late, { dressMine });
-const flash = new THREE.Mesh(
-  new THREE.SphereGeometry(0.05, 8, 8),
-  new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 }),
-);
+const flash = buildFlash(0.3);
 flash.visible = false;
 const flashLight = new THREE.PointLight(0xffb347, 0, 8);
+flashLight.position.set(0.15, -0.1, -1.1); // ahead of the muzzle: lights the room, not the gun in the hand
 camera.add(flashLight);
 
 export { boxM, viewmodels, flash, flashLight };

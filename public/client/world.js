@@ -649,6 +649,6 @@ function flashLightAt(pos, color, power, dist, life) {
 }
 
 export {
-  doorOpen, doorBoxes, LIFTS, PADS, solids, worldMeshes, waterMeshes, trees, animateDust, setDoor, animateDoors, nearDoor,
+  doorOpen, doorBoxes, LIFTS, PADS, solids, KIND, worldMeshes, waterMeshes, trees, animateDust, setDoor, animateDoors, nearDoor,
   glowMat, liftStart, updateLifts, padObjs, animateRuin, animateMetro, animatePads, flashLightAt, animateTheme,
 };
