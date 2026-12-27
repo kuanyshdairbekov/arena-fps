@@ -1,7 +1,7 @@
 // «Бомба» on this device: the two points on the map, the bomb itself, the round's messages,
 // setting the bomb and taking it apart, and watching teammates after dying.
 import * as THREE from 'three';
-import { MAP, BOMB, BOMB_SITES, SITE_NAME, siteAt } from '../map.js';
+import { MAP, BOMB, BOMB_SITES, SITE_NAME, siteAt, siteR } from '../map.js';
 import { traceWorld } from '../ballistics.js';
 import { play } from '../audio.js';
 import { binds, keyName } from '../keybinds.js';
@@ -40,8 +40,8 @@ function letter(text, color) {
 }
 const rings = SITES.map((p, i) => {
   const mat = new THREE.MeshBasicMaterial({ color: 0xffa726, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(BOMB.siteR - 0.22, BOMB.siteR, 56), mat);
-  const fill = new THREE.Mesh(new THREE.CircleGeometry(BOMB.siteR - 0.22, 40), new THREE.MeshBasicMaterial({ color: 0xffa726, transparent: true, opacity: 0.07, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(siteR(p) - 0.22, siteR(p), 56), mat);
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(siteR(p) - 0.22, 40), new THREE.MeshBasicMaterial({ color: 0xffa726, transparent: true, opacity: 0.07, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
   for (const m of [ring, fill]) { m.rotation.x = -Math.PI / 2; m.position.set(p[0], p[1] + 0.04, p[2]); root.add(m); }
   const tag = letter(SITE_NAME[i], '#ffb74d');
   tag.position.set(p[0], p[1] + 3.2, p[2]);
