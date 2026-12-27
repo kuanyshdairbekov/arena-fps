@@ -209,16 +209,56 @@ function rail(g, w, y, z0, z1, x = 0) {
 }
 const screw = (g, x, y, z, r = 0.0042) => { const s = Math.sign(x) || 1; g.add(cyl(r, r, 0.002, MAT.steel, x, y, z, 'x', 10), box(0.0024, 0.0012, r * 1.5, MAT.hole, x + s * 0.0002, y, z)); };
 
-// Hand closed round a grip; the sleeve runs back out of view. The sculpted fist comes from
-// hands.glb (tools/blender/build_hand.py); without it the hand is built from jointed fingers.
+// Hand closed round a grip; the sleeve runs back out of view. Glove and sleeve come from
+// hands.glb (tools/blender/build_arms.py): a fist for grips and an open hand that carries a
+// handguard from below. Without the file the hand is built from jointed fingers.
 let HAND = null;
+// materials of the modelled hands, coloured together with MAT.glove and MAT.sleeve (applyHands in people.js)
+export const HAND_MATS = { gloves: [], sleeves: [] };
+// the same shape for the other side of the body
+function mirrored(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.scale(-1, 1, 1);
+  for (const at of Object.values(g.attributes)) { // every triangle turned over, or it would face inwards
+    const a = at.array, n = at.itemSize;
+    for (let i = 0; i < a.length; i += 3 * n) for (let k = 0; k < n; k++) { const t = a[i + n + k]; a[i + n + k] = a[i + 2 * n + k]; a[i + 2 * n + k] = t; }
+  }
+  return g;
+}
+function modelledArm(kind, side) {
+  const H = HAND[kind], G = side > 0 ? H.R : H.L;
+  const a = new THREE.Group(), f = new THREE.Group();
+  a.add(f); a.userData.fore = f; a.userData.isArm = true; a.userData.cuff = H.cuff;
+  a.add(mesh(G.hand, H.glove)); f.add(mesh(G.sleeve, H.cloth));
+  return a;
+}
+// A longer forearm: drawn out from the cuff, so that it does not come away from the glove
+function reach(a, k) {
+  const f = a.userData.fore;
+  f.scale.z = k;
+  if (a.userData.cuff) f.position.z = -a.userData.cuff * (k - 1);
+}
+// Open left hand under a handguard: the middle of the palm at (x, y, z), fingers across the gun.
+// `fist` is what stands there when hands.glb is missing.
+function hold(x, y, z, yaw, pitch, roll, fist) {
+  if (!HAND) return fist();
+  const a = modelledArm('hold', -1);
+  a.position.set(x, y, z);
+  a.rotation.set(pitch, -yaw, roll, 'YXZ');
+  reach(a, 1.5); // the elbow stays below the edge of the screen
+  return a;
+}
+const HOLD = [0.8, 0.38, 0]; // yaw, pitch, roll of the carrying hand on a long gun
 function arm(x, y, z, side = 1, yaw = 0.35, pitch = 0.25) {
+  if (HAND) {
+    const a = modelledArm('grip', side);
+    a.position.set(x, y, z);
+    a.rotation.set(pitch, side * yaw, 0, 'YXZ');
+    return a;
+  }
   const a = new THREE.Group(), s = side;
   const f = new THREE.Group(); a.add(f); a.userData.fore = f;                      // forearm, may turn on its own
-  if (HAND) {
-    a.add(mesh(side > 0 ? HAND.R : HAND.L, MAT.hand));
-    f.position.set(s * 0.02, 0.012, -0.034); f.scale.set(1.12, 1.12, 1);              // the cuff swallows the wrist
-  } else {
+  {
     const palm = rbox(0.034, 0.088, 0.082, MAT.glove, s * 0.026, 0, 0.012, 0.016); a.add(palm);
     a.add(sph(0.026, MAT.glove, s * 0.012, 0.012, 0.042, 1.1, 1.2, 1));             // heel of the thumb
     for (let i = 0; i < 4; i++) {
@@ -320,7 +360,7 @@ const GUN = {
     bolt.add(box(0.002, 0.01, 0.06, MAT.steel, 0.0176, 0.012, -0.05), cyl(0.0048, 0.0036, 0.028, MAT.steel, 0.031, 0.012, -0.076, 'x'), sph(0.0052, MAT.steel, 0.045, 0.012, -0.076));
     return {
       muzzle: [0, 0.002, -0.63], parts: { mag, bolt },
-      hands: [arm(0.0, -0.09, 0.079, 1), arm(-0.004, -0.034, -0.28, -1, 0.55, 0.32)],
+      hands: [arm(0.0, -0.09, 0.079, 1), hold(0, -0.036, -0.28, ...HOLD, () => arm(-0.004, -0.034, -0.28, -1, 0.55, 0.32))],
       mount: [0.2, -0.04, -0.3], grip: [[0, -0.09, 0.075], [0, -0.035, -0.28]],
     };
   },
@@ -497,7 +537,7 @@ const GUN = {
     g.add(rbox(0.016, 0.022, 0.05, MAT.gunGrey, 0, 0.032, -0.31, 0.003), box(0.0022, 0.022, 0.003, MAT.blued, 0, 0.053, -0.32)); for (const s of SIDES) g.add(box(0.002, 0.02, 0.008, MAT.gunGrey, s * 0.007, 0.052, -0.32));
     g.add(rbox(0.018, 0.018, 0.055, MAT.gunGrey, 0, 0.035, 0.05, 0.003)); for (const s of SIDES) g.add(box(0.0055, 0.018, 0.004, MAT.blued, s * 0.0046, 0.053, 0.04), rbox(0.002, 0.012, 0.04, MAT.hole, s * 0.0085, 0.036, 0.05, 0.0008));
     g.add(rbox(0.012, 0.03, 0.07, MAT.gunSteel, -0.03, 0.006, -0.06, 0.003));
-    const left = arm(-0.006, -0.05, -0.2, -1, 0.5, 0.3); left.userData.fore.scale.z = 1.9; // reaches far forward to load
+    const left = arm(-0.006, -0.05, -0.2, -1, 0.5, 0.3); reach(left, 1.9); // reaches far forward to load
     const warhead = moving(g, 'warhead', 0, 0, -0.435);
     warhead.add(...rocketBody(1).children);
     return {
@@ -558,12 +598,12 @@ const MODELLED = {
   },
   shotgun: {
     metal: 0.3, relief: 0.6, tint: 0.55, view: { ads: [0, -0.052, -0.3] },
-    info: { muzzle: [0, 0.025, -0.63], hands: () => [arm(0.0, -0.1, 0.137, 1), arm(-0.008, -0.044, -0.32, -1, 0.55, 0.32)], grip: [[0, -0.1, 0.135], [0, -0.03, -0.32]] },
+    info: { muzzle: [0, 0.025, -0.63], hands: () => [arm(0.0, -0.1, 0.137, 1), hold(0, -0.046, -0.32, ...HOLD, () => arm(-0.008, -0.044, -0.32, -1, 0.55, 0.32))], grip: [[0, -0.1, 0.135], [0, -0.03, -0.32]] },
     fit(g) { g.add(cyl(0.0125, 0.0125, 0.25, MAT.gunSteel, 0, -0.02, -0.31)); }, // magazine tube, seen when the pump is back
   },
   sniper: {
     metal: 0.35, relief: 0.6, tint: 0.7, drop: ['bolt'],
-    info: { muzzle: [0, -0.002, -0.87], hands: () => [arm(0.0, -0.145, 0.138, 1), arm(-0.006, -0.062, -0.3, -1, 0.55, 0.3)], grip: [[0, -0.14, 0.135], [0, -0.05, -0.3]] },
+    info: { muzzle: [0, -0.002, -0.87], hands: () => [arm(0.0, -0.145, 0.138, 1), hold(0, -0.064, -0.3, ...HOLD, () => arm(-0.006, -0.062, -0.3, -1, 0.55, 0.3))], grip: [[0, -0.14, 0.135], [0, -0.05, -0.3]] },
     fit(g, parts) { parts.mag.userData.grab = [-0.004, -0.19, -0.06]; },
   },
 };
@@ -576,11 +616,18 @@ export async function loadGunModels({ low = false } = {}) {
   } catch (e) { console.warn('gun models', e); return; }
   try {
     const { scene } = await loader.loadAsync(`/models/hands${low ? '-low' : ''}.glb`);
-    const L = scene.getObjectByName('handL'), R = scene.getObjectByName('handR');
-    if (!L?.isMesh || !R?.isMesh) throw new Error('hands.glb: no mesh handL or handR');
-    // only the shape and its relief: the colour is the character's skin or glove (applyHands)
-    MAT.hand = std({ color: MAT.glove.color.getHex(), roughness: 0.62, normalMap: L.material.normalMap });
-    HAND = { L: L.geometry, R: R.geometry };
+    const part = (n) => { const o = scene.getObjectByName(n); if (!o?.isMesh) throw new Error(`hands.glb: no mesh ${n}`); return o; };
+    // the pictures are grey on purpose: glove and sleeve take the character's colours (applyHands)
+    const pair = (name, native) => {
+      const h = part(`${name}Hand`), s = part(`${name}Sleeve`);
+      const glove = std({ color: MAT.glove.color.getHex(), map: h.material.map, normalMap: h.material.normalMap, roughness: 0.74 });
+      const cloth = std({ color: MAT.sleeve.color.getHex(), map: s.material.map, normalMap: s.material.normalMap, roughness: 0.95 });
+      HAND_MATS.gloves.push(glove); HAND_MATS.sleeves.push(cloth);
+      const own = { hand: h.geometry, sleeve: s.geometry }, other = { hand: mirrored(h.geometry), sleeve: mirrored(s.geometry) };
+      s.geometry.computeBoundingBox();
+      return { glove, cloth, cuff: s.geometry.boundingBox.min.z + 0.012, R: native > 0 ? own : other, L: native > 0 ? other : own };
+    };
+    HAND = { grip: pair('grip', 1), hold: pair('hold', -1) };
   } catch (e) { console.warn('hand model', e); }
   await Promise.all(Object.entries(MODELLED).map(async ([w, M]) => {
     try {
