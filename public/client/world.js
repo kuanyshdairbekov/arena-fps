@@ -364,7 +364,7 @@ const doorPivots = MAP.doors.map((d, i) => d.leaves.map((l) => {
   const pivot = new THREE.Group();
   pivot.position.set(l.h[0] + l.dir[0] * 0.05, 0, l.h[1] + l.dir[1] * 0.05);
   pivot.rotation.y = angleOf(l.dir);
-  const len = l.w - 0.08, H = DOOR.height - 0.02;
+  const len = l.w - 0.08, H = (l.tall || DOOR.height) - 0.02;
   const wood = surfaceMat('planks', C.door);
   const darker = surfaceMat('planks', 0x553319);
   const brass = new THREE.MeshStandardMaterial({ color: 0xd4a843, roughness: 0.3, metalness: 0.9 });

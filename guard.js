@@ -7,6 +7,7 @@
 //      - no faster over the ground than a run with the weapon in hand: a knife is quick, a sniper
 //        rifle slow (a boost or a jump pad raises the limit while it lasts);
 //      - no higher than a jump from the last place the player stood would carry them;
+//        (a ladder counts as standing all the way up it);
 //      - not through a wall on the way there.
 //    Phones on a poor network deliver positions late and in bunches, so every limit has slack for
 //    about a second and a half of delay. A refused position is simply not used; if the device keeps
@@ -66,6 +67,10 @@ export function createMoveCheck(MAP, solids, lifts = []) {
     const R = PLAYER.radius + 0.1;
     for (const l of lifts) {
       if (Math.abs(x - l.x) < l.half + R && Math.abs(z - l.z) < l.half + R && y > l.y0 - 0.3 && y < l.y1 + 0.3) return y;
+    }
+    // a ladder carries too: every rung is something to stand on
+    for (const b of solids) {
+      if (b.ladder && x + R > b.minX && x - R < b.maxX && z + R > b.minZ && z - R < b.maxZ && y > b.minY - 0.3 && y < b.maxY + 0.3) return y;
     }
     let top = null;
     for (const b of solids) {

@@ -12,6 +12,19 @@ export const CROUCH = { height: 1.2, eye: 1.0, speedMul: 0.42 };
 export const QUIET = 0.8;
 export const loud = (speed, w, crouch = false) => !crouch && speed > PLAYER.speed * (WEAPONS[w]?.speedMul || 1) * QUIET;
 export const STEP = 0.55;
+// Crouching in the air pulls the legs up by this much: a jump with a crouch gets onto the edge of
+// something a plain jump only bumps into, and through a window. The legs come down on landing.
+export const TUCK = 0.3;
+// A ladder is a thin solid on a wall with `ladder: { ax, dir }` (dir: which way the wall faces).
+// Push into it to climb, crouch to go down, keep still to hang; `sneak` in the input halves the speed.
+export const LADDER = { speed: 3.2, sneak: 1.6, reach: 0.08 };
+export function ladderAt(solids, p, h = PLAYER.height) {
+  const r = R + LADDER.reach;
+  for (const b of solids) {
+    if (b.ladder && p.x + r > b.minX && p.x - r < b.maxX && p.z + r > b.minZ && p.z - r < b.maxZ && p.y + h > b.minY && p.y < b.maxY + 0.02) return b;
+  }
+  return null;
+}
 const R = PLAYER.radius;
 
 export function hitWorld(solids, x, y, z, h = PLAYER.height) {
@@ -48,6 +61,19 @@ export function unstick(s, solids, h = PLAYER.height) {
   return true;
 }
 
+// Is only a beam over a window in the way (so that ducking gets the body through)?
+// any: whichever way the body goes (at the top of a ladder); otherwise only from the room outwards.
+function leapsOut(solids, p, axis, amount, any) {
+  let beam = false;
+  for (const b of solids) {
+    if (!(p.x + R > b.minX && p.x - R < b.maxX && p.z + R > b.minZ && p.z - R < b.maxZ && p.y + PLAYER.height > b.minY && p.y < b.maxY)) continue;
+    if (p.y + CROUCH.height > b.minY) return false; // it would stop a crouched body too
+    if (!b.leap || b.leap.ax !== axis || (!any && amount * b.leap.dir <= 0)) return false;
+    beam = true;
+  }
+  return beam;
+}
+
 // Jump pads (MAP.pads): { x, y, z, v }. Standing on one throws you with velocity v; until you land
 // the flight is left alone (s.fly), with only a little steering, so the pad always delivers you.
 export const PAD_R = 0.8;
@@ -68,9 +94,33 @@ export function touchPad(s, pads) {
 export function stepPlayer(s, inp, dt, solids) {
   if (inp.crouch) s.crouch = true;
   else if (s.crouch && !hitWorld(solids, s.pos.x, s.pos.y, s.pos.z, PLAYER.height)) s.crouch = false;
-  const h = s.crouch ? CROUCH.height : PLAYER.height;
+  let h = s.crouch ? CROUCH.height : PLAYER.height;
   const p = s.pos, v = s.vel;
+  // in the air with the legs up and a ledge right under them: the legs come down onto it (see TUCK)
+  if (s.crouch && !s.onGround) {
+    const b = hitWorld(solids, p.x, p.y, p.z, h);
+    if (b && b.maxY - p.y <= TUCK + 0.02 && !hitWorld(solids, p.x, b.maxY, p.z, h)) { p.y = b.maxY; v.y = 0; s.onGround = true; }
+  }
   unstick(s, solids, h);
+
+  // on a ladder: up while pushing into the wall (no higher than its top), down with crouch, still otherwise;
+  // pushing away from it, or jumping, lets go
+  const lad = s.fly ? null : ladderAt(solids, p, h);
+  let climb = 0; // the speed up the ladder, or false
+  if (lad) {
+    const into = -(lad.ladder.ax === 'x' ? inp.wx : inp.wz) * lad.ladder.dir * (inp.speed > 0.5 ? 1 : 0);
+    const pace = inp.sneak ? LADDER.sneak : LADDER.speed;
+    if (into > 0.3) climb = p.y < lad.maxY ? Math.min(pace, (lad.maxY - p.y) / dt + 0.5) : 0;
+    else if (inp.crouch && !s.onGround) climb = -pace;
+    else if (into > -0.3 && !s.onGround && !inp.jump) climb = 0;
+    else climb = false;
+  } else climb = false;
+  const onLadder = climb !== false;
+  if (onLadder && !s.onGround) { // hands on the rungs: nobody climbs crouched, unless the top is a window too low to stand in
+    s.crouch = !!s.crouch && !!hitWorld(solids, p.x, p.y, p.z, PLAYER.height);
+    h = s.crouch ? CROUCH.height : PLAYER.height;
+  }
+  s.climb = onLadder && !(s.onGround && climb <= 0) ? lad : null;
 
   // a person needs a couple of steps to get up to speed and stops a little quicker
   const faster = Math.hypot(inp.wx, inp.wz) * inp.speed > Math.hypot(v.x, v.z) + 0.1;
@@ -78,22 +128,31 @@ export function stepPlayer(s, inp, dt, solids) {
     v.x += inp.wx * 1.5 * dt; v.z += inp.wz * 1.5 * dt;
   } else {
     s.fly = false;
-    const accel = s.onGround ? (faster ? 7.5 : 10) : 3;
+    const accel = s.onGround || s.climb ? (faster ? 7.5 : 10) : 3;
     v.x += (inp.wx * inp.speed - v.x) * (1 - Math.exp(-accel * dt));
     v.z += (inp.wz * inp.speed - v.z) * (1 - Math.exp(-accel * dt));
   }
   if (s.onGround && inp.jump && !s.crouch) { v.y = inp.jumpV || 8; s.onGround = false; }
   const walked = s.onGround;
-  v.y = Math.max(v.y - 24 * dt, -40);
+  if (s.climb) v.y = climb;
+  const vy0 = v.y;
+  if (!s.climb) v.y = Math.max(v.y - 24 * dt, -40);
+  // legs pulled up while crouched in the air (not on a ladder)
+  let lift = s.crouch && !walked && !s.climb ? TUCK : 0;
+  const hit = () => hitWorld(solids, p.x, p.y + lift, p.z, h - lift);
 
   const moveH = (axis, amount) => {
     p[axis] += amount;
-    if (!hitWorld(solids, p.x, p.y, p.z, h)) return;
+    if (!hit()) return;
+    // leaping out of a window: in the air, heading outside, and only the beam over the window is in
+    // the way (see `leap` in map.js): the head goes down and the jump carries on.
+    // The same at the top of a ladder that ends at a window, whichever way the window faces.
+    if (!s.onGround && !s.crouch && leapsOut(solids, p, axis, amount, !!s.climb)) { s.crouch = true; h = CROUCH.height; return; }
     if (s.onGround) { // step up stairs / small ledges
       p.y += STEP;
-      if (!hitWorld(solids, p.x, p.y, p.z, h)) {
+      if (!hit()) {
         p.y -= STEP;
-        const b = hitWorld(solids, p.x, p.y, p.z, h);
+        const b = hit();
         if (b) p.y = b.maxY;
         return;
       }
@@ -104,16 +163,17 @@ export function stepPlayer(s, inp, dt, solids) {
   };
   const moveV = (amount) => {
     p.y += amount;
-    const b = hitWorld(solids, p.x, p.y, p.z, h);
+    const b = hit();
     if (!b) return;
     if (amount < 0) {
       if (v.y < -6.5) { s.landed = -v.y; v.x *= 0.7; v.z *= 0.7; } // the knees take the landing and it costs some speed
-      p.y = b.maxY; s.onGround = true;
+      p.y = b.maxY; s.onGround = true; lift = 0; // the legs come down onto it
     } else p.y = b.minY - h - 0.001; // a hair below the ceiling: exactly under it, rounding can count as inside it, and the player was thrown out sideways
     v.y = 0;
   };
 
-  const dx = v.x * dt, dy = v.y * dt, dz = v.z * dt;
+  // the height moved is the average of the speed before and after gravity: a jump is as high at 30 frames a second as at 144
+  const dx = v.x * dt, dy = (vy0 + v.y) / 2 * dt, dz = v.z * dt;
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) / 0.2));
   s.onGround = false;
   for (let i = 0; i < steps; i++) {
