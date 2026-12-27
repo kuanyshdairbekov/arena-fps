@@ -71,6 +71,7 @@ export function setupTouch(actions) {
     <button class="tb" id="t-use" aria-label="Дверь">🚪</button>
     <button class="tb" id="t-inspect" aria-label="Осмотреть оружие">👁</button>
     <button class="tb" id="t-score" aria-label="Счёт">📊</button>
+    <button class="tb" id="t-radio" aria-label="Радио: команды ботам">📻</button>
     <div id="t-edit"><span>Перетащите кнопки, куда удобно</span><button id="t-edit-reset">Сбросить</button><button id="t-edit-done">Готово</button></div>
   `;
   setupLayoutEditor(root);
@@ -146,6 +147,7 @@ export function setupTouch(actions) {
   tap('#t-use', actions.use);
   const scoreBtn = root.querySelector('#t-score');
   tap('#t-score', () => scoreBtn.classList.toggle('on', actions.score()));
+  tap('#t-radio', actions.radio);
   tap('#t-pause', actions.pause);
 }
 

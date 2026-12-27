@@ -20,6 +20,7 @@ export const ACTIONS = [
   { id: 'use', label: 'Дверь; удерживать: заложить или обезвредить бомбу', code: 'KeyE' },
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
   { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
+  { id: 'radio', label: 'Радио: команды ботам своей команды', code: 'KeyZ' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },
   { id: 'slot2', label: 'Пистолет', code: 'Digit2' },
   { id: 'slot3', label: 'Нож', code: 'Digit3' },

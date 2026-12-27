@@ -205,6 +205,7 @@ function tick() {
   if (G.B.on && !G.breakUntil) bombTick(now);
   liftTick(now);
   trainTick(now);
+  G.ordersTick(now);
   for (const b of bots()) botTick(b, now, dt);
   pickupTick(now);
 

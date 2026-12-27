@@ -40,6 +40,7 @@ import {
 } from './client/weapons.js';
 import { hideMenu, look, padActions } from './client/input.js';
 import { radar, updateHUD } from './client/hud.js';
+import { radioTick } from './client/radio.js';
 
 // ================= Main loop =================
 let lastFrame = performance.now();
@@ -56,6 +57,7 @@ function frame(tick) {
 
   // Thumbs, gamepad and the phone's tilt turn the view; on an enemy the sight slows down
   pollGamepad(padActions);
+  radioTick(now);
   const help = aimAid(now);
   if (touch.lookDX || touch.lookDY) {
     if (shared.playing && me.alive) look(touch.lookDX, touch.lookDY, 0.0045 * settings.touchSens * help.slow);
