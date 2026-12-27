@@ -20,6 +20,7 @@ import { flashAt, addCase, blood } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { onEco, ecoOff } from './economy.js';
 import { proof, takeXp } from './profile.js';
+import { radioHeard, radioOrder, radioReset } from './radio.js';
 import { pickupMeshes, toast, damage, showHitmarker, killfeed, killLine, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
 
 const shotEnd = new THREE.Vector3(), shotDir = new THREE.Vector3();
@@ -130,6 +131,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'welcome':
       window.__load?.wait(null);
+      radioReset();
       if (retry) { // back after a dropped connection
         clearTimeout(retry.timer);
         retry = null;
@@ -428,6 +430,8 @@ function onMessage(m) {
       }
       break;
     }
+    case 'radio': radioHeard(m); break;
+    case 'order': radioOrder(m); break;
     case 'chat': killfeed(`<span style="opacity:.7">${esc(m.text)}</span>`); break;
   }
 }

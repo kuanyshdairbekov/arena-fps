@@ -270,6 +270,40 @@
   #keyhelp small { margin-top: 4px; opacity: .7; font-size: 12px; }
   body:not(.playing) #keyhelp, body.touch #keyhelp { display: none; }
   body.touch #voicekeys, body:not(.playing) #voicekeys { display: none; }
+  /* Radio: the menu of orders to the bots, the order in force and what is said on the air */
+  #radio { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; z-index: 6; font-size: 14px; color: #fff; }
+  body:not(.playing) #radio { display: none; }
+  body.radio-open #voicekeys { display: none; }
+  #radio-menu { display: none; min-width: 230px; padding: 8px; border-radius: 10px; background: rgba(8,10,14,.82); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 6px 22px rgba(0,0,0,.45); }
+  #radio.open #radio-menu { display: block; }
+  #radio-menu .rt { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; opacity: .7; padding: 2px 6px 7px; }
+  #radio-menu .ri { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; font-weight: 600; }
+  #radio-menu .ri b { min-width: 22px; padding: 1px 0; border: 1px solid rgba(255,255,255,.5); border-radius: 4px; text-align: center; background: rgba(0,0,0,.35); font-size: 13px; }
+  #radio-menu .ri.sel { background: rgba(255,255,255,.18); }
+  #radio-menu .ri.cur { color: #fde68a; }
+  #radio-menu .ri.cur b { border-color: #fde68a; }
+  #radio-menu .rh { font-size: 11px; opacity: .6; padding: 6px 6px 1px; }
+  #radio-now { display: none; padding: 4px 9px; border-radius: 6px; background: rgba(8,10,14,.6); border-left: 3px solid #fde68a; font-size: 12px; }
+  #radio-now.on { display: block; }
+  #radio-log { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  #radio-log div { padding: 4px 9px; border-radius: 6px; background: rgba(8,10,14,.6); font-size: 13px; transition: opacity .5s; }
+  #radio-log div.out { opacity: 0; }
+  #radio-log i { font-style: normal; margin-right: 5px; }
+  #radio-log b { margin-right: 3px; }
+  body.touch #radio { top: 0; bottom: 0; transform: none; justify-content: center; }
+  body.touch #radio-menu { padding: 5px 6px; }
+  body.touch #radio-menu .rt { padding: 1px 6px 3px; }
+  body.touch #radio-menu .rh { display: none; }
+  /* on a phone the right edge belongs to the thumbs: the order in force and the talk go under the score */
+  body.touch #radio-now { position: fixed; left: 50%; top: 146px; transform: translateX(-50%); white-space: nowrap; }
+  body.touch #radio-log { position: fixed; left: 50%; top: 174px; transform: translateX(-50%); align-items: center; white-space: nowrap; }
+  body.touch #radio.open { z-index: 20; }
+  body.touch #radio.open #radio-menu { pointer-events: auto; }
+  body.touch #radio-menu .ri { padding: 6px 10px; font-size: 15px; }
+  #t-radio { display: none !important; }
+  body.has-radio #t-radio { display: flex !important; }
+  body.android #t-radio { left: calc(50% - 106px); top: auto; bottom: 10px; width: 44px; height: 32px; border-radius: 16px; font-size: 15px; }
+  body.ios #t-radio { left: calc(50% - 108px); bottom: calc(6px + env(safe-area-inset-bottom)); width: 46px; height: 30px; border-radius: 15px; font-size: 14px; }
   body.touch .big { font-size: 26px; }
   #radar { position: fixed; display: none; top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); width: clamp(150px, 24vh, 230px); height: clamp(150px, 24vh, 230px); pointer-events: none; }
   body.radar #radar { display: block; }
@@ -336,6 +370,7 @@
   <div id="blind"></div>
   <div id="killfeed"></div>
   <div id="voicekeys"></div>
+  <div id="radio"><div id="radio-menu"></div><div id="radio-now"></div><div id="radio-log"></div></div>
   <div id="keyhelp"></div>
   <div id="center-msg"></div>
   <canvas id="radar"></canvas>

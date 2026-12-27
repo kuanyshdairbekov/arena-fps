@@ -5,16 +5,17 @@ import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
 import { SKINS, SKIN, skinsOf, skinFor } from '../public/skins.js';
 import { WEAPON_SKINS, SKINNED } from '../public/weapon-skins.js';
-import { RESPAWN_MS, ids } from './common.js';
+import { RESPAWN_MS, ids, ownKey } from './common.js';
 import { trackAt, trainEta } from '../public/train.js';
+import { RADIO_BY_ID, RADIO_ACK, PUSH } from '../public/radio.js';
 
 export function installBots(G) {
 const {
   mapId, TEAM_NAMES, teams, players, doorOpen, doorBoxes, PADS, LIFTS, liftBoxes, SOLIDS, LOADOUT, pickups,
   enemies, send, broadcast, bots, spawn, lineOfSight, eyeOf, recordHistory, handleShoot, toggleDoor, GUN_RANK,
-  liftUnder, race, handleMelee,
+  liftUnder, race, handleMelee, mode,
 } = G;
-Object.assign(G, { smallerTeam, handleTeam, addBot, removeBot, botRespawn, botTick });
+Object.assign(G, { smallerTeam, handleTeam, addBot, removeBot, botRespawn, botTick, handleRadio, ordersTick, radioHello });
 const TRAINS = G.MAP.trains || [];
 
 // ---------- bots ----------
@@ -57,6 +58,7 @@ function handleTeam(p, team, now) {
   p.lastSwitch = now;
   moveTeam(p, team);
   send(p.ws, { t: 'team', team });
+  radioHello(p);
   broadcast({ t: 'chat', text: `${p.name} теперь в команде «${TEAM_NAMES[team]}»` });
   // keep the sides even: a bot goes the other way if the new team became too big
   const count = (t) => [...players.values()].filter((q) => q.team === t).length;
@@ -153,16 +155,103 @@ function bombGoal(b, now) {
   if (b.team === 0) {
     if (S.planted) return { p: postNear(b, `guard${S.n}`, S.at, 9), near: 1 }; // stay around the bomb until it goes off
     if (S.carrier === b.id) {
-      const p = postNear(b, `plant${S.n}`, SITES[S.goal], siteR(SITES[S.goal]) - 1.5);
+      const p = postNear(b, `plant${S.n}-${S.goal}`, SITES[S.goal], siteR(SITES[S.goal]) - 1.5);
       return { p, near: 0.6, arrive: () => { if (b.bot.st.onGround) G.bombAct(b, 'plant', now); } };
     }
     if (!S.carrier && S.at) return { p: S.at, near: 0.3 }; // the bomb lies on the floor: pick it up
-    return { p: postNear(b, `escort${S.n}`, SITES[S.goal], 8), near: 1 };
+    return { p: postNear(b, `escort${S.n}-${S.goal}`, SITES[S.goal], 8), near: 1 };
   }
   if (S.planted) return { p: S.at, near: 1.1, arrive: () => G.bombAct(b, 'defuse', now) };
   // defenders split between the points and change places now and then
   const turn = Math.floor((now + b.id * 7919) / 25000), site = (b.id + turn) % SITES.length;
   return { p: postNear(b, `hold${S.n}-${turn}`, SITES[site], 9), near: 1 };
+}
+
+// ---- Radio: a person's orders to the bots of their own side (the list is in public/radio.js) ----
+// One standing order per side, the latest. It ends when its author leaves or changes sides, when a
+// bomb round ends or the bomb is set (everything is different then), or when «Действуйте сами» is said.
+const orders = [null, null]; // { kind, by, n, pos, yaw, spots, to, done, until, site, round, planted }
+G.orders = orders;
+let orderN = 0;
+const tellSide = (team, msg) => { for (const p of players.values()) if (p.team === team && !p.isBot) send(p.ws, msg); };
+const orderMsg = (team) => ({ t: 'order', c: orders[team]?.kind || '', by: orders[team]?.by || 0 });
+function setOrder(team, o) {
+  if (!o && !orders[team]) return;
+  orders[team] = o;
+  tellSide(team, orderMsg(team));
+}
+// Somebody who has just come in, or changed sides, learns what their side's bots are doing
+function radioHello(p) { if (teams) send(p.ws, orderMsg(p.team)); }
+// «Вперёд»: the furthest place straight ahead of the commander that can be seen and stood on
+function aheadOf(p) {
+  let best = p.p.slice();
+  if (!G.nav) return best;
+  const eye = eyeOf(p), dx = -Math.sin(p.yaw), dz = -Math.cos(p.yaw);
+  for (let d = 4; d <= PUSH.reach; d += 2) {
+    const at = [eye[0] + dx * d, eye[1], eye[2] + dz * d];
+    if (!lineOfSight(eye, at)) break;
+    const n = G.nav.nodes[G.nav.nearest([at[0], p.p[1] + 0.5, at[2]], 6)];
+    if (n && n.edges.length && Math.hypot(n.x - at[0], n.z - at[2]) < 2) best = [n.x, n.y, n.z];
+  }
+  return best;
+}
+function handleRadio(p, msg, now) {
+  const c = ownKey(RADIO_BY_ID, msg.c) ? RADIO_BY_ID[msg.c] : null;
+  if (!c || (c.bomb && mode !== 'bomb') || now - (p.lastRadio || 0) < 600) return;
+  p.lastRadio = now;
+  if (!teams) { send(p.ws, { t: 'radio', c: 'solo' }); return; }
+  if (!p.alive) { send(p.ws, { t: 'radio', c: 'dead' }); return; }
+  tellSide(p.team, { t: 'radio', id: p.id, c: c.id });
+  const mine = bots().filter((b) => b.team === p.team), S = G.B;
+  let o = null;
+  if (c.site !== undefined) {
+    // the attackers' bots carry the bomb there by themselves; the defenders' bots get a place to hold
+    if (p.team === 0) { if (!S.planted) S.goal = c.site; } else if (!S.planted) o = { kind: c.id, site: c.site };
+  } else if (c.id !== 'free') {
+    o = { kind: c.id, pos: p.p.slice(), yaw: p.yaw };
+    if (c.id === 'hold') o.spots = new Map(mine.filter((b) => b.alive).map((b) => [b.id, b.p.slice()]));
+    if (c.id === 'push') Object.assign(o, { to: aheadOf(p), until: now + PUSH.ms, done: new Set() });
+  }
+  if (o) Object.assign(o, { by: p.id, n: ++orderN, round: S.n, planted: S.planted });
+  orders[p.team] = o;
+  tellSide(p.team, orderMsg(p.team));
+  // the bot closest to the commander answers for all of them
+  const far = (b) => Math.hypot(b.p[0] - p.p[0], b.p[2] - p.p[2]);
+  const near = mine.filter((b) => b.alive).sort((a, b) => far(a) - far(b))[0];
+  if (!near) { send(p.ws, { t: 'radio', c: mine.length ? 'down' : 'none' }); return; }
+  const team = p.team, a = Math.floor(Math.random() * RADIO_ACK.length);
+  setTimeout(() => { if (players.has(near.id)) tellSide(team, { t: 'radio', id: near.id, c: 'ok', a }); }, 450 + Math.random() * 400);
+}
+function ordersTick(now) {
+  for (const t of [0, 1]) {
+    const o = orders[t];
+    if (!o) continue;
+    const c = players.get(o.by);
+    if (!c || c.team !== t || o.round !== G.B.n || o.planted !== G.B.planted || (o.until && now >= o.until)) setOrder(t, null);
+  }
+}
+// What the order asks of this bot right now: { p, near, arrive, leash, look, run, moving } as for a bomb goal, or null.
+// leash: even in a fight the bot does not go further than this from p. look: where it faces while it waits.
+function orderGoal(b, now) {
+  const o = teams ? orders[b.team] : null;
+  if (!o) return null;
+  const B = b.bot, S = G.B;
+  // with the bomb in its hands at a point, or next to a set bomb, a bot that has come where it was told does the obvious
+  const arrive = () => {
+    if (!S.on || S.phase !== 'live') return;
+    if (S.carrier === b.id) { if (B.st.onGround) G.bombAct(b, 'plant', now); } else if (S.planted && b.team === 1) G.bombAct(b, 'defuse', now);
+  };
+  const sweep = Math.sin(now / 1900 + b.id * 2.4) * 0.8;
+  const outFrom = (c) => (Math.hypot(b.p[0] - c[0], b.p[2] - c[2]) > 1 ? Math.atan2(-(b.p[0] - c[0]), -(b.p[2] - c[2])) : o.yaw ?? b.yaw) + sweep;
+  if (o.kind === 'hold') return { p: o.spots.get(b.id) || postNear(b, `ord${o.n}`, o.pos, 5), near: 1, leash: 2.5, look: o.yaw + sweep, arrive };
+  if (o.kind === 'follow') {
+    const c = players.get(o.by);
+    return c?.alive ? { p: c.p, near: 2.5 + (b.id % 3), leash: 14, moving: true, run: true, arrive } : null; // their commander is down: on their own until he is back
+  }
+  if (o.kind === 'defend') return { p: postNear(b, `ord${o.n}`, o.pos, 7), near: 1, leash: 9, look: outFrom(o.pos), arrive };
+  if (o.kind === 'push') return o.done.has(b.id) ? null : { p: postNear(b, `ord${o.n}`, o.to, 4), near: 1.5, run: true, arrive: () => o.done.add(b.id) };
+  const site = BOMB_SITES[mapId].sites[o.site];
+  return { p: postNear(b, `ord${o.n}`, site, 8), near: 1, leash: 10, look: outFrom(site) };
 }
 
 function botTick(b, now, dt) {
@@ -220,7 +309,8 @@ function botTick(b, now, dt) {
 
   // ---- movement intent
   let mx = 0, mz = 0, speedMul = 1;
-  const goal = G.B.on ? bombGoal(b, now) : null;
+  const og = orderGoal(b, now); // an order over the radio comes before the bot's own plans
+  const goal = !og && G.B.on ? bombGoal(b, now) : null;
   if (goal) goal.urgent = G.B.planted || G.B.carrier === b.id;
   const followPath = () => {
     if (!B.path) return false;
@@ -243,7 +333,19 @@ function botTick(b, now, dt) {
     mx = dx / d; mz = dz / d;
     return true;
   };
-  if (acting) { /* stands still */ } else if (target && knife) {
+  // Walk to a goal's place; once within `near` of it, stop and do what is to be done there
+  const goTo = (g) => {
+    const gd = Math.hypot(g.p[0] - b.p[0], g.p[2] - b.p[2]);
+    if (gd > g.near || Math.abs(g.p[1] - b.p[1]) > 1.2) {
+      if (g.moving && B.path && B.pathTo && Math.hypot(g.p[0] - B.pathTo[0], g.p[2] - B.pathTo[2]) > 2.5) B.path = null; // the one followed has moved on
+      if (!B.path) { B.nextPath = Math.min(B.nextPath, now + 250); botPathTo(b, g.p, now); if (B.path) B.pathTo = g.p.slice(); }
+      if (!followPath() && gd < 2.5 && clearWalk(b.p, g.p[0], g.p[2])) { mx = (g.p[0] - b.p[0]) / (gd || 1); mz = (g.p[2] - b.p[2]) / (gd || 1); } // the last step off the graph
+      if (g.run && gd > 6) speedMul = 1.25;
+    } else { B.path = null; g.arrive?.(); }
+  };
+  if (acting) { /* stands still */ } else if (og?.leash && target && Math.hypot(og.p[0] - b.p[0], og.p[2] - b.p[2]) > og.leash) {
+    goTo(og); // told to stay around here: back to the place, shooting on the way
+  } else if (target && knife) {
     const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
     speedMul = 1.2; // as fast as a person runs with a knife
     if (dist > 1.2) {
@@ -273,13 +375,10 @@ function botTick(b, now, dt) {
         if (clearWalk(b.p, b.p[0] + sx * 0.5, b.p[2] + sz * 0.5)) { mx = sx; mz = sz; B.strafe = -B.strafe; B.strafeUntil = now + 500 + Math.random() * 700; } else { mx = 0; mz = 0; }
       }
     }
+  } else if (og) {
+    goTo(og);
   } else if (goal && (goal.urgent || !(B.lastSeen && now - B.lastSeenAt < 2500))) {
-    // «Бомба»: to the point, to the bomb, or to a place to hold
-    const gd = Math.hypot(goal.p[0] - b.p[0], goal.p[2] - b.p[2]);
-    if (gd > goal.near || Math.abs(goal.p[1] - b.p[1]) > 1.2) {
-      if (!B.path) { B.nextPath = Math.min(B.nextPath, now + 250); botPathTo(b, goal.p, now); }
-      if (!followPath() && gd < 2.5 && clearWalk(b.p, goal.p[0], goal.p[2])) { mx = (goal.p[0] - b.p[0]) / (gd || 1); mz = (goal.p[2] - b.p[2]) / (gd || 1); } // the last step off the graph
-    } else { B.path = null; goal.arrive?.(); }
+    goTo(goal); // «Бомба»: to the point, to the bomb, or to a place to hold
   } else if (B.lastSeen && now - B.lastSeenAt < 7000) {
     // Hunt: go where the enemy was last seen
     if (!B.path) botPathTo(b, B.lastSeen, now);
@@ -327,6 +426,8 @@ function botTick(b, now, dt) {
     wantPitch = Math.atan2(dy, Math.hypot(dx, dz));
   } else if (mx || mz) {
     wantYaw = Math.atan2(-mx, -mz);
+  } else if (og?.look !== undefined) {
+    wantYaw = og.look; // waiting where it was told: watches the approaches
   }
   const k = Math.min(1, D.turn * dt);
   b.yaw = wrapAngle(b.yaw + wrapAngle(wantYaw - b.yaw) * k);

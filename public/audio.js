@@ -34,7 +34,7 @@ export const BANK = {
   draw: [takes('draw', 2), 0.4], pin: [old('pin'), 0.8], bounce: [old('bounce'), 0.35],
   pickup: [old('pickup'), 0.9], door: [old('door'), 1.2], pad: [old('pad'), 1], lift: [old('lift'), 3],
   power: [old('power'), 2], gunpick: [old('gunpick'), 0.6],
-  killding: [one('killding'), 0.4], horn: [one('horn'), 1.4],
+  killding: [one('killding'), 0.4], horn: [one('horn'), 1.4], radio_on: [one('radio_on'), 0.25],
   ladder: [takes('ladder', 3), 0.36], // a boot on an iron rung (ffmpeg: three damped tones and a click)
   // «Бомба» and the smoke and flash grenades (made with ffmpeg from tones and noise, see README)
   bomb_beep: [one('bomb_beep'), 0.12], bomb_arm: [one('bomb_arm'), 0.55], bomb_plant: [one('bomb_plant'), 0.8], bomb_defuse: [one('bomb_defuse'), 0.75],

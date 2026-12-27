@@ -12,6 +12,7 @@ import { $, ui, choice, syncSetup, pendingBots } from './ui.js';
 import { renderer, camera } from './scene.js';
 import { esc } from './feedback.js';
 import { ws, retry, serverUrl, connect, sendMsg } from './net.js';
+import { openRadio, toggleRadio, radioOpen, radioPick, radioMove, radioConfirm, closeRadio } from './radio.js';
 import { toggleShop, buyKey } from './economy.js';
 import { switchTo, cycleWeapon, cycleNade, startReload, useKey, cancelNade, quickNadeDown, quickNadeUp, secondary, inspect } from './weapons.js';
 
@@ -53,7 +54,7 @@ function showMenu() {
   shared.playing = false;
   document.body.classList.remove('playing');
   ui.overlay.style.display = 'flex';
-  keys.clear(); shared.mouseDown = false; releaseAllTouches();
+  keys.clear(); shared.mouseDown = false; releaseAllTouches(); closeRadio();
   cancelNade(); shared.nadeKeyHeld = false;
   if (!settings.toggleAim) shared.aiming = false;
   if (me.id) { shared.pickedMap = MAP.id; choice.mode = shared.mode; choice.team = me.team ?? choice.team; syncSetup(); }
@@ -175,6 +176,9 @@ function flashMutes() {
 drawMutes(); onBindsChange(drawMutes);
 
 function pressInput(code, repeat) {
+  // with the radio menu open the number keys pick an order and do not change the weapon
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  if (digit && radioOpen()) { if (!repeat) radioPick(Number(digit[1])); return true; }
   keys.add(code);
   if (!repeat && buyKey(code)) return true; // the shop is open: the numbers buy
   const a = actionOf(code);
@@ -187,6 +191,7 @@ function pressInput(code, repeat) {
   else if (a === 'buy') { if (!repeat) toggleShop(); }
   else if (a === 'nadeKind') { if (!repeat) cycleNade(); }
   else if (a === 'inspect') { if (!repeat) inspect(); }
+  else if (a === 'radio') { if (!repeat) toggleRadio(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);
   else if (a === 'score') shared.scoreboardOpen = true;
   else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); flashMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
@@ -241,15 +246,21 @@ const actions = {
   inspect: () => inspect(),
   score: () => { shared.scoreboardOpen = !shared.scoreboardOpen; return shared.scoreboardOpen; },
   next: () => cycleWeapon(1),
+  radio: () => toggleRadio(),
   pause: () => showMenu(),
 };
 setupTouch(actions);
 info.gyro = gyroStatus;
 onChange(() => { if (IS_TOUCH) enableGyro(); });
 // The same actions from a gamepad; the triggers are held, not tapped
+// With the radio menu open the D-pad walks its list, jump confirms and crouch closes it
 const padActions = {
-  jump: actions.jump, reload: actions.reload, use: actions.use, inspect: actions.inspect,
-  crouch: () => { if (shared.playing) actions.crouch(); },
+  jump: () => { if (radioOpen()) radioConfirm(); else actions.jump(); },
+  use: () => { if (radioOpen()) radioMove(-1); else actions.use(); },
+  inspect: () => { if (radioOpen()) radioMove(1); else actions.inspect(); },
+  reload: actions.reload,
+  radio: () => { if (radioOpen()) closeRadio(); else { openRadio(); radioMove(1); } },
+  crouch: () => { if (radioOpen()) closeRadio(); else if (shared.playing) actions.crouch(); },
   next: () => { if (shared.playing) cycleWeapon(1); }, prev: () => { if (shared.playing) cycleWeapon(-1); },
   aim: (down) => { if (shared.playing) secondary(down); },
   nade: (down) => { if (down) quickNadeDown(); else quickNadeUp(); },

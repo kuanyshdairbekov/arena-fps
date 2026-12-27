@@ -22,6 +22,7 @@ export const ACTIONS = [
   { id: 'buy', label: 'Магазин (в режиме «Бомба»)', code: 'KeyB' },
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
   { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
+  { id: 'radio', label: 'Радио: команды ботам своей команды', code: 'KeyZ' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },
   { id: 'slot2', label: 'Пистолет', code: 'Digit2' },
   { id: 'slot3', label: 'Нож', code: 'Digit3' },
@@ -109,7 +110,7 @@ const GROUPS = [
   ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'walk', 'crouch', 'crouch2']],
   ['Бой', ['fire', 'aim', 'reload', 'nade', 'lastWeapon', 'inspect']],
   ['Оружие', ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7']],
-  ['Прочее', ['use', 'buy', 'score']],
+  ['Прочее', ['use', 'buy', 'radio', 'score']],
 ];
 const LABEL = Object.fromEntries(ACTIONS.map((a) => [a.id, a.label]));
 

@@ -28,11 +28,13 @@ function emptied() {
   G.roundEnd = G.breakUntil = 0;
   G.lastResult = null;
   G.B.phase = 'idle';
+  G.orders[0] = G.orders[1] = null;
 }
 // What a newcomer cannot see in the snapshots: the smoke that stands now, and how the bomb round is going
 function hello(p, now) {
   for (const s of G.smokes) send(p.ws, { t: 'smoke', n: s.id, p: s.p, ms: s.until - now });
   if (G.B.on) G.bombHello(p, now);
+  G.radioHello(p);
   G.ecoTell(p, null, now);
 }
 function connect(ws) {
@@ -148,6 +150,7 @@ function connect(ws) {
       case 'buy': G.ecoBuy(me, msg.i, now); break; // the shop of the round modes (server/economy.js)
       case 'bomb': if (G.B.on && typeof msg.a === 'string') G.bombAct(me, msg.a, now); break; // set it, take it apart, or stop
       case 'door': handleDoor(me, msg, now); break;
+      case 'radio': G.handleRadio(me, msg, now); break; // an order to the bots of my side
       case 'team': handleTeam(me, msg.team, now); break;
       case 'skin': // another character, picked in the pause menu
         G.wear(me, msg); // and other finishes on the weapons; only what the player has opened
