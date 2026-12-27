@@ -22,7 +22,8 @@ const slotEls = {};
 for (const w of WEAPON_ORDER) {
   const el = document.createElement('div');
   el.className = 'slot';
-  el.innerHTML = `<b>${WEAPONS[w].slot}</b>${WEAPONS[w].name}`;
+  // the key, a silhouette made from the game's own model (public/ui/w-*.png), and the name for the one in the hands
+  el.innerHTML = `<b>${WEAPONS[w].slot}</b><i class="wi" style="--m:url(/ui/w-${w}.png)"></i><span class="sn">${WEAPONS[w].name}</span>`;
   el.addEventListener('pointerdown', (e) => { e.stopPropagation(); switchTo(w); });
   ui.slots.append(el);
   slotEls[w] = el;
@@ -33,6 +34,7 @@ applyCrosshair();
 onChange(applyCrosshair);
 
 let fpsAcc = 0, fpsFrames = 0, fps = 0, lastNadeShown = '';
+let slotsKey = '', slotsAt = 0; // the bar steps back a few seconds after the last change in it
 // which grenade the button on a phone throws: a tap on the small button beside it takes the next kind
 const kindBtn = document.getElementById('t-nk');
 kindBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cycleNade(); });
@@ -130,16 +132,23 @@ function updateHUD(now, dt) {
   setText(ui.wname, me.reloading ? `Перезарядка ${Math.max(0, (me.reloadEnd - now) / 1000).toFixed(1)}с` : def.name);
   setText(ui.ammo, def.type === 'gun' ? `${me.ammo[me.w]} / ${me.reserve[me.w]}`
     : def.type === 'nade' ? `${NADES[me.nk].short} × ${nadesOf()}` : '∞');
+  let key = me.w;
   for (const w of WEAPON_ORDER) {
+    const off = !owns(w) || (w === 'grenade' && nadesAll() <= 0);
     slotEls[w].classList.toggle('on', w === me.w);
-    slotEls[w].classList.toggle('off', !owns(w) || (w === 'grenade' && nadesAll() <= 0));
+    slotEls[w].classList.toggle('off', off);
+    key += off ? '0' : '1';
   }
+  key += `${me.nk}${me.nades}${me.sm}${me.fl}${me.alive ? 1 : 0}`;
+  const clock = performance.now();
+  if (key !== slotsKey) { slotsKey = key; slotsAt = clock; }
+  ui.slots.classList.toggle('idle', !IS_TOUCH && clock - slotsAt > 3500);
   if (me.w !== 'grenade' || !me.nadeAiming) keepNadeKind();
   const nadeKey = `${me.nk}${me.nades}${me.sm}${me.fl}`;
   if (lastNadeShown !== nadeKey) {
     lastNadeShown = nadeKey;
     // all three kinds with what is left of each; the one in the hand is bright
-    slotEls.grenade.innerHTML = `<b>${WEAPONS.grenade.slot}</b>` + NADE_KINDS.map((k) => `<i class="nk${k === me.nk ? ' on' : ''}${nadesOf(k) ? '' : ' no'}">${NADES[k].short} ${nadesOf(k)}</i>`).join('');
+    slotEls.grenade.innerHTML = `<b>${WEAPONS.grenade.slot}</b><i class="wi" style="--m:url(/ui/w-grenade.png)"></i><span class="sn nks">` + NADE_KINDS.map((k) => `<i class="nk${k === me.nk ? ' on' : ''}${nadesOf(k) ? '' : ' no'}">${NADES[k].short} ${nadesOf(k)}</i>`).join('') + '</span>';
     if (kindBtn) { kindBtn.textContent = NADE_ICON[me.nk]; kindBtn.dataset.k = me.nk; }
     const g = document.getElementById('t-nade'); if (g) g.dataset.k = me.nk;
   }

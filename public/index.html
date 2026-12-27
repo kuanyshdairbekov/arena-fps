@@ -59,9 +59,18 @@
   .small { font-size: 11px; opacity: .75; letter-spacing: .08em; text-transform: uppercase; }
   #hpbar { width: 180px; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
   #hpfill { height: 100%; width: 100%; background: #4ade80; transition: width .15s, background .15s; }
-  #slots { display: flex; gap: 6px; pointer-events: auto; }
-  .slot { background: rgba(0,0,0,.4); border: 2px solid transparent; border-radius: 6px; padding: 4px 8px; font-size: 12px; text-align: center; min-width: 54px; cursor: pointer; }
-  .slot b { display: block; font-size: 10px; opacity: .6; }
+  #slots { display: flex; gap: 6px; pointer-events: auto; align-items: flex-end; transition: opacity .15s; }
+  #slots.idle { opacity: .28; transition: opacity 1s; }
+  .slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; background: rgba(0,0,0,.4); border: 2px solid transparent; border-radius: 6px; padding: 6px 9px 4px; font-size: 11px; text-align: center; min-width: 62px; height: 40px; cursor: pointer; transition: height .12s, min-width .12s; }
+  .slot b { position: absolute; top: 2px; left: 5px; font-size: 10px; opacity: .6; }
+  .slot .wi { display: block; width: 58px; height: 20px; background: currentColor; opacity: .8; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  .slot .sn { display: none; white-space: nowrap; }
+  .slot.on { height: 58px; min-width: 96px; color: #ffcf8a; }
+  .slot.on .wi { width: 84px; height: 28px; opacity: 1; }
+  .slot.on .sn, .slot .sn.nks { display: block; }
+  .slot .sn.nks { font-size: 10px; color: #fff; }
+  body.touch .slot { min-width: 50px; padding: 5px 6px 3px; } body.touch .slot .wi { width: 46px; height: 18px; }
+  body.touch .slot.on { min-width: 62px; height: 46px; } body.touch .slot.on .wi { width: 54px; height: 20px; } body.touch .slot .sn:not(.nks) { display: none; }
   .slot.on { border-color: #facc15; background: rgba(250,204,21,.15); }
   .slot.off { opacity: .35; }
   #killfeed { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 5px; align-items: flex-end; pointer-events: none; }
@@ -144,7 +153,7 @@
   #blind { background: #fff; z-index: 4; }
   /* the three grenades in the weapon row: what is left of each, the one in the hand is bright */
   #scoreboard tr.out td { opacity: .45; } /* «Бомба»: out until the next round */
-  .slot .nk { font-style: normal; opacity: .5; margin-left: 6px; }
+  .slot .nk { font-style: normal; opacity: .5; margin-left: 5px; } .slot .nk:first-child { margin-left: 0; }
   .slot .nk.on { opacity: 1; color: #ffe08a; }
   .slot .nk.no { opacity: .25; }
   #t-nk { font-size: 15px; }
@@ -344,7 +353,7 @@
                 <button data-v="ski" style="background-image:url(/ui/map-ski.jpg)"><b>Лавина</b><i>Горнолыжная база в метель</i></button>
               </div></div>
             <div class="row"><span class="lbl">Режим</span>
-              <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех</button><button data-v="tdm">Команда на команду</button><button data-v="gun">Гонка вооружений</button><button data-v="bomb">Бомба</button></div><div id="mode-note"></div></div>
+              <div class="seg" id="mode-seg"><button data-v="ffa">Все против всех<small>Каждый сам за себя</small></button><button data-v="tdm">Команда на команду<small>Две стороны, общий счёт</small></button><button data-v="gun">Гонка вооружений<small>Убийства дают новое оружие</small></button><button data-v="bomb">Бомба<small>Раунды с одной жизнью</small></button></div><div id="mode-note"></div></div>
             <div class="row" id="team-row"><span class="lbl">Сторона</span>
               <div class="seg" id="team-seg"><button data-v="0">Террористы</button><button data-v="1">Спецназ</button><button data-v="-1">Авто</button></div></div>
             <button class="btn-secondary" id="apply"></button>

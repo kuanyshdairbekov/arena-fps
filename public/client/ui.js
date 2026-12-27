@@ -66,6 +66,7 @@ function syncSetup() {
   for (const h of $('char-seg').querySelectorAll('.side')) h.style.display = tdm && side >= 0 && Number(h.dataset.side) !== side ? 'none' : '';
   $('char-note').textContent = !tdm ? '' : side < 0 ? 'Выберите бойца для каждой стороны: наденете того, в чью команду попадёте'
     : `Бойцы стороны «${SIDE_NAMES[side]}». Сторона выбирается в разделе «Игра»`;
+  if (!me.id) ui.sub.textContent = `${MAP.name} · ${MODE_NAME[choice.mode]}`; // what «Играть» starts
   const inGame = !!me.id, moving = inGame && (shared.pickedMap !== MAP.id || choice.mode !== shared.mode);
   const changed = moving || (inGame && shared.teamMode && choice.team !== me.team);
   ui.setup.classList.toggle('ingame', inGame);
@@ -105,7 +106,6 @@ function openMap(id) {
     shared.pickedMap = b.dataset.v;
     syncSetup();
   });
-  ui.sub.textContent = `Карта: ${MAP.name}`;
 }
 $('apply').onclick = () => {
   if (shared.pickedMap === MAP.id && choice.mode === shared.mode) {
