@@ -197,6 +197,8 @@ html:not(.loading):not(.intro) #overlay { animation: menu-in .6s ease both; }
 .set-val { width: 42px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
 .set-row input[type=color] { background: none; border: 1px solid var(--line); padding: 2px; }
 #settings > .btn-secondary { align-self: flex-start; }
+.set-head { margin: 10px 0 0; font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--amber); }
+.set-head:first-child { margin-top: 0; }
 #controls { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: 14px; align-items: center; }
 #controls kbd { font-family: var(--display); font-weight: 600; font-size: 12px; letter-spacing: .06em; padding: 3px 8px; border: 1px solid rgba(242, 234, 217, .3); border-bottom-width: 2px; color: var(--amber); white-space: nowrap; justify-self: start; }
 #controls h4 { grid-column: 1 / -1; margin: 8px 0 0; font-family: var(--display); font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }

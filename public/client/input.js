@@ -125,6 +125,15 @@ function drawMutes() {
     return `<div class="${off ? 'off' : ''}"><b>${esc(keyName(binds[a]))}</b>${MUTE_LABEL[a]}<i>${off ? 'выкл' : 'вкл'}</i></div>`;
   }).join('');
 }
+// The panel is out of the way: a switched-off voice stays on screen as a reminder, the rest
+// shows for a few seconds after one of the keys is pressed
+let mutesTimer = 0;
+function flashMutes() {
+  const el = $('voicekeys');
+  el.classList.add('show');
+  clearTimeout(mutesTimer);
+  mutesTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
 drawMutes(); onBindsChange(drawMutes);
 
 function pressInput(code, repeat) {
@@ -140,7 +149,7 @@ function pressInput(code, repeat) {
   else if (a === 'inspect') { if (!repeat) inspect(); }
   else if (a === 'lastWeapon') switchTo(me.prevW);
   else if (a === 'score') shared.scoreboardOpen = true;
-  else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
+  else if (a.startsWith('mute')) { if (!repeat) { toggleMute(MUTE_OF[a]); drawMutes(); flashMutes(); play('ui_click', { vol: 0.6, bus: 'ui' }); } }
   else if (a.startsWith('slot')) {
     const n = Number(a.slice(4));
     const w = WEAPON_ORDER.find((k) => WEAPONS[k].slot === n);

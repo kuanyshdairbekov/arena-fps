@@ -40,6 +40,7 @@ const NADE_ICON = { he: '💥', smoke: '☁', flash: '✦' };
 // For "show FPS": the slowest half-second of the last ten, how long the game took to open and
 // how much it fetched over the network to do so (little on a repeat visit: the rest came from the cache).
 const fpsLog = [];
+const DEBUG_STATS = new URLSearchParams(location.search).has('debug');
 const loadInfo = () => { // noted by menu.js when the menu appears
   const L = window.__load;
   return L?.readyAt ? ` · Загрузка ${(L.readyAt / 1000).toFixed(1)} с, ${(L.readyBytes / 1048576).toFixed(1)} МБ` : '';
@@ -56,7 +57,52 @@ function raceBar(timer) {
   if (!lead || (lead.lv ?? 0) < me.lv) return mine + timer + (lead ? '<span class="rc">Вы впереди</span>' : '');
   return mine + timer + `<span class="rc">${(lead.lv ?? 0) > me.lv ? 'Впереди' : 'Наравне'}: ${esc(lead.n)} · <b>${(lead.lv ?? 0) + 1}</b></span>`;
 }
+// The keys, once: a newcomer's first match opens with a short list at the left edge. It goes away
+// by itself, and the full list stays in the menu under «Управление».
+const KEYS_SEEN = 'arena-keys-seen';
+let keyHelp = 0; // 0 not decided, 1 on screen, 2 done
+function keyHelpTick() {
+  if (keyHelp === 2 || !shared.playing || !me.alive) return;
+  if (keyHelp === 1) return;
+  let seen = true;
+  try { seen = !!localStorage.getItem(KEYS_SEEN); } catch { /* private mode: no hint */ }
+  if (seen || IS_TOUCH) { keyHelp = 2; return; }
+  keyHelp = 1;
+  const k = (...ids) => ids.map((id) => keyName(binds[id])).join(' ');
+  const rows = [
+    [k('forward', 'left', 'back', 'right'), 'движение'], [k('sprint'), 'бег'], [k('jump'), 'прыжок'], [k('crouch'), 'присесть'],
+    [k('fire'), 'огонь'], [k('aim'), 'прицел'], [k('reload'), 'перезарядка'],
+    [`${k('slot1')}–${k('slot7')}`, 'оружие'], [k('nade'), 'граната'], [k('score'), 'счёт'], ['Esc', 'меню'],
+  ];
+  const el = document.getElementById('keyhelp');
+  el.innerHTML = rows.map(([key, what]) => `<div><b>${esc(key)}</b>${what}</div>`).join('') + '<small>Все клавиши: меню → «Управление»</small>';
+  el.classList.add('on');
+  requestAnimationFrame(() => el.classList.add('in'));
+  setTimeout(() => {
+    el.classList.remove('in');
+    setTimeout(() => el.classList.remove('on'), 700);
+    keyHelp = 2;
+    try { localStorage.setItem(KEYS_SEEN, '1'); } catch { /* ignore */ }
+  }, 14000);
+}
+// «Все против всех», next to the round clock: my place and kills, and the best of the others
+function ffaBar(timer) {
+  const rows = shared.lastSnap;
+  const mine = rows.find((p) => p.id === me.id);
+  if (!mine) return timer;
+  const ahead = (a, b) => a.k > b.k || (a.k === b.k && a.d < b.d);
+  let place = 1, lead = null;
+  for (const p of rows) {
+    if (p.id === me.id) continue;
+    if (ahead(p, mine)) place++;
+    if (!lead || ahead(p, lead)) lead = p;
+  }
+  const left = `<span class="ff mine">${place} место · убийств <b>${mine.k}</b></span>`;
+  if (!lead) return left + timer;
+  return left + timer + `<span class="ff">${place === 1 ? 'за вами' : 'лидер'}: ${esc(lead.n)} <b>${lead.k}</b></span>`;
+}
 function updateHUD(now, dt) {
+  keyHelpTick();
   const radarOn = settings.showRadar && me.seq > 0 && !shared.endShown;
   document.body.classList.toggle('radar', radarOn);
   if (radarOn) radar.update(now, {
@@ -107,7 +153,10 @@ function updateHUD(now, dt) {
     fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0;
     ui.stats.style.display = settings.showStats ? 'block' : 'none';
     fpsLog.push(fps); if (fpsLog.length > 20) fpsLog.shift();
-    ui.stats.textContent = `FPS ${fps} (мин ${Math.min(...fpsLog)}) · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}${loadInfo()} · Текстур ${renderer.info.memory.textures}`;
+    // players see two numbers; the long line (slowest half-second, load time, textures) is for ?debug
+    ui.stats.textContent = DEBUG_STATS
+      ? `FPS ${fps} (мин ${Math.min(...fpsLog)}) · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}${loadInfo()} · Текстур ${renderer.info.memory.textures}`
+      : `FPS ${fps} · Пинг ${Math.round(rtt)} мс`;
     const nb = shared.lastSnap.filter((p) => p.b).length;
     ui.botCount.textContent = nb ? `(в игре: ${nb})` : '';
   }
@@ -125,7 +174,7 @@ function updateHUD(now, dt) {
       : shared.teamMode
       ? `<span class="t0${me.team === 0 ? ' mine' : ''}">${TEAM_NAME[0].toUpperCase()} <b>${shared.teamScore[0]}</b></span>${timer}`
         + `<span class="t1${me.team === 1 ? ' mine' : ''}"><b>${shared.teamScore[1]}</b> ${TEAM_NAME[1].toUpperCase()}</span>`
-      : shared.mode === 'gun' ? raceBar(timer) : timer);
+      : shared.mode === 'gun' ? raceBar(timer) : shared.mode === 'ffa' ? ffaBar(timer) : timer);
     if (shared.endShown && shared.timeLeft < 0) setText(ui.endTimer, `${bomb.on ? 'Новый матч' : 'Новый раунд'} через ${-shared.timeLeft} сек`);
   }
   // Door hint
