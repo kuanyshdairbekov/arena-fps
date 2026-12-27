@@ -1,9 +1,16 @@
 // Shared movement and grenade physics: the client predicts its own player with it,
 // the server runs bots and grenades with exactly the same code.
 
-import { PLAYER, NADE } from './map.js';
+import { PLAYER, NADE, WEAPONS } from './map.js';
 
-export const CROUCH = { height: 1.2, eye: 1.0, speedMul: 0.5 };
+// How fast a player moves, as a share of PLAYER.speed (times the weapon's own speedMul):
+// a run when no key is held, a slow silent walk (Shift), and slower still crouched (Ctrl).
+export const PACE = { run: 1.2, walk: 0.62 };
+export const CROUCH = { height: 1.2, eye: 1.0, speedMul: 0.42 };
+// Are these steps heard? Not crouched ones, and not ones slower than a walk with the weapon in hand:
+// the limit sits between the walk and the run. The player's own game, everybody else's and the bots all ask here.
+export const QUIET = 0.8;
+export const loud = (speed, w, crouch = false) => !crouch && speed > PLAYER.speed * (WEAPONS[w]?.speedMul || 1) * QUIET;
 export const STEP = 0.55;
 const R = PLAYER.radius;
 

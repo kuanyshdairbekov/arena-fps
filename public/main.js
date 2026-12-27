@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, smokeBetween } from './map.js';
 import { punchOf, coneOf } from './ballistics.js';
-import { hitWorld, CROUCH } from './physics.js';
+import { hitWorld, CROUCH, loud } from './physics.js';
 import { settings } from './settings.js';
 import { play, setListener, setVitals, ambienceLevel } from './audio.js';
 import { touch } from './touch.js';
@@ -43,7 +43,7 @@ import { radar, updateHUD } from './client/hud.js';
 
 // ================= Main loop =================
 let lastFrame = performance.now();
-let headRoll = 0;
+let headRoll = 0, wasOnGround = true;
 const view = createViewAnim(viewmodels, VM_POSE, WEAPONS);
 
 function frame(tick) {
@@ -72,7 +72,7 @@ function frame(tick) {
 
   updateLifts();
   if (me.alive) physics(dt, shared.playing && !shared.hold); // no walking while the round is being set up or the hands are on the bomb
-  if (me.landed) play('land', { vol: Math.min(1, me.landed / 14) });
+  if (me.landed) play('land', { vol: Math.min(1, Math.max(0.6, me.landed / 14)) });
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
   { // the view follows the recoil pattern: up quickly with each shot, back down as the gun settles
@@ -95,7 +95,10 @@ function frame(tick) {
     const h = view.headBob(dt, me, shared.aiming);
     camera.position.set(me.pos.x + Math.cos(me.yaw) * h.x, me.pos.y + me.eyeH + h.y, me.pos.z - Math.sin(me.yaw) * h.x);
     headRoll = h.roll;
-    if (view.S.step && !me.crouch) play('step', { vol: me.sprinting ? 0.36 : 0.28 }); // exactly when the foot lands
+    // exactly when the foot lands; a walk (Shift) and a crouch make no sound, here or for anybody else
+    if (view.S.step && loud(Math.hypot(me.vel.x, me.vel.z), me.w, me.crouch)) play('step', { vol: 0.34 });
+    if (wasOnGround && !me.onGround && me.vel.y > 3) play('step', { vol: 0.5 }); // pushing off for a jump is heard too
+    wasOnGround = me.onGround;
   } else if (me.killed) {
     deathCam(dt, now);
   } else {
@@ -120,7 +123,7 @@ function frame(tick) {
   const vm = viewmodels[me.w];
   const scoped = me.w === 'sniper' && shared.aiming && camera.fov < 30;
   vm.visible = me.alive && me.seq > 0 && !scoped;
-  if (me.alive) view.gun(dt, now, me, shared.aiming, me.sprinting && me.onGround);
+  if (me.alive) view.gun(dt, now, me, shared.aiming, false);
 
   // Remote players: rendered NET.interpMs in the past between two real snapshots
   if (shared.clockOffset !== null) shared.drawOffset = shared.drawOffset === null || Math.abs(shared.clockOffset - shared.drawOffset) > 250 ? shared.clockOffset : shared.drawOffset + (shared.clockOffset - shared.drawOffset) * (1 - Math.exp(-3 * dt));
@@ -150,14 +153,22 @@ function frame(tick) {
       r.shownW = r.w;
     }
     const mx = s.p[0] - r.last.x, mz = s.p[2] - r.last.z, near = Math.hypot(mx, mz) < 1 && dt > 0;
+    const lastY = r.last.y;
     r.last.set(s.p[0], s.p[1], s.p[2]);
     const air = !hitWorld(solids, s.p[0], s.p[1] - 0.25, s.p[2], 0.3);
+    // a jump is loud at both ends, crouched or not: the push off the ground and the landing
+    const vy = dt > 0 ? (s.p[1] - lastY) / dt : 0;
+    r.airT = air ? (r.airT || 0) + dt : 0;
+    if (near && air && !r.inAir && vy > 3) play('step', { at: s.p, vol: 1, maxDist: 25 });
+    if (near && !air && r.inAir && r.wasAirT > 0.3) play('land', { at: s.p, vol: 0.9, maxDist: 25 });
+    r.wasAirT = r.airT;
     r.inAir = air;
     const strike = animateRemote(r, dt, near ? mx / dt : 0, near ? mz / dt : 0, air);
     showBoosts(r, now);
     if (smokes.length && smokeBetween(smokes, camera.position.toArray(), [s.p[0], s.p[1] + 1.4, s.p[2]])) r.tag.visible = false; // no name over somebody behind smoke
-    // Footsteps of other players give positional cues (crouching is silent)
-    if (strike && near && !r.crouch) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
+    // Footsteps of other players give positional cues; a walk and a crouch are silent
+    r.pace = near ? (r.pace || 0) + (Math.hypot(mx, mz) / dt - (r.pace || 0)) * (1 - Math.exp(-12 * dt)) : 0;
+    if (strike && near && loud(r.pace, r.w, r.crouch)) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
   }
   stepNades(dt);
   stepSmokes(dt, now, camera.position);

@@ -26,6 +26,28 @@ async function lockPointer() {
   }
 }
 
+// Ctrl is the crouch key, and a browser keeps Ctrl+W (close the tab), Ctrl+T, Ctrl+N and Ctrl+Tab for itself
+// whatever the page says: crouch-walking forwards would close the game. Two guards:
+// in full screen Chrome and Edge hand those keys to the game (Keyboard Lock), and everywhere
+// the browser asks before the page is closed in the middle of a match.
+const LOCKED_KEYS = ['KeyW', 'KeyT', 'KeyN', 'KeyQ', 'KeyR', 'KeyD', 'KeyS', 'KeyA', 'Tab'];
+async function goFullscreen() {
+  if (!settings.fullscreen) return;
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    await navigator.keyboard?.lock?.(LOCKED_KEYS);
+  } catch { /* not allowed here (an embedded preview): the question before closing still protects */ }
+}
+document.addEventListener('fullscreenchange', () => {
+  if (IS_TOUCH || document.fullscreenElement) return;
+  navigator.keyboard?.unlock?.();
+  if (settings.fullscreen && isLocked()) document.exitPointerLock(); // Esc left the full screen: that is the menu
+});
+addEventListener('beforeunload', (e) => {
+  if (!shared.playing || !me.id || IS_TOUCH) return;
+  e.preventDefault(); e.returnValue = '';
+});
+
 function showMenu() {
   shared.playing = false;
   document.body.classList.remove('playing');
@@ -62,7 +84,8 @@ ui.play.onclick = () => {
     enterMobileFullscreen();
     hideMenu();
   } else {
-    lockPointer();
+    // full screen first: asked for together, the browser grants one and drops the other
+    goFullscreen().then(lockPointer);
   }
 };
 ui.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.play.click(); });
@@ -172,7 +195,11 @@ document.addEventListener('mousedown', (e) => {
   if (pressInput(`Mouse${e.button}`, false) && e.button > 0) e.preventDefault(); // no autoscroll, no "back"
 });
 document.addEventListener('mouseup', (e) => { releaseInput(`Mouse${e.button}`); });
-document.addEventListener('wheel', (e) => { if (isLocked()) cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+document.addEventListener('wheel', (e) => {
+  if (!isLocked()) return;
+  e.preventDefault(); // with Ctrl held (crouching) the wheel would zoom the page
+  cycleWeapon(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (!isLocked()) return;
