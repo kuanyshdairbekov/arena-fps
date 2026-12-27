@@ -4,8 +4,8 @@
 //    smooth on a bad connection, but a rewritten client could report anything. So each reported
 //    position is checked against what the game's own movement (public/physics.js) can do:
 //      - inside the map;
-//      - no faster over the ground than a sprint with the fastest thing in hand (a boost or a
-//        jump pad raises the limit while it lasts);
+//      - no faster over the ground than a run with the weapon in hand: a knife is quick, a sniper
+//        rifle slow (a boost or a jump pad raises the limit while it lasts);
 //      - no higher than a jump from the last place the player stood would carry them;
 //      - not through a wall on the way there.
 //    Phones on a poor network deliver positions late and in bunches, so every limit has slack for
@@ -15,11 +15,15 @@
 // 2. Flooding: how many messages one connection may send (see createGate).
 
 import { PLAYER, WEAPONS, BOOST } from './public/map.js';
-import { CROUCH, PAD_R } from './public/physics.js';
+import { CROUCH, PAD_R, PACE } from './public/physics.js';
 
-// Numbers of stepPlayer: gravity, fastest fall, the jump, the sprint
-const GRAVITY = 24, MAX_FALL = 40, JUMP_V = 8, SPRINT = 1.45;
-const TOP_PACE = Math.max(...Object.values(WEAPONS).map((w) => w.speedMul || 1)) * SPRINT;
+// Numbers of stepPlayer: gravity, fastest fall, the jump; and the fastest pace on foot, the run
+const GRAVITY = 24, MAX_FALL = 40, JUMP_V = 8, SPRINT = PACE.run;
+const TOP_MUL = Math.max(...Object.values(WEAPONS).map((w) => w.speedMul || 1));
+const TOP_PACE = TOP_MUL * SPRINT;
+const mulOf = (w) => WEAPONS[w]?.speedMul || TOP_MUL;
+const SWITCH_MS = 1200; // a weapon put away still sets the pace for this long: the news of the switch and the positions travel apart
+const FIRED_MS = 600;   // whoever has just fired a gun is holding that gun, whatever they say
 
 const SLACK_S = 1.5;   // how much late movement may arrive at once
 const AIR_SLACK_S = 1.25; // how late the top of a jump may be reported
@@ -81,10 +85,19 @@ export function createMoveCheck(MAP, solids, lifts = []) {
   function reset(p, now) {
     p.mv = {
       t: now, run: PLAYER.speed * TOP_PACE * SLACK_S, // metres over the ground the player may cover right now
+      mul: 0, mulAt: 0,                                 // the fastest thing lately in hand (see paceOf)
       gy: p.p[1], gt: now, gv: JUMP_V,                  // where and when they last stood, and how hard they can leave it
       padUntil: 0, padRun: 0, padUp: 0,
       badAt: 0, fixAt: 0, fixes: 0, fixFrom: 0,
     };
+  }
+
+  // How fast the player may run: a run with what they hold (p.w), or with what they held a moment ago.
+  function paceOf(p, m, now) {
+    let mul = mulOf(p.w);
+    if (now - (p.shotAt || 0) < FIRED_MS && p.shotW) mul = Math.min(mul, mulOf(p.shotW));
+    if (mul >= m.mul || now - m.mulAt > SWITCH_MS) { m.mul = mul; m.mulAt = now; }
+    return m.mul * SPRINT;
   }
 
   // May the player be at q now? If yes, the caller moves them there.
@@ -97,7 +110,8 @@ export function createMoveCheck(MAP, solids, lifts = []) {
     // over the ground: the allowance refills with time and is spent by distance
     const onPad = now < m.padUntil;
     const hasted = p.fx.haste > now - 1500;
-    const speed = (onPad ? Math.max(m.padRun, PLAYER.speed * TOP_PACE) : PLAYER.speed * TOP_PACE) * (hasted ? BOOST.speed : 1) * 1.15 + 0.5;
+    const pace = PLAYER.speed * paceOf(p, m, now);
+    const speed = (onPad ? Math.max(m.padRun, pace) : pace) * (hasted ? BOOST.speed : 1) * 1.15 + 0.5;
     m.run = Math.min(speed * SLACK_S, m.run + speed * Math.max(0, now - m.t) / 1000);
     m.t = now;
 

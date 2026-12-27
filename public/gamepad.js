@@ -6,7 +6,7 @@ export const pad = {
   active: false,          // a gamepad is connected and has been touched
   move: { x: 0, y: 0 },   // left stick, y forwards
   look: { x: 0, y: 0 },   // right stick after its curve, -1..1
-  sprint: false, fire: false,
+  walk: false, fire: false,
   usedAt: 0,
 };
 
@@ -20,13 +20,13 @@ const stick = (x, y) => {
   return [x / m, y / m, k];
 };
 const was = {};
-let sprintLatch = false;
+let walkLatch = false;
 
 // Once a frame. `on` has a function for each action: on.jump(), on.aim(down), on.nade(down) ...
 export function pollGamepad(on) {
   const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected && g.mapping === 'standard')
     || [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected && g.axes.length >= 4);
-  if (!gp) { if (pad.active) { pad.active = false; pad.move.x = pad.move.y = pad.look.x = pad.look.y = 0; pad.fire = pad.sprint = false; } return; }
+  if (!gp) { if (pad.active) { pad.active = false; pad.move.x = pad.move.y = pad.look.x = pad.look.y = 0; pad.fire = pad.walk = false; } return; }
   const now = performance.now();
   const [mx, my, mk] = stick(gp.axes[0], gp.axes[1]);
   const [lx, ly, lk] = stick(gp.axes[2], gp.axes[3]);
@@ -37,18 +37,18 @@ export function pollGamepad(on) {
 
   let fire = false, any = mk > 0 || lk > 0;
   gp.buttons.forEach((b, i) => {
-    const down = b.pressed || b.value > 0.35, a = i === 10 ? 'sprint' : BUTTONS[i];
+    const down = b.pressed || b.value > 0.35, a = i === 10 ? 'walk' : BUTTONS[i];
     if (down) any = true;
     if (!a) return;
     if (a === 'fire') { fire = fire || down; return; }
     if (down === !!was[i]) return;
     was[i] = down;
-    if (a === 'sprint') { if (down) sprintLatch = !sprintLatch; }
+    if (a === 'walk') { if (down) walkLatch = !walkLatch; }
     else if (a === 'aim' || a === 'nade' || a === 'score') on[a]?.(down);
     else if (down) on[a]?.();
   });
-  if (mk < 0.5 || pad.move.y <= 0) sprintLatch = false; // sprint is pressed once and lasts while running forwards
-  pad.sprint = sprintLatch;
+  if (mk === 0) walkLatch = false; // the silent walk: a click of the left stick, until the stick is let go (a stick tilted part of the way is quiet too)
+  pad.walk = walkLatch;
   pad.fire = fire;
   if (any) { pad.active = true; pad.usedAt = now; }
 }

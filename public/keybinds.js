@@ -1,7 +1,7 @@
 // Key bindings: which key or mouse button does what. The player changes them in the menu's
 // "Управление" section. They live in sessionStorage, so they last until the tab is closed.
 
-const KEY = 'arena-keybinds-v1';
+const KEY = 'arena-keybinds-v3'; // v2: the number keys changed weapons; v3: Shift became the silent walk and Ctrl the crouch
 
 // A binding is a KeyboardEvent.code ('KeyW', 'ShiftLeft') or 'Mouse<button>' ('Mouse0').
 export const ACTIONS = [
@@ -10,8 +10,9 @@ export const ACTIONS = [
   { id: 'left', label: 'Влево', code: 'KeyA' },
   { id: 'right', label: 'Вправо', code: 'KeyD' },
   { id: 'jump', label: 'Прыжок', code: 'Space' },
-  { id: 'sprint', label: 'Бег', code: 'ShiftLeft' },
-  { id: 'crouch', label: 'Присесть', code: 'KeyC' },
+  { id: 'walk', label: 'Тихий шаг (удерживать)', code: 'ShiftLeft' },
+  { id: 'crouch', label: 'Присесть', code: 'ControlLeft' },
+  { id: 'crouch2', label: 'Присесть, вторая клавиша', code: 'KeyC' },
   { id: 'fire', label: 'Огонь', code: 'Mouse0' },
   { id: 'aim', label: 'Прицел, сильный удар ножом', code: 'Mouse2' },
   { id: 'reload', label: 'Перезарядка', code: 'KeyR' },
@@ -22,11 +23,11 @@ export const ACTIONS = [
   { id: 'lastWeapon', label: 'Прошлое оружие', code: 'KeyQ' },
   { id: 'inspect', label: 'Осмотреть оружие', code: 'KeyF' },
   { id: 'slot1', label: 'Автомат', code: 'Digit1' },
-  { id: 'slot2', label: 'Дробовик', code: 'Digit2' },
-  { id: 'slot3', label: 'Снайперка', code: 'Digit3' },
-  { id: 'slot4', label: 'Пистолет', code: 'Digit4' },
-  { id: 'slot5', label: 'Нож', code: 'Digit5' },
-  { id: 'slot6', label: 'Граната', code: 'Digit6' },
+  { id: 'slot2', label: 'Пистолет', code: 'Digit2' },
+  { id: 'slot3', label: 'Нож', code: 'Digit3' },
+  { id: 'slot4', label: 'Гранаты', code: 'Digit4' },
+  { id: 'slot5', label: 'Дробовик', code: 'Digit5' },
+  { id: 'slot6', label: 'Снайперка', code: 'Digit6' },
   { id: 'slot7', label: 'Гранатомёт', code: 'Digit7' },
   { id: 'score', label: 'Счёт', code: 'Tab' },
   { id: 'muteOwn', label: 'Голос своего бойца: вкл/выкл', code: 'KeyK' },
@@ -105,7 +106,7 @@ export function keyName(code) {
 
 // ---------- The form in the menu ----------
 const GROUPS = [
-  ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch']],
+  ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'walk', 'crouch', 'crouch2']],
   ['Бой', ['fire', 'aim', 'reload', 'nade', 'lastWeapon', 'inspect']],
   ['Оружие', ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7']],
   ['Прочее', ['use', 'score']],

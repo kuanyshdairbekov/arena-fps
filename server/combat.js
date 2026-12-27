@@ -1,12 +1,13 @@
 // Fighting: line of sight, lag compensation, damage, guns, rockets, the knife and grenades.
 import { PLAYER, WEAPONS, NET, BOOST, BOMB, NADES, flashPower } from '../public/map.js';
 import { heatNow, punchOf, coneOf, shotSeed, shotDirs, traceWorld, hitBody, bulletDamage, MAX_HEAT } from '../public/ballistics.js';
-import { CROUCH, hitWorld } from '../public/physics.js';
+import { CROUCH, hitWorld, loud } from '../public/physics.js';
+import { knifeBlow } from '../public/knife.js';
 import { RESPAWN_MS, r2, ownKey } from './common.js';
 
 export function installCombat(G) {
 const { teams, players, nades, rockets, smokes, teamScore, SOLIDS, enemies, send, broadcast, spawn } = G;
-Object.assign(G, { lineOfSight, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver, bombBlast });
+Object.assign(G, { lineOfSight, noisy, recordHistory, handleShoot, rocketTick, handleMelee, handleNade, explode, runOver, bombBlast });
 
 // ---------- geometry ----------
 // Ray vs AABB (slab method). Returns distance or Infinity.
@@ -101,7 +102,8 @@ function rewindTime(shooter, now) {
 
 // ---------- damage ----------
 // zone: where the bullet landed (head, chest, stomach, arm, leg), at: the point, for the reaction and the fall
-function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
+// wall: the bullet that did most of it went through a wall first (the kill line says so)
+function applyDamage(victim, attacker, dmg, w, head, from, zone, at, wall) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
   if (G.B.phase === 'freeze') return;
@@ -122,7 +124,7 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
       G.onKill(attacker, victim, w, head); // experience (server/progress.js)
       G.ecoKill(attacker, victim, w);      // money (server/economy.js)
     } else if (w !== 'bomb') attacker.kills = Math.max(0, attacker.kills - 1);
-    broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
+    broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from, wb: wall ? 1 : undefined });
     if (G.race) G.raceKill(attacker, victim, w, Date.now());
     const seq = victim.seq;
     setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
@@ -147,7 +149,7 @@ function handleShoot(shooter, msg, now) {
   if (!shooter.alive || !def || def.type !== 'gun') return;
   if (shooter.has && !shooter.has[msg.w]) return; // a gun that has not been picked up yet
   if (!canFire(shooter, msg.w, def.fireMs, now)) return;
-  shooter.shotAt = now;
+  shooter.shotAt = now; shooter.shotW = msg.w;
   const o = msg.o;
   if (!isVec(o)) return;
   const eye = eyeOf(shooter);
@@ -191,19 +193,23 @@ function handleShoot(shooter, msg, now) {
     const at = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
     ends.push(at);
     if (victim) {
-      const dmg = bulletDamage(def, zone, best, world.holes.filter((w) => w[0] < best).length);
+      const walls = world.holes.filter((w) => w[0] < best).length;
+      const dmg = bulletDamage(def, zone, best, walls);
       const acc = dmgBy.get(victim) || { dmg: 0, head: false, top: 0 };
       acc.dmg += dmg; acc.head = acc.head || zone === 'head';
-      if (dmg > acc.top) { acc.top = dmg; acc.zone = zone; acc.at = at.map((v) => Math.round(v * 100) / 100); } // the reaction follows the hardest pellet
+      if (dmg > acc.top) { acc.top = dmg; acc.zone = zone; acc.wall = walls > 0; acc.at = at.map((v) => Math.round(v * 100) / 100); } // the reaction follows the hardest pellet
       dmgBy.set(victim, acc);
     }
   }
   broadcast({ t: 'shot', id: shooter.id, w: msg.w, o, e: ends }, shooter.id);
-  for (const [victim, a] of dmgBy) applyDamage(victim, shooter, a.dmg, msg.w, a.head, eye, a.zone, a.at);
+  for (const [victim, a] of dmgBy) applyDamage(victim, shooter, a.dmg, msg.w, a.head, eye, a.zone, a.at, a.wall);
 }
 
 // How steady the shooter is: speed over the ground and whether they are in the air, from where they have just been.
 function stanceOf(p, msg) {
+  return { ads: !!msg.a, ...motionOf(p), crouch: !!p.c };
+}
+function motionOf(p) {
   let speed = 0, air = false;
   if (p.isBot) {
     const v = p.bot.st.vel;
@@ -215,10 +221,17 @@ function stanceOf(p, msg) {
     const a = h[i], dt = b ? (b.t - a.t) / 1000 : 0;
     if (dt > 0.03) {
       speed = Math.hypot(b.p[0] - a.p[0], b.p[2] - a.p[2]) / dt;
-      air = Math.abs(b.p[1] - a.p[1]) / dt > 2.5; // stairs and ramps are slower than this, a jump or a fall is faster
+      // stairs and ramps are slower than this, a jump or a fall is faster; at the top of a jump there is nothing under the feet
+      air = Math.abs(b.p[1] - a.p[1]) / dt > 2.5 || !hitWorld(SOLIDS, b.p[0], b.p[1] - 0.3, b.p[2], 0.3);
     }
   }
-  return { ads: !!msg.a, speed, air, crouch: !!p.c };
+  return { speed, air };
+}
+// Can this player be heard right now (by the bots)? A run, a jump or a fall, a shot. A walk and a crouch are silent.
+function noisy(p, now) {
+  if (now - (p.shotAt || 0) < 500) return true;
+  const m = motionOf(p);
+  return m.air || loud(m.speed, p.w, !!p.c);
 }
 
 // Ray against a player's body as it was at time t. Returns { t, head, zone } or null.
@@ -273,7 +286,9 @@ function handleMelee(p, msg, now) {
   const def = WEAPONS.knife;
   if (!p.alive) return;
   const heavy = !!msg.heavy;
-  if (!canFire(p, heavy ? 'knifeH' : 'knife', heavy ? def.heavyMs : def.fireMs, now)) return;
+  // one hand, one knife: no new blow of either kind until the last one is over
+  if (now < (p.knifeBusy || 0)) return;
+  p.knifeBusy = now + (heavy ? def.heavyMs : def.fireMs) * 0.8;
   broadcast({ t: 'swing', id: p.id, h: heavy ? 1 : 0, n: Number(msg.n) & 1 }, p.id);
   const seq = p.seq;
   setTimeout(() => {
@@ -286,7 +301,7 @@ function meleeHit(p, heavy, now) {
   const eye = eyeOf(p);
   const reach = (heavy ? def.heavyRange : def.range) + 0.3, cone = heavy ? def.heavyCone : def.cone;
   const t = rewindTime(p, now);
-  let best = null, bestDist = Infinity;
+  let best = null, bestDist = Infinity, bestS = null, bestY = 0;
   for (const v of players.values()) {
     if (!enemies(v, p) || !v.alive) continue;
     const s = stateAt(v, t);
@@ -298,15 +313,15 @@ function meleeHit(p, heavy, now) {
     const cos = (to[0] * d[0] + to[1] * d[1] + to[2] * d[2]) / Math.max(dist, 1e-6);
     if (cos < (dist < 1 ? 0.3 : cone)) continue;
     if (!lineOfSight(eye, [s.p[0], y, s.p[2]])) continue;
-    if (dist < bestDist) { bestDist = dist; best = v; }
+    if (dist < bestDist) { bestDist = dist; best = v; bestS = s; bestY = y; }
   }
   if (!best) return;
-  // Backstab: attacker looks the same way the victim faces
-  const vf = [-Math.sin(best.yaw), -Math.cos(best.yaw)];
-  const back = vf[0] * d[0] + vf[1] * d[2] > 0.5;
-  let dmg = heavy ? def.heavyDmg : def.dmg;
-  if (back) dmg *= 2;
-  applyDamage(best, p, dmg, 'knife', back, eye);
+  const blow = knifeBlow(def, heavy, d, bestS.y ?? best.yaw ?? 0);
+  if (blow.back) best.fx.shield = 0; // nothing saves from a knife in the back
+  // where the blade went in: on the attacker's side of the body, for the blood (client/marks.js)
+  const flat = Math.hypot(eye[0] - bestS.p[0], eye[2] - bestS.p[2]) || 1, h = bestY - bestS.p[1];
+  const at = [bestS.p[0] + (eye[0] - bestS.p[0]) / flat * 0.22, bestY, bestS.p[2] + (eye[2] - bestS.p[2]) / flat * 0.22].map(r2);
+  applyDamage(best, p, blow.dmg, 'knife', blow.back, eye, h > 1.05 ? 'chest' : h > 0.75 ? 'stomach' : 'legs', at);
 }
 
 // The bomb of a bomb match went off: everybody near it is hurt, whatever their side, walls or not

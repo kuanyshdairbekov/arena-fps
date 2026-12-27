@@ -219,7 +219,9 @@ function showEndScreen(m) {
       + `<td class="n rc">${r.lv === undefined ? '' : `${r.lv + 1} · ${WEAPONS[GUN_RACE.ladder[r.lv]].name}`}</td>`
       + `<td class="n">${r.k}</td><td class="n">${r.d}</td><td class="n">${kd}</td></tr>`;
   }).join('');
-  setText(ui.endTimer, `Новый раунд через ${Math.round(m.ms / 1000)} сек`);
+  const match = m.mode === 'bomb'; // there a whole match of rounds has just ended
+  document.getElementById('end-lbl').textContent = match ? 'Матч окончен' : 'Раунд окончен';
+  setText(ui.endTimer, `${match ? 'Новый матч' : 'Новый раунд'} через ${Math.round(m.ms / 1000)} сек`);
   document.getElementById('end-xp').textContent = ''; // filled in when the server says what the round gave (client/profile.js)
   ui.end.style.display = 'flex';
 }

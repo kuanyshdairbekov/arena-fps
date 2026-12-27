@@ -190,6 +190,7 @@ export function cancelReload() {
  * delay: seconds from now; bus: 'sfx' | 'voice' | 'ui'
  */
 export function play(name, { at = null, vol = 1, rate = 1, maxDist = 80, delay = 0, bus = 'sfx' } = {}) {
+  globalThis.__sounds?.push([name, at ? 1 : 0]); // tests listen here (nothing in a real game)
   if (!ctx) return null;
   if (name === 'step') name = `step_${surface}`;
   if (name.startsWith('reload_')) {

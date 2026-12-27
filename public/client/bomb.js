@@ -264,11 +264,9 @@ function bombFrame(now, dt) {
 function bombBar(fmt) {
   const now = performance.now();
   const left = Math.max(0, Math.ceil(((bomb.pl ? bomb.boomAt : bomb.until) - now) / 1000));
-  const alive = [0, 0];
-  for (const p of shared.lastSnap) if (p.a && (p.tm === 0 || p.tm === 1)) alive[p.tm]++;
   const clock = bomb.ph === 'live' ? `<span class="time${bomb.pl || left <= 20 ? ' low' : ''}">${bomb.pl ? '💣 ' : ''}${fmt(left)}</span>`
     : `<span class="time">${bomb.ph === 'freeze' ? `старт ${left}` : bomb.ph === 'warm' ? 'разминка' : 'раунд окончен'}</span>`;
-  return { clock, alive };
+  return { clock };
 }
 
 export { bomb, onBomb, onAct, onBoom, bombOff, useDown, useUp, useTap, specCam, bombFrame, bombBar, SITES };

@@ -74,9 +74,19 @@
   .slot.on { border-color: #facc15; background: rgba(250,204,21,.15); }
   .slot.off { opacity: .35; }
   #killfeed { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 5px; align-items: flex-end; pointer-events: none; }
-  .kf { background: rgba(0,0,0,.5); padding: 5px 10px; border-radius: 6px; font-size: 13px; animation: fade 5s forwards; }
-  .kf .me { color: #facc15; font-weight: 600; }
+  .kf { display: flex; align-items: center; gap: 7px; background: rgba(0,0,0,.5); padding: 5px 10px; border-radius: 6px; font-size: 13px; animation: fade 5s forwards; }
+  .kf.k, .kf.won, .kf.lost { font-size: 14px; font-weight: 600; animation-duration: 8s; }
+  .kf.won { background: rgba(60,42,8,.82); box-shadow: inset 0 0 0 1px rgba(255,181,71,.75); }
+  .kf.lost { background: rgba(70,12,12,.82); box-shadow: inset 0 0 0 1px rgba(255,90,77,.75); }
+  .kf .me { color: #facc15; font-weight: 700; }
+  .kf .wi { flex: none; width: 46px; height: 16px; background: #fff; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  .kf .how { flex: none; width: 15px; height: 15px; color: #ff6b5e; }
+  .kf .how.wall { color: #e5e7eb; }
+  .kf .note { opacity: .8; font-size: 12px; font-weight: 500; }
+  .kf .note.back { color: #ff6b5e; opacity: 1; }
   .kf .wpn { opacity: .7; margin: 0 6px; font-size: 11px; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; padding: 0 4px; }
+  body.touch .kf.k, body.touch .kf.won, body.touch .kf.lost { font-size: 12px; padding: 4px 8px; gap: 5px; }
+  body.touch .kf .wi { width: 36px; height: 13px; }
   @keyframes fade { 0%, 80% { opacity: 1 } 100% { opacity: 0 } }
   #center-msg { position: fixed; top: 30%; width: 100%; text-align: center; font-size: 26px; font-weight: 700; text-shadow: 0 2px 6px #000; pointer-events: none; }
   #stats { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -99,6 +109,16 @@
   #endscreen tr.me td { color: #facc15; }
   #endscreen .tag { font-size: 10px; color: #ff8a80; }
   #end-timer { margin-top: 12px; font-size: 14px; opacity: .75; }
+  #end-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 12px; }
+  #end-actions button { flex: 1 1 190px; min-height: 42px; cursor: pointer; }
+  #end-note { margin-top: 8px; font-size: 12px; opacity: .55; }
+  /* on a phone the table scrolls and the buttons stay in sight under it */
+  body.touch #end-foot { position: sticky; bottom: -12px; margin: 0 -16px -12px; padding: 0 16px 10px; background: #0c0e13; box-shadow: 0 -8px 10px #0c0e13; }
+  body.touch #end-timer { margin-top: 6px; } body.touch #end-actions { margin-top: 6px; } body.touch #end-note { display: none; }
+  #end-keys { margin-top: 12px; font-size: 14px; }
+  #end-keys kbd { display: inline-block; padding: 2px 8px; margin-right: 6px; border: 1px solid rgba(255,255,255,.45); border-radius: 5px; font: 700 13px system-ui, sans-serif; background: rgba(255,255,255,.08); }
+  body.touch #end-keys, body:not(.touch) #end-actions { display: none; } /* a computer holds the mouse in the game: Esc there, buttons on a phone */
+  body:not(.playing) #endscreen { display: none !important; } /* the menu is open: it takes the screen */
   body.touch #endscreen .box { padding: 12px 16px; }
   body.touch #end-title { font-size: 22px; }
   #scoreboard table { width: 100%; border-collapse: collapse; }
@@ -178,8 +198,20 @@
   body.spec #hud, body.spec #crosshair { visibility: hidden; }
   body.touch #spec { bottom: 14px; font-size: 13px; }
   body.touch #actbar { top: 80%; } body.touch #bombhint { font-size: 13px; }
-  #teamscore .men { font-style: normal; font-size: 9px; letter-spacing: 1px; opacity: .9; margin: 0 6px; vertical-align: middle; }
-  body.touch #teamscore .men { display: none; }
+  /* how many of a side are alive: marks and the number */
+  #teamscore .al { display: flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+  #teamscore .al.a1 u { order: 2; }
+  #teamscore .al u { display: flex; gap: 3px; text-decoration: none; }
+  #teamscore .al u i { width: 6px; height: 16px; border-radius: 2px; background: rgba(255,255,255,.16); }
+  #teamscore .al.a0 u { flex-direction: row-reverse; }
+  #teamscore .al.a0 u i.on { background: #f87171; } #teamscore .al.a1 u i.on { background: #60a5fa; }
+  #teamscore .al.a0 { color: #fca5a5; } #teamscore .al.a1 { color: #93c5fd; }
+  #teamscore .al b { font-size: 20px; margin: 0; }
+  #teamscore .al small { font: 600 13px system-ui, sans-serif; opacity: .75; margin-left: -3px; }
+  #teamscore { width: max-content; max-width: 100vw; } #teamscore span { white-space: nowrap; }
+  body.touch #teamscore .al u { display: none; }
+  #teamscore .al.none b { color: #9ca3af; }
+  body.touch #teamscore .al { padding: 4px 6px; gap: 3px; } body.touch #teamscore .al u i { width: 4px; height: 12px; } body.touch #teamscore .al b { font-size: 16px; }
   #smokefx, #blind { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
   #smokefx { background: radial-gradient(circle at 50% 55%, #a3a7aa, #85898d); transition: opacity .25s; }
   #blind { background: #fff; z-index: 4; }
@@ -211,7 +243,6 @@
   #t-joy { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; left: 110px; top: 60%; border-radius: 50%; opacity: .55; pointer-events: none; }
   #t-joy.active { opacity: 1; }
   .set-info { padding: 8px 12px; border-left: 3px solid #f97316; background: rgba(255,255,255,.06); font-size: 14px; line-height: 1.35; }
-  #t-joy.sprint { border-color: #facc15 !important; box-shadow: 0 0 14px rgba(250,204,21,.55); }
   body.touch .tb { scale: var(--tb-scale, 1); opacity: var(--tb-op, 1); }
   #t-edit { display: none; position: absolute; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: rgba(8,10,14,.9); color: #fff; font-size: 14px; white-space: nowrap; }
   #t-edit button { padding: 8px 14px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; font-weight: 700; font-size: 14px; }
@@ -340,12 +371,20 @@
     <div id="buy-foot"></div>
   </div>
   <div id="endscreen"><div class="box">
-    <div class="lbl">Раунд окончен</div>
+    <div class="lbl" id="end-lbl">Раунд окончен</div>
     <div id="end-title"></div>
     <div id="end-sub"></div>
     <table><thead><tr><th class="n">#</th><th>Игрок</th><th class="n rc">Оружие</th><th class="n">Убийства</th><th class="n">Смерти</th><th class="n">У/С</th></tr></thead><tbody id="end-body"></tbody></table>
     <div id="end-xp"></div>
+    <div id="end-foot">
     <div id="end-timer"></div>
+    <div id="end-actions">
+      <button class="btn-secondary" id="end-change">Другая карта или режим</button>
+      <button class="btn-secondary" id="end-leave">Выйти из матча</button>
+    </div>
+    <div id="end-keys"><kbd>Esc</kbd> меню: другая карта или режим, выход из матча</div>
+    <div id="end-note">Следующая игра здесь начнётся сама</div>
+    </div>
   </div></div>
   <div id="scoreboard">
     <button id="sb-close" aria-label="Закрыть">✕</button>
@@ -373,6 +412,7 @@
           <button class="nav" data-tab="settings" id="open-settings">Настройки</button>
           <button class="nav minor" data-tab="controls">Управление</button>
           <button class="nav" id="open-score" style="display:none">Счёт матча</button>
+          <button class="nav minor" id="leave-match" style="display:none">Выйти из матча</button>
           <button class="nav minor" id="open-credits">Титры</button>
         </nav>
         <div id="server-line"></div>
