@@ -102,7 +102,8 @@ function rewindTime(shooter, now) {
 
 // ---------- damage ----------
 // zone: where the bullet landed (head, chest, stomach, arm, leg), at: the point, for the reaction and the fall
-function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
+// wall: the bullet that did most of it went through a wall first (the kill line says so)
+function applyDamage(victim, attacker, dmg, w, head, from, zone, at, wall) {
   if (!victim.alive) return;
   if (teams && attacker !== victim && attacker.team === victim.team) return; // no friendly fire
   if (G.B.phase === 'freeze') return;
@@ -120,7 +121,7 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at) {
       if (teams && !G.B.on) teamScore[attacker.team]++; // a bomb match counts rounds, not kills
       G.onKill(attacker, victim, w, head); // experience (server/progress.js)
     } else if (w !== 'bomb') attacker.kills = Math.max(0, attacker.kills - 1);
-    broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from });
+    broadcast({ t: 'kill', killer: attacker.id, victim: victim.id, head, w, z: zone, from, wb: wall ? 1 : undefined });
     if (G.race) G.raceKill(attacker, victim, w, Date.now());
     const seq = victim.seq;
     setTimeout(() => { if (players.has(victim.id) && victim.seq === seq && !victim.alive) spawn(victim); }, RESPAWN_MS);
@@ -189,15 +190,16 @@ function handleShoot(shooter, msg, now) {
     const at = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
     ends.push(at);
     if (victim) {
-      const dmg = bulletDamage(def, zone, best, world.holes.filter((w) => w[0] < best).length);
+      const walls = world.holes.filter((w) => w[0] < best).length;
+      const dmg = bulletDamage(def, zone, best, walls);
       const acc = dmgBy.get(victim) || { dmg: 0, head: false, top: 0 };
       acc.dmg += dmg; acc.head = acc.head || zone === 'head';
-      if (dmg > acc.top) { acc.top = dmg; acc.zone = zone; acc.at = at.map((v) => Math.round(v * 100) / 100); } // the reaction follows the hardest pellet
+      if (dmg > acc.top) { acc.top = dmg; acc.zone = zone; acc.wall = walls > 0; acc.at = at.map((v) => Math.round(v * 100) / 100); } // the reaction follows the hardest pellet
       dmgBy.set(victim, acc);
     }
   }
   broadcast({ t: 'shot', id: shooter.id, w: msg.w, o, e: ends }, shooter.id);
-  for (const [victim, a] of dmgBy) applyDamage(victim, shooter, a.dmg, msg.w, a.head, eye, a.zone, a.at);
+  for (const [victim, a] of dmgBy) applyDamage(victim, shooter, a.dmg, msg.w, a.head, eye, a.zone, a.at, a.wall);
 }
 
 // How steady the shooter is: speed over the ground and whether they are in the air, from where they have just been.
