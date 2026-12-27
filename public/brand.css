@@ -163,7 +163,8 @@ html:not(.loading):not(.intro) #overlay { animation: menu-in .6s ease both; }
 #char-note:empty { display: none; }
 #char-seg .side { grid-column: 1 / -1; margin-top: 4px; font-family: var(--display); font-weight: 700; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--amber); }
 .nav { white-space: nowrap; }
-#mode-seg button { flex: 1 1 0; padding: 12px 10px; font-size: 15px; white-space: nowrap; }
+#mode-seg button { flex: 1 1 auto; padding: 10px 10px; font-size: 15px; white-space: nowrap; }
+#mode-seg button small { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 400; opacity: .7; white-space: normal; }
 #team-seg button { flex: 1 1 0; white-space: nowrap; }
 .nav.minor { font-size: clamp(11px, 2vh, 13px); font-weight: 500; padding-top: clamp(4px, 1vh, 7px); padding-bottom: clamp(4px, 1vh, 7px); }
 .nav.minor:first-of-type { margin-top: clamp(4px, 1.2vh, 12px); }
@@ -235,6 +236,7 @@ body.touch [data-tab=controls] { display: none; }
   #name { font-size: 16px; padding: 6px 12px; max-width: 260px; }
   #setup, .m-sec { gap: 10px; }
   #mode-seg button { padding: 9px 6px; font-size: 13.5px; }
+  #mode-seg button small { display: none; }
 }
 @media (max-width: 700px) and (min-height: 521px) {
   #char-seg { grid-template-columns: repeat(4, 1fr); }
