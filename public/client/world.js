@@ -14,6 +14,7 @@ import { bakeNode, lampModel } from '../models.js';
 import { ragdollDoors } from '../ragdoll.js';
 import { dressPlan, buildDress, scatterStones } from '../dress.js';
 import { shared } from './state.js';
+import { buildContactShadows } from '../shadows.js';
 import { stage } from './boot.js';
 import { me } from './player.js';
 import { HIGH, LOW, renderer, DESERT_LOOK, scene, camera, gfx, PHOTO, fx } from './scene.js';
@@ -313,7 +314,13 @@ waterMeshes.forEach((w, i) => gfx.setWaterLevel(i, MAP.id === 'villa' ? -0.45 : 
 const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
 buildDress(scene, MAP, DRESS, { surfaceMat, scaleOf: (k) => TEX_SCALE[k], C, low: IS_TOUCH || LOW });
 scatterStones(scene, MAP, { rnd, low: IS_TOUCH || LOW });
-loadModelProps(scene, (MAP.models || []).concat(DRESS.models), { low: IS_TOUCH || LOW }).finally(() => stage('props')); // not awaited: furniture appears when it has loaded
+// a soft dark patch under furniture, crates and sandbags ("High" has ambient occlusion for that)
+if (!HIGH) {
+  buildContactShadows(scene, (MAP.models || []).concat(DRESS.models).concat(MAP.boxes
+    .filter((b) => (b.kind || KIND.get(b.color)) === 'crate' && !b.hidden && !b.tree && !b.ground && !DRESS.hide.has(b))
+    .map((b) => ({ x: (b.minX + b.maxX) / 2, y: b.minY, z: (b.minZ + b.maxZ) / 2, w: b.maxX - b.minX, d: b.maxZ - b.minZ, turn: 0 }))), MAP.boxes);
+}
+loadModelProps(scene, (MAP.models || []).concat(DRESS.models), { low: IS_TOUCH || LOW }).finally(() => { shared.farShadows = true; stage('props'); }); // not awaited: furniture appears when it has loaded
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {

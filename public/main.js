@@ -18,7 +18,7 @@ import { shared } from './client/state.js';
 import { stage } from './client/boot.js';
 import { me } from './client/player.js';
 import { syncSetup } from './client/ui.js';
-import { renderer, scene, camera, gfx, adaptQuality } from './client/scene.js';
+import { renderer, scene, camera, gfx, adaptQuality, sunShadow } from './client/scene.js';
 import {
   doorOpen, solids, waterMeshes, trees, animateDust, animateDoors, liftStart, updateLifts, padObjs, animateRuin, animateMetro, animateTheme,
   animatePads,
@@ -181,7 +181,10 @@ function frame(tick) {
   scene.userData.sky.material.uniforms.time.value = now / 1000;
   adaptQuality(dt);
   gfx.update(dt, now, camera);
+  // late scenery has arrived (or this is the first frame): redraw the far shadows, without the people
+  if (shared.farShadows) { shared.farShadows = false; sunShadow.capture([camera, ...[...remotes.values()].map((r) => r.group), ...(selfBody ? [selfBody.group] : [])]); }
   renderer.shadowMap.needsUpdate = (shared.shadowTick++ & 1) === 0;
+  if (renderer.shadowMap.needsUpdate) { camera.updateMatrixWorld(); sunShadow.aim(camera); }
   if (shared.composer) shared.composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug

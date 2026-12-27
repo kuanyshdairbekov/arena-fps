@@ -30,6 +30,7 @@ const U = {
   uLookShade: { value: new THREE.Color(1, 1, 1) }, uLookLit: { value: new THREE.Color(1, 1, 1) },
   uLookMixA: { value: null }, uLookMixB: { value: null }, // a second picture for the ground and for the walls (setMix)
   uLookMixCfgA: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, uLookMixCfgB: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, // how much, repeats per metre, brightness
+  uLookFar: { value: null }, uLookFarM: { value: new THREE.Matrix4() }, uLookFarCfg: { value: new THREE.Vector4(0, 2048, 0, 0) }, // the whole-map sun shadow (shadows.js)
   uLookWater: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uLookWaterY: { value: new THREE.Vector4(-99, -99, -99, -99) },
 };
 
