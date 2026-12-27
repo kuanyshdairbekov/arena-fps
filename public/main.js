@@ -160,7 +160,7 @@ function frame(tick) {
     const vy = dt > 0 ? (s.p[1] - lastY) / dt : 0;
     r.airT = air ? (r.airT || 0) + dt : 0;
     if (near && air && !r.inAir && vy > 3) play('step', { at: s.p, vol: 1, maxDist: 25 });
-    if (near && !air && r.inAir && r.wasAirT > 0.3) play('land', { at: s.p, vol: 0.9, maxDist: 25 });
+    if (near && !air && r.inAir && r.wasAirT > 0.2) play('land', { at: s.p, vol: 0.9, maxDist: 25 });
     r.wasAirT = r.airT;
     r.inAir = air;
     const strike = animateRemote(r, dt, near ? mx / dt : 0, near ? mz / dt : 0, air);
