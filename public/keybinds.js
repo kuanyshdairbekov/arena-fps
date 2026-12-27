@@ -109,7 +109,7 @@ const GROUPS = [
   ['Движение', ['forward', 'back', 'left', 'right', 'jump', 'walk', 'crouch', 'crouch2']],
   ['Бой', ['fire', 'aim', 'reload', 'nade', 'lastWeapon', 'inspect']],
   ['Оружие', ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7']],
-  ['Прочее', ['use', 'score']],
+  ['Прочее', ['use', 'buy', 'score']],
 ];
 const LABEL = Object.fromEntries(ACTIONS.map((a) => [a.id, a.label]));
 
