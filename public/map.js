@@ -515,11 +515,12 @@ export const MODE_NAME = { ffa: 'все против всех', tdm: 'коман
 // Modes with two sides
 export const teamsIn = (mode) => mode === 'tdm' || mode === 'bomb';
 // «Бомба»: short rounds with one life. Террористы (team 0) carry a bomb to one of two points and set it,
-// Спецназ (team 1) stop them or take the bomb apart. The first side to win `wins` rounds takes the match.
+// Спецназ (team 1) stop them or take the bomb apart. How many rounds make a match, when the sides change
+// places and what everything costs is in economy.js. defuseMs is halved by the «Набор сапёра».
 // Times are in ms. siteR: how far from the middle of a point the bomb can be set; reach: how close to
 // the bomb a player must stand to take it apart (or pick it up); dmg and radius: the explosion.
 export const BOMB = {
-  wins: 6, freezeMs: 5000, roundMs: 120000, overMs: 6000, plantMs: 3200, defuseMs: 6000, fuseMs: 40000,
+  freezeMs: 15000, roundMs: 115000, overMs: 6000, plantMs: 3200, defuseMs: 10000, fuseMs: 40000,
   siteR: 4.5, reach: 1.9, still: 0.7, dmg: 420, radius: 17,
 };
 // Where the points are, per map. swap: the sides start at each other's bases (on the Villa the

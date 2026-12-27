@@ -6,6 +6,8 @@ import { MAPS, MODES, MODE_NAME, BOMB, BOMB_SITES, NADES, NADE_KINDS, teamsIn, s
 import { hitWorld } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
 import { installBomb } from '../server/bomb.js';
+import { installEconomy } from '../server/economy.js';
+import { MATCH, ECON } from '../public/economy.js';
 
 test('the mode is known and has two sides', () => {
   assert.ok(MODES.includes('bomb') && MODE_NAME.bomb);
@@ -49,10 +51,11 @@ function match(mapId = 'desert') {
   G.endRound = () => { G.ended++; };
   G.bombXp = (p, why) => G.xp.push([p.id, why]);
   G.bombBlast = (at) => G.blasts.push(at);
+  installEconomy(G);
   installBomb(G);
-  G.spawn = (p) => { if (!G.bombMaySpawn()) { p.alive = false; return; } p.alive = true; p.p = G.pickSpawn(p).slice(); };
+  G.spawn = (p) => { if (!G.bombMaySpawn()) { p.alive = false; return; } p.alive = true; p.p = G.pickSpawn(p).slice(); G.ecoArm(p); };
   let id = 1;
-  G.join = (team, isBot = false) => { const p = { id: id++, name: `p${id}`, team, isBot, alive: false, p: [0, 0, 0] }; G.players.set(p.id, p); G.spawn(p); return p; };
+  G.join = (team, isBot = false) => { const p = { id: id++, name: `p${id}`, team, isBot, alive: false, p: [0, 0, 0], ws: isBot ? null : {} }; G.players.set(p.id, p); G.spawn(p); return p; };
   G.last = (t) => G.said.filter((m) => m.t === t).at(-1);
   return G;
 }
@@ -178,15 +181,46 @@ test('a dead carrier drops the bomb, a teammate picks it up', () => {
   G.bombTick(at + 200);
   assert.equal(G.B.carrier, other.id);
 });
-test('rounds follow one another until one side has enough of them', () => {
-  const G = match(); let { at } = live(G);
-  for (let n = 1; n <= BOMB.wins; n++) {
-    G.bombTick(at + BOMB.roundMs);                 // time runs out
-    assert.equal(G.teamScore[1], n);
-    G.bombTick(at + BOMB.roundMs + BOMB.overMs);   // the pause is over
-    if (n < BOMB.wins) { assert.equal(G.B.phase, 'freeze'); at = at + BOMB.roundMs + BOMB.overMs + BOMB.freezeMs; G.bombTick(at); }
-  }
+// one round: the side `team` wins it (спецназ by the clock, террористы by killing them); returns the clock at the next live round
+function round(G, at, team) {
+  if (team === 1) G.bombTick(at + BOMB.roundMs);
+  else { for (const p of G.players.values()) if (p.team === 1) p.alive = false; G.bombTick(at + 100); }
+  assert.equal(G.B.phase, 'over');
+  const next = at + BOMB.roundMs + BOMB.overMs;
+  G.bombTick(next);
+  if (G.B.phase === 'freeze') G.bombTick(next + BOMB.freezeMs);
+  return next + BOMB.freezeMs;
+}
+test('a match: twelve rounds, the sides change places, thirteen wins take it', () => {
+  const G = match(); let { t, c, at } = live(G);
+  for (let n = 1; n <= MATCH.half; n++) at = round(G, at, 1);
+  assert.deepEqual(G.teamScore, [MATCH.half, 0], 'the score went with the people');
+  assert.ok(c.every((p) => p.team === 0) && t.every((p) => p.team === 1), 'everybody is on the other side now');
+  assert.equal(G.sent.filter((m) => m.t === 'team' && m.sw).length, 4);
+  assert.equal(G.ended, 0);
+  at = round(G, at, 0); // the same people win once more, now as terrorists
+  assert.deepEqual(G.teamScore, [MATCH.win, 0]);
   assert.equal(G.ended, 1);
+  assert.equal(G.B.phase, 'idle');
+});
+test('twelve all: three more rounds a side; sixteen wins, fifteen all is a draw', () => {
+  for (const last of [0, 1]) {
+    const G = match(); let { at } = live(G);
+    for (let n = 1; n <= MATCH.half; n++) at = round(G, at, 1); // 12:0, sides change
+    for (let n = 1; n <= MATCH.half; n++) at = round(G, at, 1); // 12:12
+    assert.deepEqual(G.teamScore, [12, 12]);
+    assert.equal(G.ended, 0, 'no winner yet');
+    assert.equal(G.B.phase, 'live');
+    for (const p of G.players.values()) assert.equal(p.eco.money, ECON.otStart);
+    for (let n = 1; n <= 3; n++) at = round(G, at, 1); // 12:15, sides change again
+    assert.deepEqual(G.teamScore, [15, 12]);
+    for (let n = 1; n <= 2; n++) at = round(G, at, 1);
+    assert.deepEqual(G.teamScore, [15, 14]);
+    assert.equal(G.ended, 0);
+    round(G, at, last);
+    assert.deepEqual(G.teamScore, last ? [15, 15] : [16, 14]);
+    assert.equal(G.ended, 1);
+  }
 });
 
 test('smoke hides what is behind it, a flash blinds by distance and by where you look', () => {
