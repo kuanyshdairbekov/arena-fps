@@ -17,6 +17,7 @@ import { camera } from './scene.js';
 import { solids, worldMeshes, nearDoor } from './world.js';
 import { viewmodels, flash, flashLight } from './viewmodel.js';
 import { remotes, TEAM_CSS, TEAM_NAME } from './remotes.js';
+import { pierceMark, addCase, turnFlash } from './marks.js';
 import { tracer, puff, localRockets, addRocket, localNades, addNade, smokes } from './effects.js';
 import { esc, whoOf, toast } from './feedback.js';
 import { useDown, useUp, useTap } from './bomb.js';
@@ -26,6 +27,20 @@ import { sendMsg } from './net.js';
 const raycaster = new THREE.Raycaster();
 raycaster.camera = camera;
 const tmpV = new THREE.Vector3(), tmpO = new THREE.Vector3();
+
+let flashTimer = 0;
+const FLASH_SIZE = { pistol: 0.7, shotgun: 1.35, sniper: 1.25 };
+// What the ray met, for the mark it leaves: a person (no mark), or the point and the way the surface faces there
+const markN = new THREE.Vector3(), markM = new THREE.Matrix4();
+function markOf(hit, d, bodies) {
+  for (let o = hit.object; o; o = o.parent) if (bodies.has(o)) return { body: true };
+  if (!hit.face) return null;
+  markN.copy(hit.face.normal);
+  if (hit.instanceId !== undefined && hit.object.isInstancedMesh) { hit.object.getMatrixAt(hit.instanceId, markM); markN.transformDirection(markM); }
+  markN.transformDirection(hit.object.matrixWorld);
+  if (markN.dot(d) > 0) markN.negate(); // a two-sided sheet hit from behind
+  return { normal: markN.toArray() };
+}
 
 const canAct = (now) => me.alive && shared.playing && now >= me.switchEnd && !me.reloading && !shared.hold;
 
@@ -105,8 +120,8 @@ function fireGun(def, now) {
 
   const r4 = (v) => Math.round(v * 10000) / 10000;
   const aim = dirOf(me.yaw, me.pitch).map(r4), o = origin.toArray().map(r4), h = Math.round(heat * 100) / 100, c = r4(cone);
-  const targets = [...worldMeshes];
-  for (const r of remotes.values()) if (r.group.visible && !(shared.teamMode && r.team === me.team)) targets.push(r.group);
+  const targets = [...worldMeshes], bodies = new Set();
+  for (const r of remotes.values()) if (r.group.visible && !(shared.teamMode && r.team === me.team)) { targets.push(r.group); bodies.add(r.group); }
   const muzzle = new THREE.Vector3();
   viewmodels[me.w].userData.muzzle.getWorldPosition(muzzle);
 
@@ -115,7 +130,7 @@ function fireGun(def, now) {
     raycaster.set(origin, d);
     raycaster.far = def.range;
     const hit = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
-    let end = hit ? hit.point : origin.clone().addScaledVector(d, def.range);
+    let end = hit ? hit.point : origin.clone().addScaledVector(d, def.range), last = hit;
     if (def.pierce) { // through a door or a thin wall: the tracer carries on to where the bullet really stops
       const w = traceWorld(solids, o, dir, def.range, def.pierce);
       if (w.holes.length && (!hit || w.holes[0][0] < hit.distance + 0.3)) {
@@ -123,12 +138,14 @@ function fireGun(def, now) {
         raycaster.set(far, d); raycaster.far = Math.max(0.01, w.t - w.holes[0][1]);
         const hit2 = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
         const out = origin.clone().addScaledVector(d, w.holes[0][1]);
-        puff(out, 0xcfc4b4, { t: 0.35, max: 0.35, base: 0.06, grow: 1.2, op: 0.45, off: new THREE.Vector3(0, 0.1, 0) });
+        pierceMark(origin.clone().addScaledVector(d, w.holes[0][0]), d, true); // a hole going in, a bigger burst coming out
+        pierceMark(out, d, false);
         end = hit2 ? hit2.point : origin.clone().addScaledVector(d, w.t);
+        last = hit2;
       }
     }
     const from = scoped && me.w === 'sniper' ? origin.clone().addScaledVector(d, 1) : muzzle;
-    tracer(from, end, me.w === 'sniper' ? 0xffffff : 0xffe08a, me.w === 'sniper' ? 0.25 : 0.06);
+    tracer(from, end, me.w === 'sniper', last ? markOf(last, d, bodies) : null, me.w);
   }
   sendMsg({ t: 'shoot', w: me.w, o, d: aim, n, h, c, a: scoped ? 1 : 0 });
 
@@ -136,9 +153,15 @@ function fireGun(def, now) {
   me.recoil = Math.min(me.recoil + 1, 6);
   viewmodels[me.w].userData.muzzle.add(flash);
   flash.visible = true;
-  flash.rotation.z = Math.random() * Math.PI;
-  flashLight.intensity = 3;
-  setTimeout(() => { flash.visible = false; flashLight.intensity = 0; }, 40);
+  turnFlash(flash, (shared.aiming ? 0.55 : 1) * (FLASH_SIZE[me.w] || 1)); // smaller over the sights, so it does not hide the target
+  flashLight.intensity = 1.4;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { flash.visible = false; flashLight.intensity = 0; }, 45);
+  { // the casing leaves to the right of the gun and keeps the player's own speed
+    tmpO.set(shared.aiming ? 0.06 : 0.22, shared.aiming ? -0.07 : -0.15, -0.5).applyMatrix4(camera.matrixWorld);
+    tmpV.set(2.2 + Math.random() * 1.2, 1.2 + Math.random() * 0.9, -1.2 + Math.random() * 0.8).transformDirection(camera.matrixWorld).multiplyScalar(2.6).add(me.vel);
+    addCase(me.w, tmpO, tmpV);
+  }
   play(me.w, { vol: me.w === 'sniper' ? 0.9 : 0.6 });
   if (me.ammo[me.w] === 0) startReload(now + 150);
 }
