@@ -9,6 +9,7 @@ import { me, boosted, held } from './player.js';
 import { PADS, solids, padObjs } from './world.js';
 import './viewmodel.js'; // loaded first
 
+const RUNG = 0.42; // metres between two rungs that are heard
 // ================= Collision / movement =================
 function physics(dt, controls) {
   const def = WEAPONS[me.w];
@@ -42,9 +43,15 @@ function physics(dt, controls) {
     play('pad', { vol: 0.8 });
     me.crouchToggle = false;
   }
-  stepPlayer(me, { wx, wz, speed, jump, crouch: wantCrouch, jumpV: boosted('jump') ? BOOST.jump : 0 }, dt, solids);
+  // sneak: the quiet-walk key; on a ladder it means climbing slowly and without a sound
+  stepPlayer(me, { wx, wz, speed, jump, crouch: wantCrouch, jumpV: boosted('jump') ? BOOST.jump : 0, sneak: controls && held('sprint') }, dt, solids);
+  // a ladder rings under the boots, a rung at a time, unless it is climbed slowly with the quiet-walk key
+  if (me.climb) {
+    if (me.rungY === undefined) me.rungY = me.pos.y;
+    else if (Math.abs(me.pos.y - me.rungY) >= RUNG) { me.rungY = me.pos.y; if (!held('sprint')) play('ladder', { vol: 0.8 }); }
+  } else me.rungY = undefined;
   if (me.pos.y < -30) { me.pos.set(...MAP.spawns[0]); me.vel.set(0, 0, 0); }
 
 }
 
-export { physics };
+export { physics, RUNG };

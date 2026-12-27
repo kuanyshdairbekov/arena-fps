@@ -47,31 +47,39 @@ function cbox(x, z, w, d, h, y0, color) {
 // Splits a wall into solid pieces around openings. Openings may overlap along the
 // wall (e.g. a door with a balcony door above it), so the wall is cut into columns
 // at every opening edge and each column is filled except where openings are.
+// The piece right above a window (a hole with `leap`) is told so: see the leap rule below.
 function wallPieces(s0, s1, y0, y1, holes, emit) {
   const cuts = [...new Set([s0, s1, ...holes.flatMap((h) => [h.a, h.b])])]
     .filter((v) => v >= s0 && v <= s1).sort((p, q) => p - q);
   for (let i = 0; i < cuts.length - 1; i++) {
     const a = cuts[i], b = cuts[i + 1];
     const open = holes.filter((h) => h.a <= a && h.b >= b).sort((p, q) => p.lo - q.lo);
-    let y = y0;
+    let y = y0, over = false;
     for (const h of open) {
-      if (h.lo > y) emit(a, b, y, h.lo);
+      if (h.lo > y) { emit(a, b, y, h.lo, over); over = false; }
+      if (h.hi >= y) over = !!h.leap;
       y = Math.max(y, h.hi);
     }
-    if (y < y1) emit(a, b, y, y1);
+    if (y < y1) emit(a, b, y, y1, over);
   }
 }
+// Leaping out of a window. A window is too low to pass standing, so getting IN takes a jump with the
+// legs pulled up (jump, then crouch). Going OUT a running jump is enough: the beam over the window
+// carries `leap` (the axis across the wall and the direction of the outside), and whoever flies into
+// it from the room ducks by themselves (stepPlayer in physics.js). `out`: +1 or -1, where the outside is.
 // Wall running along X at depth z. holes: [{a, b, lo, hi}] in x / y.
-function wallX(z, t, x0, x1, y0, y1, holes, color) {
-  wallPieces(x0, x1, y0, y1, holes, (a, b, lo, hi) => box(a, b, lo, hi, z - t / 2, z + t / 2, color));
+function wallX(z, t, x0, x1, y0, y1, holes, color, out = 0) {
+  wallPieces(x0, x1, y0, y1, holes, (a, b, lo, hi, over) => { const p = box(a, b, lo, hi, z - t / 2, z + t / 2, color); if (over && out) p.leap = { ax: 'z', dir: out }; });
 }
 // Wall running along Z at x. holes: [{a, b, lo, hi}] in z / y.
-function wallZ(x, t, z0, z1, y0, y1, holes, color) {
-  wallPieces(z0, z1, y0, y1, holes, (a, b, lo, hi) => box(x - t / 2, x + t / 2, lo, hi, a, b, color));
+function wallZ(x, t, z0, z1, y0, y1, holes, color, out = 0) {
+  wallPieces(z0, z1, y0, y1, holes, (a, b, lo, hi, over) => { const p = box(x - t / 2, x + t / 2, lo, hi, a, b, color); if (over && out) p.leap = { ax: 'x', dir: out }; });
 }
 
 const door = (a, b, y = 0) => ({ a, b, lo: y, hi: y + 2.8 });
-const win = (a, b, y = 0) => ({ a, b, lo: y + 1.0, hi: y + 2.4 });
+// the sill 0.9 m up and 1.6 m of opening: a crouched jumper (1.2 m) flies through without touching the beam
+export const WINDOW = { sill: 0.9, h: 1.6 };
+const win = (a, b, y = 0) => ({ a, b, lo: y + WINDOW.sill, hi: y + WINDOW.sill + WINDOW.h, leap: true });
 
 // ---------- Ground (pieces around the sunken pool) ----------
 const GROUND = 0x6b6255;
@@ -125,10 +133,12 @@ const F1 = 0, SLAB = 3.5, F2 = 3.8, TOP = 7, T = 0.4;
 wallX(-6, T, -14.2, 14.2, F1, TOP, [
   door(-1.5, 1.5), win(-10, -7), win(7, 10),
   { a: -1, b: 1, lo: F2, hi: F2 + 2.5 }, win(-10, -7, F2), win(7, 10, F2),
-], C.house);
-wallX(-26, T, -14.2, 14.2, F1, TOP, [door(-10, -8), door(8, 10), win(-2, 2, F2)], C.house);
-wallZ(-14, T, -25.8, -6.2, F1, TOP, [door(-18, -16), win(-14, -10, F2)], C.house);
-wallZ(14, T, -25.8, -6.2, F1, TOP, [door(-12, -10), win(-20, -17, F2)], C.house);
+], C.house, 1);
+wallX(-26, T, -14.2, 14.2, F1, TOP, [door(-10, -8), door(8, 10), win(-2, 2, F2)], C.house, -1);
+wallZ(-14, T, -25.8, -6.2, F1, TOP, [door(-18, -16), win(-14, -10, F2)], C.house, -1);
+wallZ(14, T, -25.8, -6.2, F1, TOP, [door(-12, -10), win(-20, -17, F2)], C.house, 1);
+// A ladder up the east wall to the bedroom window: an unexpected way into the house (climbing is loud)
+Object.assign(box(14.2, 14.3, 0, F2 + WINDOW.sill, -18.85, -18.15, 0x3a3d42), { ladder: { ax: 'x', dir: 1 }, hidden: true });
 // Ground floor interior walls: dining room (west), grand hall (centre), kitchen (east)
 wallZ(-5, 0.3, -25.8, -6.2, F1, SLAB, [door(-10, -8.5), door(-22, -20.5)], C.inner);
 wallZ(5, 0.3, -25.8, -6.2, F1, SLAB, [door(-10, -8.5), door(-25, -23.2)], C.inner);
@@ -193,6 +203,7 @@ doors.push({ leaves: [leaf(-5, -8.5, 0, -1, 1.5, -1, 0)] });  // hall -> dining
 doors.push({ leaves: [leaf(-5, -20.5, 0, -1, 1.5, -1, 0)] }); // hall -> dining (back)
 doors.push({ leaves: [leaf(5, -8.5, 0, -1, 1.5, 1, 0)] });    // hall -> kitchen
 doors.push({ leaves: [leaf(5, -23.2, 0, -1, 1.8, 1, 0)] });   // hall -> kitchen (back)
+doors.push({ leaves: [{ ...leaf(-37.7, 20.85, 1, 0, 1.2, 0, -1), tall: 2.08 }] }); // the hen house
 
 // ---------- Courtyard ----------
 cbox(0, 8, 5, 5, 0.7, 0, C.stone);   // fountain basin
@@ -218,6 +229,42 @@ box(4, 22, 0, 1.2, 23.5, 24.3, C.low);
 for (const [x, z] of [[-33, 5], [-27, 5], [-33, 11], [-27, 11]]) cbox(x, z, 0.5, 0.5, 3, 0, C.gazebo);
 box(-34, -26, 3, 3.3, 4, 12, C.gazebo);
 cbox(-30, 8, 2, 2, 0.8, 0, C.wood).look = 'table';
+
+// ---------- The hen house («курятник») in the west corner of the front garden ----------
+// A plank hut for whoever comes in from the street: a door on the side away from the mansion and a
+// small window that looks across the courtyard at it (stand up to shoot, crouch to be out of sight).
+// Its roof can be reached: hop onto the hedge, from the hedge onto the brick wall, then a running
+// jump from the end of the wall onto the canopy over the door. The roof has two slopes: the boxes
+// below are its steps (drawn as slopes by props-villa.js), and crouching on the far slope puts the
+// ridge between you and the mansion.
+export const COOP = { x0: -39.6, x1: -34.6, z0: 15, z1: 21, wall: 2.5, eave: 2.8, ridge: 4, over: 0.3, door: [-37.7, -36.5, 2.1], win: [16, 17.3, 1.05, 1.95] };
+{
+  const { x0, x1, z0, z1, wall: H, over: O } = COOP, t = 0.3, plank = 0x8d6b4a;
+  const planks = (b) => { b.kind = 'planks'; return b; };
+  const from = boxes.length;
+  wallX(z1 - t / 2, t, x0, x1, 0, H, [{ a: COOP.door[0], b: COOP.door[1], lo: 0, hi: COOP.door[2] }], plank);
+  wallX(z0 + t / 2, t, x0, x1, 0, H, [], plank);
+  wallZ(x0 + t / 2, t, z0 + t, z1 - t, 0, H, [], plank);
+  wallZ(x1 - t / 2, t, z0 + t, z1 - t, 0, H, [{ a: COOP.win[0], b: COOP.win[1], lo: COOP.win[2], hi: COOP.win[3] }], plank);
+  for (let i = from; i < boxes.length; i++) planks(boxes[i]);
+  // the roof: seven strips, 0.4 m higher towards the middle (low enough to walk up)
+  const n = 7, w = (x1 - x0 + 2 * O) / n;
+  for (let i = 0; i < n; i++) {
+    const top = COOP.eave + 0.4 * Math.min(i, n - 1 - i);
+    box(x0 - O + i * w, x0 - O + (i + 1) * w, H, top, z0 - O, z1 + O, C.roof).hidden = true;
+  }
+  planks(box(-39.1, -35.1, 2.55, 2.7, z1 + O, z1 + O + 1.2, plank));   // the porch roof over the door: half a metre below the second roof strip, a step up
+  planks(box(x0 + t, x0 + t + 0.7, 0, 0.9, z0 + 0.6, z0 + 3.6, plank)); // nesting boxes along the back wall
+  for (const x of [-38.95, -35.25]) planks(cbox(x, z1 + O + 1.1, 0.14, 0.14, 2.55, 0, plank)); // the porch posts
+  box(-37.35, -36.85, 0, 2.2, 25, 30, C.fence);                       // the brick wall, from the street fence
+  box(-36.85, -35.85, 0, 1.1, 25.6, 28.9, C.hedge);                       // the clipped hedge beside it
+  deco.push({ minX: x0 + t, maxX: x1 - t, minZ: z0 + t, maxZ: z1 - t, color: 0xb59a62, kind: 'planks', y: 0.008 });
+}
+
+// ---------- Places to shoot from behind (stand up to fire, crouch or step aside to hide) ----------
+// east of the courtyard, for whoever comes through the east gate: a stone wall, head-high at one end
+box(25, 27, 0, 2.3, 20, 20.45, C.low);
+box(27, 29.6, 0, 1.4, 20, 20.45, C.low);
 
 // ---------- Garage (east, open to the west) ----------
 box(24, 38, 0, 4, 1.8, 2.2, C.garage);
@@ -256,8 +303,8 @@ cbox(-14, -40.5, 2.6, 2.6, 0.15, 2.4, C.parasol).look = 'parasol';
 
 // ---------- Pool house (south-east) ----------
 const PH = 3.4;
-wallX(-38, T, 22, 34.2, 0, PH, [door(26, 28.2), win(30, 32.5)], C.house);
-wallX(-46, T, 22, 34.2, 0, PH, [win(25, 28)], C.house);
+wallX(-38, T, 22, 34.2, 0, PH, [door(26, 28.2), win(30, 32.5)], C.house, 1);
+wallX(-46, T, 22, 34.2, 0, PH, [win(25, 28)], C.house, -1);
 wallZ(22, T, -45.8, -38.2, 0, PH, [door(-43.2, -41)], C.house);
 wallZ(34, T, -45.8, -38.2, 0, PH, [], C.house);
 box(21.6, 34.4, PH, PH + 0.3, -46.4, -37.6, C.roof);
@@ -412,7 +459,7 @@ const wanted = typeof location !== 'undefined'
   : null;
 export const MAP = MAPS[wanted] || VILLA;
 
-export const DOOR = { thick: 0.08, height: 2.75 };
+export const DOOR = { thick: 0.08, height: 2.75 }; // a leaf may be lower: `tall`
 // Collision box of a door leaf, closed or open
 export function leafBox(l, open) {
   const t = DOOR.thick / 2;
@@ -428,7 +475,7 @@ export function leafBox(l, open) {
   }
   return {
     minX: Math.min(ax, bx) - px, maxX: Math.max(ax, bx) + px,
-    minY: 0, maxY: DOOR.height,
+    minY: 0, maxY: l.tall || DOOR.height,
     minZ: Math.min(az, bz) - pz, maxZ: Math.max(az, bz) + pz,
   };
 }
@@ -522,9 +569,9 @@ export const BOMB = {
   siteR: 4.5, reach: 1.9, still: 0.7, dmg: 420, radius: 17,
 };
 // Where the points are, per map. swap: the sides start at each other's bases (on the Villa the
-// terrorists come from the street and the bomb is set at the house).
+// terrorists come from the street and the bomb is set inside the house, so the house is worth entering and holding).
 export const BOMB_SITES = {
-  villa: { swap: true, sites: [[-27, 0, -7], [26, 0, -4]] },
+  villa: { swap: true, sites: [[-9.5, 0, -11.5], [9.5, 0, -11.5]] }, // inside the mansion: the dining room and the kitchen
   desert: { sites: [[-16, 0, 20], [22, 0, 16]] },
   fort: { sites: [[-19, 4, 19], [19, 4, 19]] },
   office: { sites: [[17, 4, 11], [18, 4, -12]] },

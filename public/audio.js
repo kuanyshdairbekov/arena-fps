@@ -35,6 +35,7 @@ export const BANK = {
   pickup: [old('pickup'), 0.9], door: [old('door'), 1.2], pad: [old('pad'), 1], lift: [old('lift'), 3],
   power: [old('power'), 2], gunpick: [old('gunpick'), 0.6],
   killding: [one('killding'), 0.4], horn: [one('horn'), 1.4],
+  ladder: [takes('ladder', 3), 0.36], // a boot on an iron rung (ffmpeg: three damped tones and a click)
   // «Бомба» and the smoke and flash grenades (made with ffmpeg from tones and noise, see README)
   bomb_beep: [one('bomb_beep'), 0.12], bomb_arm: [one('bomb_arm'), 0.55], bomb_plant: [one('bomb_plant'), 0.8], bomb_defuse: [one('bomb_defuse'), 0.75],
   smoke_hiss: [one('smoke_hiss'), 3.3], flash_bang: [one('flash_bang'), 1], flash_ring: [one('flash_ring'), 3.7],
@@ -508,6 +509,7 @@ function fallback(name, dest) {
     case 'knife_swing': case 'knife_stab': noise(0.12, 4000); break;
     case 'knife_scrape': noise(0.1, 6000); break;
     case 'step': case 'land': noise(0.05, 300); break;
+    case 'ladder': tone(900, 0.05, 'triangle', 0.08); noise(0.04, 2500); break;
     case 'hit': tone(900, 0.06); break;
     case 'headshot': tone(1500, 0.08); break;
     case 'knife_hit': tone(200, 0.1, 'sawtooth'); break;

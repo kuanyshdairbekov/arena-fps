@@ -2,7 +2,9 @@
 // hedges, ivy, fountain, pool water. Purely visual: the boxes in map.js stay the collision.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { softDot } from './ceilings.js';
+import { COOP, WINDOW } from './map.js';
 
 const PI = Math.PI;
 export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, low }) {
@@ -81,7 +83,7 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
   const shutterTex = (() => { const g = new THREE.BoxGeometry(1, 1, 1); return g; })();
   // axis: wall runs along x or z; at: outer face; out: direction of the outside
   function windowDress(axis, at, out, a, b, lo) {
-    const hi = lo + 1.4, put = (s0, s1, y0, y1, d0, d1, mat) => { const p = [at + out * d0, at + out * d1].sort((p, q) => p - q); axis === 'x' ? bx(s0, s1, y0, y1, p[0], p[1], mat, 2.4, false) : bx(p[0], p[1], y0, y1, s0, s1, mat, 2.4, false); };
+    const hi = lo + WINDOW.h, put = (s0, s1, y0, y1, d0, d1, mat) => { const p = [at + out * d0, at + out * d1].sort((p, q) => p - q); axis === 'x' ? bx(s0, s1, y0, y1, p[0], p[1], mat, 2.4, false) : bx(p[0], p[1], y0, y1, s0, s1, mat, 2.4, false); };
     put(a - 0.16, a, lo - 0.02, hi, 0, 0.05, M.trim); put(b, b + 0.16, lo - 0.02, hi, 0, 0.05, M.trim); put(a - 0.2, b + 0.2, hi, hi + 0.2, 0, 0.09, M.trim); put(a - 0.24, b + 0.24, lo - 0.1, lo, -0.02, 0.15, M.trim);
     put(a, a + 0.05, lo, hi, -0.26, -0.18, M.wood); put(b - 0.05, b, lo, hi, -0.26, -0.18, M.wood); put(a, b, hi - 0.05, hi, -0.26, -0.18, M.wood);
     const sw = Math.min(0.75, (b - a) / 2);
@@ -91,9 +93,10 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
     }
   }
   const F2 = 3.8;
-  for (const lo of [1, F2 + 1]) for (const [a, b] of [[-10, -7], [7, 10]]) windowDress('x', -5.8, 1, a, b, lo);
-  windowDress('x', -26.2, -1, -2, 2, F2 + 1); windowDress('z', -14.2, -1, -14, -10, F2 + 1); windowDress('z', 14.2, 1, -20, -17, F2 + 1);
-  windowDress('x', -37.8, 1, 30, 32.5, 1); windowDress('x', -46.2, -1, 25, 28, 1);
+  const S = WINDOW.sill;
+  for (const lo of [S, F2 + S]) for (const [a, b] of [[-10, -7], [7, 10]]) windowDress('x', -5.8, 1, a, b, lo);
+  windowDress('x', -26.2, -1, -2, 2, F2 + S); windowDress('z', -14.2, -1, -14, -10, F2 + S); windowDress('z', 14.2, 1, -20, -17, F2 + S);
+  windowDress('x', -37.8, 1, 30, 32.5, S); windowDress('x', -46.2, -1, 25, 28, S);
   // door surrounds
   for (const [axis, at, a, b] of [['x', -5.8, -1.5, 1.5], ['x', -26.2, -10, -8], ['x', -26.2, 8, 10], ['z', -14.2, -18, -16], ['z', 14.2, -12, -10], ['x', -37.8, 26, 28.2], ['z', 21.8, -43.2, -41]]) {
     const o = at === -5.8 || at === -37.8 || at === 14.2 ? 1 : -1, d = [at, at + o * 0.07].sort((p, q) => p - q);
@@ -233,5 +236,51 @@ export function buildVillaProps(scene, MAP, { surfaceMat, scaleOf, rnd, shots, l
     for (let i = 0; i < n; i++) { const t = (seedT[i] + now / 1000 * 0.95) % 1, a = seedA[i], top = i % 3 === 0, r = top ? 0.05 + t * 0.55 : 1.08 + t * 0.4; drops[i * 3] = Math.cos(a) * r; drops[i * 3 + 2] = Math.sin(a) * r; drops[i * 3 + 1] = top ? 2.3 + t * 1.5 - t * t * 1.75 : 1.5 - t * t * 0.78; }
     dg.attributes.position.needsUpdate = true;
   };
+  // ---- The hen house: a roof of two slopes over the stepped boxes, plank gables, a door frame, hens ----
+  {
+    const { x0, x1, z0, z1, wall: H, ridge: R, over: O } = COOP, xc = (x0 + x1) / 2, xw = x0 - O, xe = x1 + O, za = z0 - O, zb = z1 + O, ye = R - 0.5 * (xc - xw);
+    slopes([[[xe, ye, zb], [xe, ye, za], [xc, R, za], [xc, R, zb]], [[xw, ye, za], [xw, ye, zb], [xc, R, zb], [xc, R, za]]]);
+    ridge([xc, R + 0.02, za], [xc, R + 0.02, zb]);
+    const plank = surfaceMat('planks', 0x8d6b4a), dark = surfaceMat('planks', 0x5c4630), half = (x1 - x0) / 2, rise = R - 0.5 * O - H - 0.04;
+    const gable = new THREE.Shape([[-half - O, 0], [half + O, 0], [half + O, rise - 0.5 * half - 0.02], [0, rise], [-half - O, rise - 0.5 * half - 0.02]].map((q) => new THREE.Vector2(q[0], Math.max(0, q[1]))));
+    for (const z of [z0 - 0.02, z1 - 0.28]) { const g = new THREE.ExtrudeGeometry(gable, { depth: 0.3, bevelEnabled: false }), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, uv.getY(i) / 2); shots.push(add(g, plank, xc, H, z)); }
+    for (const z of [za + 0.05, zb - 0.05]) for (const s of [-1, 1]) { // barge boards along the edges of the roof
+      const len = Math.hypot(half + O, 0.5 * (half + O)), m = add(uvBox(len, 0.16, 0.06, 2), dark, xc + s * (half + O) / 2, (R + ye) / 2 - 0.06, z); m.rotation.z = -s * Math.atan(0.5);
+    }
+    for (const x of [x0, x1]) for (const z of [z0, z1]) bx(x - 0.09, x + 0.09, 0, H, z - 0.09, z + 0.09, dark, 2, false); // corner posts
+    const [da, db, dh] = COOP.door, [wa, wb, wl, wh] = COOP.win;
+    for (const [a, b, y0, y1] of [[da - 0.1, da, 0, dh + 0.1], [db, db + 0.1, 0, dh + 0.1], [da, db, dh, dh + 0.1]]) bx(a, b, y0, y1, z1 - 0.34, z1 + 0.04, dark, 2, false);
+    for (const [a, b, y0, y1] of [[wa - 0.08, wa, wl - 0.08, wh + 0.08], [wb, wb + 0.08, wl - 0.08, wh + 0.08], [wa, wb, wh, wh + 0.08], [wa - 0.14, wb + 0.14, wl - 0.08, wl]]) bx(x1 - 0.34, x1 + 0.05, y0, y1, a, b, dark, 2, false);
+    // straw on the nesting boxes and on the floor, and the hens: all of it one mesh
+    const parts = [], col = new THREE.Color();
+    const tint = (g, hex, m) => { g = g.index ? g.toNonIndexed() : g; if (m) g.applyMatrix4(m); g.deleteAttribute('uv'); col.set(hex); const n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set([col.r, col.g, col.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); parts.push(g); };
+    const T = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+    const at = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0) => new THREE.Matrix4().compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0, 'YXZ')), SC.set(sx, sy, sz));
+    const hen = (x, y, z, ry, body, k = 1) => {
+      const P = at(x, y, z, ry, k, k, k), put = (g, hex, m) => tint(g, hex, T.multiplyMatrices(P, m).clone());
+      put(new THREE.SphereGeometry(0.15, 10, 8), body, at(0, 0.2, 0, 0, 0.85, 0.9, 1.25));
+      put(new THREE.SphereGeometry(0.075, 8, 6), body, at(0, 0.4, 0.17));
+      put(new THREE.ConeGeometry(0.03, 0.08, 6), 0xe0a030, at(0, 0.39, 0.27, 0, 1, 1, 1, PI / 2));
+      put(new THREE.BoxGeometry(0.025, 0.07, 0.1), 0xc0282c, at(0, 0.48, 0.16));
+      put(new THREE.ConeGeometry(0.09, 0.24, 6), body, at(0, 0.32, -0.22, 0, 0.5, 1, 1, -0.9));
+      for (const s of [-1, 1]) put(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 5), 0xe0a030, at(s * 0.05, 0.05, 0));
+    };
+    const nx = x0 + 0.65;
+    tint(new THREE.BoxGeometry(0.62, 0.07, 2.9), 0xcdb062, at(nx, 0.93, z0 + 2.1));
+    for (let i = 1; i < 4; i++) tint(new THREE.BoxGeometry(0.66, 0.22, 0.05), 0x5c4630, at(nx, 1.0, z0 + 0.6 + i * 0.75));
+    hen(nx, 0.96, z0 + 1.0, 1.3, 0xf1ece0); hen(nx, 0.96, z0 + 2.5, 1.9, 0x9a5a2c, 0.95); hen(nx + 0.02, 0.96, z0 + 3.25, 1.1, 0xf1ece0, 0.9);
+    hen(x0 + 2.6, 0.01, z0 + 1.3, 2.6, 0x9a5a2c); hen(x0 + 3.5, 0.01, z0 + 4.4, -0.7, 0x2c2622, 1.05); hen(x1 + 1.6, 0.01, z1 + 2.3, 0.6, 0xf1ece0);
+    for (let i = 0; i < (low ? 14 : 30); i++) tint(new THREE.BoxGeometry(0.5 + rnd() * 0.5, 0.012, 0.05), i % 3 ? 0xcdb062 : 0xb59648, at(x0 + 0.5 + rnd() * (x1 - x0 - 1), 0.02 + rnd() * 0.01, z0 + 0.5 + rnd() * (z1 - z0 - 1), rnd() * PI));
+    add(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.95 }), 0, 0, 0);
+  }
+  // ---- The ladder up the east wall: two rails and rungs ----
+  for (const b of MAP.boxes) if (b.ladder) {
+    const parts = [], z = (b.minZ + b.maxZ) / 2, x = b.maxX + 0.03, top = b.maxY + 0.9;
+    for (const s of [-1, 1]) { const g = new THREE.BoxGeometry(0.05, top, 0.05); g.translate(x, top / 2, z + s * 0.3); parts.push(g); }
+    for (let y = 0.3; y < top - 0.1; y += 0.3) { const g = new THREE.CylinderGeometry(0.018, 0.018, 0.6, 6); g.rotateX(PI / 2); g.translate(x, y, z); parts.push(g); }
+    for (const y of [1.2, 3.2, top - 0.3]) for (const s of [-1, 1]) { const g = new THREE.BoxGeometry(0.16, 0.04, 0.04); g.translate(b.minX + 0.05, y, z + s * 0.3); parts.push(g); } // brackets into the wall
+    shots.push(add(mergeGeometries(parts), M.iron, 0, 0, 0));
+  }
+
   return { animate, waterMat };
 }
