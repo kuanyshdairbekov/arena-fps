@@ -13,6 +13,7 @@ import { buildTrees } from '../nature.js';
 import { bakeNode, lampModel } from '../models.js';
 import { ragdollDoors } from '../ragdoll.js';
 import { dressPlan, buildDress, scatterStones } from '../dress.js';
+import { awningBoxes, buildCeilings, softDot } from '../ceilings.js';
 import { shared } from './state.js';
 import { stage } from './boot.js';
 import { me } from './player.js';
@@ -235,6 +236,7 @@ const LIFTS = MAP.lifts || [], PADS = MAP.pads || [];
 const liftBoxes = LIFTS.map(liftBox); // a lift is a solid whose top moves (see updateLifts)
 const solids = MAP.boxes.concat(doorBoxes.flat(), liftBoxes); // the ground is made of boxes too
 const DRESS = dressPlan(MAP, C);
+const AWNINGS = awningBoxes(MAP); // drawn as sagging striped cloth (ceilings.js)
 const worldMeshes = [];
 const waterMeshes = [];
 {
@@ -280,7 +282,7 @@ const waterMeshes = [];
       if (cab && cab.minX + cab.maxX < b.minX + b.maxX) car.rotation.y = Math.PI; // parked facing the other way
       scene.add(car);
       mat = hidden;
-    } else if (b.cabin || b.lamp || b.hidden || DRESS.hide.has(b) || (b.look && b.look !== 'shelf')) {
+    } else if (b.cabin || b.lamp || b.hidden || DRESS.hide.has(b) || AWNINGS.has(b) || (b.look && b.look !== 'shelf')) {
       mat = hidden;
     } else if (b.color === C.lamp && w < 0.3) {
       const lamp = lampModel(h, 0.5);
@@ -313,6 +315,7 @@ waterMeshes.forEach((w, i) => gfx.setWaterLevel(i, MAP.id === 'villa' ? -0.45 : 
 const animateDust = villa ? villa.animate : MAP.props ? buildDesertProps(scene, MAP.props, { surfaceMat, rnd, shots: worldMeshes, low: IS_TOUCH || LOW }) : null;
 buildDress(scene, MAP, DRESS, { surfaceMat, scaleOf: (k) => TEX_SCALE[k], C, low: IS_TOUCH || LOW });
 scatterStones(scene, MAP, { rnd, low: IS_TOUCH || LOW });
+buildCeilings(scene, MAP, { surfaceMat, scaleOf: (k) => TEX_SCALE[k], low: IS_TOUCH || LOW });
 loadModelProps(scene, (MAP.models || []).concat(DRESS.models), { low: IS_TOUCH || LOW }).finally(() => stage('props')); // not awaited: furniture appears when it has loaded
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
@@ -596,7 +599,7 @@ let torchLights = [], motes = null;
     const n = IS_TOUCH ? 150 : 420, pos = new Float32Array(n * 3), base = new Float32Array(n * 3);
     for (let i = 0; i < n * 3; i++) base[i] = rnd();
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    motes = { n, pos, base, geo, mesh: new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xfff1d0, size: 0.028, transparent: true, opacity: 0.55, depthWrite: false, sizeAttenuation: true })) };
+    motes = { n, pos, base, geo, mesh: new THREE.Points(geo, new THREE.PointsMaterial({ map: softDot(), color: 0xfff1d0, size: 0.05, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true })) };
     motes.mesh.frustumCulled = false; scene.add(motes.mesh);
   }
 }
