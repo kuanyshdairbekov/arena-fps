@@ -1,5 +1,6 @@
 // The page around the game: menu elements, the choice of map, mode, side and character, small page helpers.
-import { MAP, MAPS, MODES, MODE_NAME, BOMB, BOMB_SITES, teamsIn, modesOf } from '../map.js';
+import { MAP, MAPS, MODES, MODE_NAME, BOMB_SITES, teamsIn, modesOf } from '../map.js';
+import { MATCH } from '../economy.js';
 import { room } from '../room.js';
 import { SKINS, SKIN, skinFor } from '../skins.js';
 import { WEAPON_SKINS, SKINNED, readWeaponSkins } from '../weapon-skins.js';
@@ -60,7 +61,7 @@ function syncSetup() {
   for (const f of segs) f();
   ui.teamRow.style.display = teamsIn(choice.mode) ? '' : 'none';
   $('mode-note').textContent = choice.mode === 'gun' ? 'За каждые два убийства новое оружие: автомат, дробовик, гранатомёт, снайперка, пистолет. Последний шаг нож: одно убийство ножом, и вы победили. Удар ножом отнимает у врага уровень.'
-    : choice.mode === 'bomb' ? `Раунды с одной жизнью. Террористы несут бомбу на точку A или B и закладывают её, спецназ мешает или обезвреживает. Матч до ${BOMB.wins} побед в раундах.` : '';
+    : choice.mode === 'bomb' ? `Раунды с одной жизнью. Террористы несут бомбу на точку A или B и закладывают её, спецназ мешает или обезвреживает. Оружие, бронежилет и гранаты покупаются за деньги: их дают за убийства и раунды. Через ${MATCH.half} раундов стороны меняются, матч до ${MATCH.win} побед.` : '';
   const tb = $('team-seg').querySelectorAll('button');
   const swap = choice.mode === 'bomb' && BOMB_SITES[shared.pickedMap]?.swap; // there the sides start at each other's bases
   (SIDES_OF[shared.pickedMap] || SIDES_OF.desert).forEach((where, i, all) => { tb[i].textContent = `${SIDE_NAMES[i]} · ${swap ? all[1 - i] : where}`; });

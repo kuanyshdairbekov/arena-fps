@@ -1,5 +1,7 @@
 // «Бомба» ('bomb' matches): short rounds with one life. Террористы carry a bomb to one of two points
-// and set it; Спецназ stop them or take the bomb apart. A match is won by rounds (BOMB.wins).
+// and set it; Спецназ stop them or take the bomb apart. A match is played as in Counter-Strike 2
+// (MATCH in public/economy.js): 12 rounds, the sides change places, the first with 13 wins; at 12:12
+// three more rounds a side, 16 wins, 15:15 is a draw. Weapons are bought (server/economy.js).
 //
 // A round goes through phases:
 //   warm   one side has nobody: everybody walks around and comes back to life, nothing counts
@@ -8,6 +10,11 @@
 //   over   a pause that shows who won the round
 import { BOMB, BOMB_SITES, SITE_NAME, siteAt } from '../public/map.js';
 import { hitWorld } from '../public/physics.js';
+import { MATCH, ECON, afterRound } from '../public/economy.js';
+
+// A shorter match for test scripts: MATCH_HALF=2 plays 2 rounds a side, first to 3
+const HALF = Number(process.env.MATCH_HALF) || 0;
+const M = HALF ? { half: HALF, win: HALF + 1, otHalf: Math.min(MATCH.otHalf, HALF), otWin: HALF * 2 + Math.min(MATCH.otHalf, HALF) + 1 } : MATCH;
 
 export function installBomb(G) {
 const { mode, mapId, send, broadcast } = G;
@@ -18,8 +25,10 @@ const SITES = BOMB_SITES[mapId]?.sites || []; // the firing range has none: no b
 const B = {
   on, swap: on && !!BOMB_SITES[mapId].swap, phase: 'idle', until: 0, n: 0,
   carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null, had: [0, 0], spawning: false, goal: 0,
+  wasSet: false, M,
 };
 G.B = B;
+G.E.frozen = () => B.phase === 'freeze';
 Object.assign(G, { bombMatchStart, bombTick, bombAct, bombHello, bombClock, bombMaySpawn, bombBusy });
 if (!on) return;
 
@@ -44,10 +53,11 @@ function bombBusy() { return B.phase === 'freeze'; }
 
 function bombMatchStart(now) {
   B.n = 0;
+  G.ecoReset(ECON.start);
   begin(now);
 }
 function clear() {
-  Object.assign(B, { carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null });
+  Object.assign(B, { carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null, wasSet: false });
   G.nades.clear(); G.rockets.clear();
   G.clearSmokes();
 }
@@ -56,11 +66,13 @@ function begin(now) {
   clear();
   if (!side(0).length || !side(1).length) {
     B.phase = 'warm'; B.until = 0;
+    G.E.free = true; // a warm-up: no money, everybody holds everything
     for (const p of all()) if (!p.alive) G.spawn(p);
     tell(now);
     return;
   }
   B.n++;
+  G.E.free = false;
   B.phase = 'freeze'; B.until = now + BOMB.freezeMs;
   B.goal = Math.floor(Math.random() * SITES.length); // the point the terrorist bots go for this round
   B.spawning = true;
@@ -76,7 +88,19 @@ function over(now, team, why) {
   if (B.phase !== 'live') return;
   B.phase = 'over'; B.until = now + BOMB.overMs; B.act = null;
   G.teamScore[team]++;
-  tell(now, { win: team, why });
+  G.ecoRound(team, why, B.wasSet);
+  B.next = afterRound(B.n, G.teamScore, M);
+  // nx: what comes after the pause, for the banner
+  tell(now, { win: team, why, nx: B.next.end !== undefined ? 'end' : B.next.ot ? 'ot' : B.next.swap ? 'swap' : undefined });
+}
+// The sides change places: every terrorist becomes спецназ and the other way round, the score goes with the people
+function swapSides() {
+  for (const p of [...all(), ...[...(G.away?.values() || [])].map((g) => g.p)]) {
+    p.team = 1 - p.team;
+    if (p.ws) send(p.ws, { t: 'team', team: p.team, sw: 1 });
+  }
+  G.teamScore.reverse();
+  G.ecoSwapSides();
 }
 
 // The bomb falls out of dead hands: it lies on the floor under them
@@ -102,7 +126,7 @@ function bombAct(p, kind, now) {
   } else if (kind === 'defuse') {
     if (p.team !== 1 || !B.planted || Math.hypot(p.p[0] - B.at[0], p.p[1] - B.at[1], p.p[2] - B.at[2]) > BOMB.reach) return false;
   } else return false;
-  const ms = kind === 'plant' ? BOMB.plantMs : BOMB.defuseMs;
+  const ms = kind === 'plant' ? BOMB.plantMs : BOMB.defuseMs / (p.eco?.kit ? 2 : 1);
   B.act = { id: p.id, kind, from: p.p.slice(), end: now + ms };
   broadcast({ t: 'bact', id: p.id, k: kind, ms });
   return true;
@@ -114,13 +138,19 @@ function bombTick(now) {
   if (B.phase === 'freeze') {
     if (now < B.until) return;
     B.phase = 'live'; B.until = now + BOMB.roundMs;
+    G.ecoOpen(now + ECON.buyMs);
     B.had = [living(0).length, living(1).length];
     tell(now);
     return;
   }
   if (B.phase === 'over') {
     if (now < B.until) return;
-    if (Math.max(...G.teamScore) >= BOMB.wins) { B.phase = 'idle'; G.endRound(now); } else begin(now);
+    const nx = B.next || {};
+    if (nx.end !== undefined) { B.phase = 'idle'; G.endRound(now); return; }
+    if (nx.swap) swapSides();
+    // a new half, or extra time: money and weapons start over
+    if (nx.reset) G.ecoReset(B.n >= M.half * 2 ? ECON.otStart : ECON.start);
+    begin(now);
     return;
   }
   // ---- live
@@ -140,13 +170,13 @@ function bombTick(now) {
     } else if (now >= a.end) {
       B.act = null; broadcast({ t: 'bact', id: a.id });
       if (a.kind === 'plant') {
-        Object.assign(B, { carrier: 0, planted: true, at: p.p.map((v) => Math.round(v * 100) / 100), site: siteAt(mapId, p.p), boomAt: now + BOMB.fuseMs });
-        G.bombXp(p, 'plant');
+        Object.assign(B, { carrier: 0, planted: true, at: p.p.map((v) => Math.round(v * 100) / 100), site: siteAt(mapId, p.p), boomAt: now + BOMB.fuseMs, wasSet: true });
+        G.bombXp(p, 'plant'); G.ecoPay(p, ECON.plant, 'plant');
         tell(now, { by: p.id });
         broadcast({ t: 'chat', text: `${p.name} заложил бомбу на точке ${SITE_NAME[B.site] ?? ''}` });
       } else {
         B.planted = false;
-        G.bombXp(p, 'defuse');
+        G.bombXp(p, 'defuse'); G.ecoPay(p, ECON.defuse, 'defuse');
         over(now, 1, 'defuse');
         broadcast({ t: 'chat', text: `${p.name} обезвредил бомбу` });
         return;

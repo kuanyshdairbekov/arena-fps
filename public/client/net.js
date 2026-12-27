@@ -18,9 +18,11 @@ import {
 } from './effects.js';
 import { flashAt, addCase, blood } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
+import { onEco, ecoOff } from './economy.js';
 import { proof, takeXp } from './profile.js';
 import { practiceHit, practiceKill, onDrill, practiceReset } from './practice.js';
-import { pickupMeshes, toast, damage, showHitmarker, killfeed, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
+import { radioHeard, radioOrder, radioReset } from './radio.js';
+import { pickupMeshes, toast, damage, showHitmarker, killfeed, killLine, esc, nameOf, posOf, whoOf, killSound, endSound } from './feedback.js';
 
 const shotEnd = new THREE.Vector3(), shotDir = new THREE.Vector3();
 
@@ -130,6 +132,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'welcome':
       window.__load?.wait(null);
+      radioReset();
       if (retry) { // back after a dropped connection
         clearTimeout(retry.timer);
         retry = null;
@@ -148,7 +151,7 @@ function onMessage(m) {
       document.body.classList.toggle('race', m.mode === 'gun');
       document.body.classList.toggle('practice', m.mode === 'practice');
       if (!m.back) practiceReset();
-      bombOff(); clearSmokes(); // the server says anew what stands and how the round is going
+      bombOff(); ecoOff(); clearSmokes(); // the server says anew what stands and how the round is going
       choice.mode = m.mode;
       if (m.room) {
         if (room.want === 'new') killfeed(`<span style="opacity:.9">${m.open ? 'Открытая комната создана: она видна всем в списке игр' : `Закрытая комната создана. Код для друзей: <b>${m.room}</b> (он есть в меню)`}</span>`);
@@ -179,7 +182,7 @@ function onMessage(m) {
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; shared.aiming = false; me.nadeAiming = false; }
       localStorage.setItem('arena-team', m.team);
-      joinSide(m.team, shared.mode === 'bomb' && bomb.ph !== 'warm' ? 'Вы появитесь на новой стороне в следующем раунде' : 'Появитесь на своей базе через 5 сек…');
+      joinSide(m.team, m.sw ? 'Смена сторон: теперь вы играете за другую сторону' : shared.mode === 'bomb' && bomb.ph !== 'warm' ? 'Вы появитесь на новой стороне в следующем раунде' : 'Появитесь на своей базе через 5 сек…');
       syncSetup();
       break;
     case 'door': setDoor(m.i, !!m.o); break;
@@ -190,6 +193,7 @@ function onMessage(m) {
     // «Бомба»: the round, hands on the bomb, the explosion (client/bomb.js)
     case 'bomb': onBomb(m); break;
     case 'bact': onAct(m); break;
+    case 'eco': onEco(m); break; // money and the shop (client/economy.js)
     case 'bboom': onBoom(m); break;
     // smoke and flash grenades
     case 'smoke': if (m.clear) clearSmokes(); else if (Array.isArray(m.p)) addSmoke(m.n, m.p, m.ms); break;
@@ -417,9 +421,13 @@ function onMessage(m) {
       break;
 
     case 'kill': {
-      const wn = m.w === 'train' ? 'поезд' : m.w === 'bomb' ? 'бомба' : WEAPONS[m.w]?.name ?? '';
-      killfeed(`${nameOf(m.killer)}<span class="wpn">${esc(wn)}${m.head ? ' ✦' : ''}</span>${nameOf(m.victim)}`);
+      killLine(m);
       const vr = remotes.get(m.victim);
+      { // a cross on the mini-map where it happened (radar.js decides whether I am allowed to know)
+        const vp = posOf(m.victim), kr = remotes.get(m.killer);
+        const mate = (id, r) => id === me.id || (shared.teamMode && r && r.team === me.team);
+        if (vp) late.radar.death(m.victim, vp, performance.now(), { mine: m.victim === me.id, mate: mate(m.victim, vr), byUs: m.killer !== m.victim && mate(m.killer, kr) });
+      }
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       killSound(m);
       if (m.victim === me.id) {
@@ -434,6 +442,8 @@ function onMessage(m) {
       }
       break;
     }
+    case 'radio': radioHeard(m); break;
+    case 'order': radioOrder(m); break;
     case 'chat': killfeed(`<span style="opacity:.7">${esc(m.text)}</span>`); break;
   }
 }

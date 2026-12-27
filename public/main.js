@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, smokeBetween } from './map.js';
 import { punchOf, coneOf } from './ballistics.js';
-import { hitWorld, CROUCH } from './physics.js';
+import { hitWorld, CROUCH, LADDER, loud } from './physics.js';
 import { settings } from './settings.js';
 import { play, setListener, setVitals, ambienceLevel } from './audio.js';
 import { touch } from './touch.js';
@@ -24,7 +24,8 @@ import {
   animatePads,
 } from './client/world.js';
 import { viewmodels, flash } from './client/viewmodel.js';
-import { physics } from './client/move.js';
+import { physics, RUNG } from './client/move.js';
+const LADDERS = MAP.boxes.filter((b) => b.ladder);
 import {
   remotes, TEAM_COLOR, nameSprite, makeRemote, animateRemote, selfBody, deathCam, showBoosts, sampleRemote,
 } from './client/remotes.js';
@@ -34,16 +35,18 @@ import {
 } from './client/effects.js';
 import { pickupMeshes, animatePickups, damage } from './client/feedback.js';
 import { specCam, bombFrame } from './client/bomb.js';
+import { ecoFrame } from './client/economy.js';
 import { onMessage, netTick } from './client/net.js';
 import {
   switchTo, startReload, gunHeat, stance, useDoor, melee, quickNadeDown, quickNadeUp, weaponTick, aimAid, inspect,
 } from './client/weapons.js';
 import { hideMenu, look, padActions } from './client/input.js';
 import { radar, updateHUD } from './client/hud.js';
+import { radioTick } from './client/radio.js';
 
 // ================= Main loop =================
 let lastFrame = performance.now();
-let headRoll = 0;
+let headRoll = 0, wasOnGround = true;
 const view = createViewAnim(viewmodels, VM_POSE, WEAPONS);
 
 function frame(tick) {
@@ -56,6 +59,7 @@ function frame(tick) {
 
   // Thumbs, gamepad and the phone's tilt turn the view; on an enemy the sight slows down
   pollGamepad(padActions);
+  radioTick(now);
   const help = aimAid(now);
   if (touch.lookDX || touch.lookDY) {
     if (shared.playing && me.alive) look(touch.lookDX, touch.lookDY, 0.0045 * settings.touchSens * help.slow);
@@ -72,7 +76,7 @@ function frame(tick) {
 
   updateLifts();
   if (me.alive) physics(dt, shared.playing && !shared.hold); // no walking while the round is being set up or the hands are on the bomb
-  if (me.landed) play('land', { vol: Math.min(1, me.landed / 14) });
+  if (me.landed) play('land', { vol: Math.min(1, Math.max(0.6, me.landed / 14)) });
   weaponTick(now);
   me.recoil = Math.max(0, me.recoil - dt * 8);
   { // the view follows the recoil pattern: up quickly with each shot, back down as the gun settles
@@ -95,7 +99,10 @@ function frame(tick) {
     const h = view.headBob(dt, me, shared.aiming);
     camera.position.set(me.pos.x + Math.cos(me.yaw) * h.x, me.pos.y + me.eyeH + h.y, me.pos.z - Math.sin(me.yaw) * h.x);
     headRoll = h.roll;
-    if (view.S.step && !me.crouch) play('step', { vol: me.sprinting ? 0.36 : 0.28 }); // exactly when the foot lands
+    // exactly when the foot lands; a walk (Shift) and a crouch make no sound, here or for anybody else
+    if (view.S.step && loud(Math.hypot(me.vel.x, me.vel.z), me.w, me.crouch)) play('step', { vol: 0.34 });
+    if (wasOnGround && !me.onGround && me.vel.y > 3) play('step', { vol: 0.5 }); // pushing off for a jump is heard too
+    wasOnGround = me.onGround;
   } else if (me.killed) {
     deathCam(dt, now);
   } else {
@@ -120,7 +127,7 @@ function frame(tick) {
   const vm = viewmodels[me.w];
   const scoped = me.w === 'sniper' && shared.aiming && camera.fov < 30;
   vm.visible = me.alive && me.seq > 0 && !scoped;
-  if (me.alive) view.gun(dt, now, me, shared.aiming, me.sprinting && me.onGround);
+  if (me.alive) view.gun(dt, now, me, shared.aiming, false);
 
   // Remote players: rendered NET.interpMs in the past between two real snapshots
   if (shared.clockOffset !== null) shared.drawOffset = shared.drawOffset === null || Math.abs(shared.clockOffset - shared.drawOffset) > 250 ? shared.clockOffset : shared.drawOffset + (shared.clockOffset - shared.drawOffset) * (1 - Math.exp(-3 * dt));
@@ -150,18 +157,31 @@ function frame(tick) {
       r.shownW = r.w;
     }
     const mx = s.p[0] - r.last.x, mz = s.p[2] - r.last.z, near = Math.hypot(mx, mz) < 1 && dt > 0;
+    const lastY = r.last.y, vy = dt > 0 ? (s.p[1] - lastY) / dt : 0;
     r.last.set(s.p[0], s.p[1], s.p[2]);
+    // somebody climbing a ladder at full speed is heard from far away (slowly, with the quiet-walk key: not at all)
+    if (LADDERS.length && Math.abs(vy) > (LADDER.speed + LADDER.sneak) / 2 && Math.abs(vy) < LADDER.speed * 1.4 && LADDERS.some((b) => s.p[0] > b.minX - 0.6 && s.p[0] < b.maxX + 0.6 && s.p[2] > b.minZ - 0.6 && s.p[2] < b.maxZ + 0.6 && s.p[1] < b.maxY + 0.3)) {
+      if (r.rungY === undefined) r.rungY = s.p[1];
+      else if (Math.abs(s.p[1] - r.rungY) >= RUNG) { r.rungY = s.p[1]; play('ladder', { at: s.p, vol: 1, maxDist: 34 }); }
+    } else if (Math.abs(vy) < 0.3 || Math.abs(vy) > LADDER.speed * 1.4) r.rungY = undefined;
     const air = !hitWorld(solids, s.p[0], s.p[1] - 0.25, s.p[2], 0.3);
+    // a jump is loud at both ends, crouched or not: the push off the ground and the landing
+    r.airT = air ? (r.airT || 0) + dt : 0;
+    if (near && air && !r.inAir && vy > 3) play('step', { at: s.p, vol: 1, maxDist: 25 });
+    if (near && !air && r.inAir && r.wasAirT > 0.2) play('land', { at: s.p, vol: 0.9, maxDist: 25 });
+    r.wasAirT = r.airT;
     r.inAir = air;
     const strike = animateRemote(r, dt, near ? mx / dt : 0, near ? mz / dt : 0, air);
     showBoosts(r, now);
     if (smokes.length && smokeBetween(smokes, camera.position.toArray(), [s.p[0], s.p[1] + 1.4, s.p[2]])) r.tag.visible = false; // no name over somebody behind smoke
-    // Footsteps of other players give positional cues (crouching is silent)
-    if (strike && near && !r.crouch) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
+    // Footsteps of other players give positional cues; a walk and a crouch are silent
+    r.pace = near ? (r.pace || 0) + (Math.hypot(mx, mz) / dt - (r.pace || 0)) * (1 - Math.exp(-12 * dt)) : 0;
+    if (strike && near && loud(r.pace, r.w, r.crouch)) play('step', { at: s.p, vol: 0.8, maxDist: 25 });
   }
   stepNades(dt);
   stepSmokes(dt, now, camera.position);
   bombFrame(now, dt);
+  ecoFrame(now);
   stepRockets(dt);
   animateDoors(dt);
   trees.animate(dt, now);

@@ -40,12 +40,13 @@ function handleDoor(p, msg, now) {
 }
 
 // ---------- pickups ----------
+const bought = () => G.E.on && !G.E.free; // weapons are bought in this match (server/economy.js)
 const GUN_RANK = { pistol: 0, sniper: 1, shotgun: 2, rifle: 3, rpg: 4 };
 // Gives the thing to the player if they have a use for it. Returns how long it is gone for (0: not taken).
 function takePickup(p, pk, now) {
   switch (pk.type) {
     case 'ammo':
-      if (G.race) return p.isBot || !p.na ? 0 : PICKUP_RESPAWN_MS; // bullets only: there are no grenades in a weapon race
+      if (G.race || bought()) return p.isBot || !p.na ? 0 : PICKUP_RESPAWN_MS; // bullets only: there are no grenades in a weapon race, and where they are bought
       if (p.isBot || (!p.na && p.nades >= WEAPONS.grenade.max)) return 0;
       p.nades = Math.min(WEAPONS.grenade.max, p.nades + 1);
       return PICKUP_RESPAWN_MS;
@@ -54,7 +55,7 @@ function takePickup(p, pk, now) {
       p.hp = Math.min(PLAYER.maxHp, p.hp + 50);
       return PICKUP_RESPAWN_MS;
     case 'gun':
-      if (!p.has || !WEAPONS[pk.w] || G.race) return 0; // in a weapon race guns are earned, not found
+      if (!p.has || !WEAPONS[pk.w] || G.race || bought()) return 0; // in a weapon race guns are earned, not found; with money they are bought
       if (p.isBot) { // a bot carries one gun: it swaps for a better one
         if (GUN_RANK[pk.w] <= (GUN_RANK[p.w] ?? 0)) return 0;
         p.w = pk.w;

@@ -9,6 +9,13 @@ export const BRAND = {
   studio: 'MD GAMES',
   author: 'Куаныш Даирбеков',
   authorLatin: 'Kuanysh Dairbekov',
+  // The team shown in the credits, as Talgat wrote the names: a role and the people under it.
+  team: [
+    { role: 'Идейный вдохновитель и разработчик', people: ['Талгат Аманбаев'] },
+    { role: 'Тестировщики и группа поддержки', people: ['Алмаз Амангельдин', 'Асхат Смаилов', 'Олжас Молдыбаев', 'Темирлан Жаноразов', 'Ален Туякбаев'] },
+  ],
+  // The closing line of the credits
+  note: 'Проект разрабатывался и тестировался в свободное от других занятий время, в основном на выходных.',
   year: 2026,
   version: '1.0',
   // Music: names from TRACKS and STINGS in audio.js (or a file address for the theme). Empty means silence.

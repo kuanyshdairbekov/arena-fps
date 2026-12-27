@@ -4,9 +4,10 @@
 //    smooth on a bad connection, but a rewritten client could report anything. So each reported
 //    position is checked against what the game's own movement (public/physics.js) can do:
 //      - inside the map;
-//      - no faster over the ground than a sprint with the weapon in hand: a knife is quick, a sniper
+//      - no faster over the ground than a run with the weapon in hand: a knife is quick, a sniper
 //        rifle slow (a boost or a jump pad raises the limit while it lasts);
 //      - no higher than a jump from the last place the player stood would carry them;
+//        (a ladder counts as standing all the way up it);
 //      - not through a wall on the way there.
 //    Phones on a poor network deliver positions late and in bunches, so every limit has slack for
 //    about a second and a half of delay. A refused position is simply not used; if the device keeps
@@ -15,10 +16,10 @@
 // 2. Flooding: how many messages one connection may send (see createGate).
 
 import { PLAYER, WEAPONS, BOOST } from './public/map.js';
-import { CROUCH, PAD_R } from './public/physics.js';
+import { CROUCH, PAD_R, PACE } from './public/physics.js';
 
-// Numbers of stepPlayer: gravity, fastest fall, the jump, the sprint
-const GRAVITY = 24, MAX_FALL = 40, JUMP_V = 8, SPRINT = 1.45;
+// Numbers of stepPlayer: gravity, fastest fall, the jump; and the fastest pace on foot, the run
+const GRAVITY = 24, MAX_FALL = 40, JUMP_V = 8, SPRINT = PACE.run;
 const TOP_MUL = Math.max(...Object.values(WEAPONS).map((w) => w.speedMul || 1));
 const TOP_PACE = TOP_MUL * SPRINT;
 const mulOf = (w) => WEAPONS[w]?.speedMul || TOP_MUL;
@@ -67,6 +68,10 @@ export function createMoveCheck(MAP, solids, lifts = []) {
     for (const l of lifts) {
       if (Math.abs(x - l.x) < l.half + R && Math.abs(z - l.z) < l.half + R && y > l.y0 - 0.3 && y < l.y1 + 0.3) return y;
     }
+    // a ladder carries too: every rung is something to stand on
+    for (const b of solids) {
+      if (b.ladder && x + R > b.minX && x - R < b.maxX && z + R > b.minZ && z - R < b.maxZ && y > b.minY - 0.3 && y < b.maxY + 0.3) return y;
+    }
     let top = null;
     for (const b of solids) {
       if (x + R > b.minX && x - R < b.maxX && z + R > b.minZ && z - R < b.maxZ && b.maxY < y + 0.08 && b.maxY > y - 0.5 && (top === null || b.maxY > top)) top = b.maxY;
@@ -92,7 +97,7 @@ export function createMoveCheck(MAP, solids, lifts = []) {
     };
   }
 
-  // How fast the player may run: a sprint with what they hold (p.w), or with what they held a moment ago.
+  // How fast the player may run: a run with what they hold (p.w), or with what they held a moment ago.
   function paceOf(p, m, now) {
     let mul = mulOf(p.w);
     if (now - (p.shotAt || 0) < FIRED_MS && p.shotW) mul = Math.min(mul, mulOf(p.shotW));

@@ -2,8 +2,8 @@
 // moves bots and grenades with it, so both must keep agreeing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CROUCH, STEP, PAD_R, hitWorld, unstick, touchPad, stepPlayer, stepNade } from '../public/physics.js';
-import { PLAYER, NADE } from '../public/map.js';
+import { CROUCH, PACE, loud, STEP, PAD_R, hitWorld, unstick, touchPad, stepPlayer, stepNade } from '../public/physics.js';
+import { PLAYER, NADE, WEAPONS } from '../public/map.js';
 
 const DT = 1 / 60;
 const box = (minX, maxX, minY, maxY, minZ, maxZ, extra = {}) => ({ minX, maxX, minY, maxY, minZ, maxZ, ...extra });
@@ -158,4 +158,16 @@ test('grenade: falls, bounces lower each time, stops at walls', () => {
   for (let i = 1; i < tops.length; i++) assert.ok(tops[i] <= tops[i - 1] + 1e-9, 'each bounce is lower');
   assert.ok(hardest > 5, 'the first hit is loud');
   assert.ok(Math.hypot(n.v[0], n.v[2]) < 0.05 && n.p[1] < 0.3, 'and it comes to rest');
+});
+
+test('pace: a run is heard, the walk and the crouch are silent, with any weapon', () => {
+  assert.ok(CROUCH.speedMul < PACE.walk && PACE.walk < PACE.run);
+  for (const [id, def] of Object.entries(WEAPONS)) {
+    const base = PLAYER.speed * def.speedMul;
+    assert.equal(loud(base * PACE.run, id), true, `${id}: running`);
+    assert.equal(loud(base * PACE.run * 0.92, id), true, `${id}: running sideways`);
+    assert.equal(loud(base * PACE.walk * 1.1, id), false, `${id}: walking`);
+    assert.equal(loud(base * PACE.run, id, true), false, `${id}: crouched`);
+    assert.equal(loud(0, id), false, `${id}: standing`);
+  }
 });

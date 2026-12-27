@@ -12,7 +12,6 @@ export const IS_TOUCH = IS_IOS || IS_ANDROID || matchMedia('(pointer: coarse)').
 export const touch = {
   enabled: false,
   move: { x: 0, y: 0 },   // joystick, -1..1 (y: forward positive)
-  sprint: false,
   lookDX: 0, lookDY: 0,   // accumulated pixels, consumed by the game each frame
   fire: false,
   fireTap: false,
@@ -71,6 +70,7 @@ export function setupTouch(actions) {
     <button class="tb" id="t-use" aria-label="Дверь">🚪</button>
     <button class="tb" id="t-inspect" aria-label="Осмотреть оружие">👁</button>
     <button class="tb" id="t-score" aria-label="Счёт">📊</button>
+    <button class="tb" id="t-radio" aria-label="Радио: команды ботам">📻</button>
     <div id="t-edit"><span>Перетащите кнопки, куда удобно</span><button id="t-edit-reset">Сбросить</button><button id="t-edit-done">Готово</button></div>
   `;
   setupLayoutEditor(root);
@@ -96,8 +96,6 @@ export function setupTouch(actions) {
     (dx, dy, x, y) => {
       let ox = x - origin.x, oy = y - origin.y;
       const len = Math.hypot(ox, oy);
-      touch.sprint = len > R * 1.15 && -oy > Math.abs(ox) * 0.6; // pushed past the rim, forwards
-      joy.classList.toggle('sprint', touch.sprint);
       // the stick follows a thumb that wanders far from where it landed, so turning back is instant
       if (len > R * 1.7) {
         const k = (len - R * 1.7) / len;
@@ -114,9 +112,9 @@ export function setupTouch(actions) {
       touch.usedAt = performance.now();
     },
     () => {
-      touch.move.x = touch.move.y = 0; touch.sprint = false;
+      touch.move.x = touch.move.y = 0;
       knob.style.transform = '';
-      joy.classList.remove('active', 'sprint');
+      joy.classList.remove('active');
     });
 
   // ---- Fire buttons: hold to fire, dragging on them also aims ----
@@ -146,6 +144,7 @@ export function setupTouch(actions) {
   tap('#t-use', actions.use);
   const scoreBtn = root.querySelector('#t-score');
   tap('#t-score', () => scoreBtn.classList.toggle('on', actions.score()));
+  tap('#t-radio', actions.radio);
   tap('#t-pause', actions.pause);
 }
 
@@ -202,7 +201,6 @@ const activeDrags = new Set();
 export function releaseAllTouches() {
   for (const end of [...activeDrags]) end();
   touch.move.x = touch.move.y = 0;
-  touch.sprint = false;
   touch.fire = false;
 }
 addEventListener('blur', releaseAllTouches);

@@ -71,7 +71,7 @@ box(X, X + 0.4, 3, 40, ZN, ZS + 0.4, 0, { hidden: true, sky: true });
 box(-X, X, 7, 40, ZN, ZN + 0.4, 0, { hidden: true, sky: true });
 
 // ---------- The barracks: a dormitory in the west, the armoury in the east ----------
-const BH = 3.4;
+const BH = 4;     // high enough to stand on the wardrobe: a head that meets the ceiling gets pushed out through the wall
 wall('x', 30, -11.2, 11.2, 0, BH, [door(-7, -5), win(-2.5, 1.5), door(6.4, 8.4)], C.plaster, PL, 0.4);
 wall('x', 42, -11.2, 11.2, 0, BH, [win(-8, -5), win(-2, 1), win(6, 9)], C.plaster, PL, 0.4);
 wall('z', -11, 30.2, 41.8, 0, BH, [win(34, 38)], C.plaster, PL, 0.4);
@@ -127,10 +127,10 @@ const TW = [21, 27, 5, 11]; // x0, x1, z0, z1
 box(TW[0], TW[1], TOWER - 0.25, TOWER, TW[2], TW[3], C.planks, PK);
 for (const x of [TW[0] + 0.2, TW[1] - 0.2]) for (const z of [TW[2] + 0.2, TW[3] - 0.2]) {
   cbox(x, z, 0.3, 0.3, TOWER - 0.25, 0, C.steel, MT);
-  cbox(x, z, 0.2, 0.2, 2.5, TOWER, C.steel, MT);
+  cbox(x, z, 0.2, 0.2, 2.9, TOWER, C.steel, MT);
 }
-box(TW[0] - 0.4, TW[1] + 0.4, TOWER + 2.5, TOWER + 2.65, TW[2] - 0.4, TW[3] + 0.4, C.roof, MT);
-box(TW[0] - 0.3, TW[1] + 0.3, TOWER + 2.44, TOWER + 2.5, TW[2] - 0.3, TW[3] + 0.3, 0xf2eee2, PL);
+box(TW[0] - 0.4, TW[1] + 0.4, TOWER + 2.9, TOWER + 3.05, TW[2] - 0.4, TW[3] + 0.4, C.roof, MT);
+box(TW[0] - 0.3, TW[1] + 0.3, TOWER + 2.84, TOWER + 2.9, TW[2] - 0.3, TW[3] + 0.3, 0xf2eee2, PL);
 box(TW[0], TW[1], TOWER, TOWER + 0.95, TW[2], TW[2] + 0.12, C.planks, PK);            // the parapet you shoot over
 box(TW[0], TW[0] + 0.12, TOWER, TOWER + 0.95, TW[2], TW[3], C.planks, PK);
 box(TW[1] - 0.12, TW[1], TOWER, TOWER + 0.95, TW[2], TW[3], C.planks, PK);
@@ -171,10 +171,10 @@ const SOFT = { solid: false };
 for (const z of [31.6, 32.5, 33.4]) place('cabinet', -10.35, z, { turn: 1 });
 for (const x of [-9.6, -6.9, -4.2, -1.5]) place('range-bunk', x, 40.7, { turn: 1 });   // two-tier beds along the back wall
 place('chair', -7.9, 33.2, { ...SOFT }); place('chair', -7, 35.2, { turn: 2, skew: 0.3, ...SOFT });
-place('wardrobe', 3.4, 38, { turn: 3 }); place('bench', -2, 31, { turn: 2 });
+place('wardrobe', 3.4, 38, { turn: 3 }); place('bench', -3.75, 31, { turn: 2 });
 // the armoury
 for (const z of [38.3, 39.5, 40.7]) place('range-gunrack', 10.5, z, { turn: 3 });   // rifles in a row along the wall
-place('workbench', 7, 41.2, { turn: 2 }); place('barrel', 4.8, 31);
+place('workbench', 4.75, 36.6, { turn: 1 }); place('barrel', 4.8, 31);
 place('range-ammo', 5.2, 40.9, { turn: 1 });
 place('range-ammo', -20.5, 9.9); place('range-ammo', 4.6, 9.9, { turn: 2 }); place('range-ammo', 33.2, 5.2, { turn: 1 });
 // around the parade ground and the line

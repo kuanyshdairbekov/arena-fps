@@ -1,7 +1,7 @@
 {
  "villa": {
-  "file": "villa-8c0f517c.png",
-  "hash": "8c0f517c",
+  "file": "villa-261fbad6.png",
+  "hash": "261fbad6",
   "min": [
    -44,
    -2.5,
@@ -17,8 +17,8 @@
   "max": 3
  },
  "desert": {
-  "file": "desert-cb44abc2.png",
-  "hash": "cb44abc2",
+  "file": "desert-41120faa.png",
+  "hash": "41120faa",
   "min": [
    -52,
    -5,
@@ -34,8 +34,8 @@
   "max": 3
  },
  "fort": {
-  "file": "fort-b8e22fe6.png",
-  "hash": "b8e22fe6",
+  "file": "fort-7412bcdc.png",
+  "hash": "7412bcdc",
   "min": [
    -30,
    -5.5,
@@ -68,8 +68,8 @@
   "max": 3
  },
  "ski": {
-  "file": "ski-7522af42.png",
-  "hash": "7522af42",
+  "file": "ski-21466ba6.png",
+  "hash": "21466ba6",
   "min": [
    -41,
    -2.5,
@@ -85,8 +85,8 @@
   "max": 3
  },
  "baikonur": {
-  "file": "baikonur-0215de77.png",
-  "hash": "0215de77",
+  "file": "baikonur-30683a3d.png",
+  "hash": "30683a3d",
   "min": [
    -50,
    -6.5,
@@ -102,8 +102,8 @@
   "max": 3
  },
  "metro": {
-  "file": "metro-e2aa78dc.png",
-  "hash": "e2aa78dc",
+  "file": "metro-20f80d2c.png",
+  "hash": "20f80d2c",
   "min": [
    -49,
    -2,
@@ -119,8 +119,8 @@
   "max": 3
  },
  "range": {
-  "file": "range-8c2111ea.png",
-  "hash": "8c2111ea",
+  "file": "range-227f10b8.png",
+  "hash": "227f10b8",
   "min": [
    -48,
    -6.5,
