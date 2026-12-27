@@ -339,6 +339,22 @@ const both = (list) => list.concat(list.map(([x, y, z]) => [-x, y, -z]));
 const twice = (list) => list.flatMap((k) => [k, { ...k, p: [-k.p[0], k.p[1], -k.p[2]] }]);
 const north = [[-9, 0, -23], [-3, 0, -17], [4, 0, -19.5], [10, 0, -17], [-20, 0, -17], [-18, 0, -23], [22, 0, -17], [18, 0, -21]];
 
+// ---------- Firing positions ----------
+// A chest-high wall with one tall end. Crouched behind the wall you are hidden, standing you shoot
+// over it, behind the tall end you are hidden standing. 0.6 m thick: no gun shoots through it
+// (WEAPONS.pierce). (x, z) is where the wall starts, `len` how far it runs along `axis`; the tall
+// end stands after it (end 1) or before it (end -1). `put` is box, pair or another mirroring helper.
+function nest(put, x, z, axis, len, end, y, wallC, capC, extra) {
+  const r = (a0, a1, half, y0, y1, c) => (axis === 'x' ? put(a0, a1, y0, y1, z - half, z + half, c, extra) : put(x - half, x + half, y0, y1, a0, a1, c, extra));
+  const a = axis === 'x' ? x : z, p0 = end > 0 ? a + len : a - 0.9;
+  r(a, a + len, 0.3, y, y + 1.2, wallC);
+  r(end > 0 ? a - 0.05 : a, end > 0 ? a + len : a + len + 0.05, 0.36, y + 1.2, y + 1.3, capC);
+  r(p0, p0 + 0.9, 0.4, y, y + 2.2, wallC);
+  r(p0 - 0.06, p0 + 0.96, 0.46, y + 2.2, y + 2.32, capC);
+}
+// upstairs in the south-west corner room (bomb point A) and in its twin in the north-east
+nest(pair, -22.5, 23.9, 'x', 3, 1, L1, C.brick, C.trim, BR);
+
 export const FORT = {
   id: 'fort',
   name: 'Форт',

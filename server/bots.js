@@ -1,5 +1,5 @@
 // Bots: who they are, how they see, walk, aim and shoot.
-import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, stormSight, smokeBetween } from '../public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, siteR, stormSight, smokeBetween } from '../public/map.js';
 import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
@@ -153,7 +153,7 @@ function bombGoal(b, now) {
   if (b.team === 0) {
     if (S.planted) return { p: postNear(b, `guard${S.n}`, S.at, 9), near: 1 }; // stay around the bomb until it goes off
     if (S.carrier === b.id) {
-      const p = postNear(b, `plant${S.n}`, SITES[S.goal], BOMB.siteR - 1.5);
+      const p = postNear(b, `plant${S.n}`, SITES[S.goal], siteR(SITES[S.goal]) - 1.5);
       return { p, near: 0.6, arrive: () => { if (b.bot.st.onGround) G.bombAct(b, 'plant', now); } };
     }
     if (!S.carrier && S.at) return { p: S.at, near: 0.3 }; // the bomb lies on the floor: pick it up
