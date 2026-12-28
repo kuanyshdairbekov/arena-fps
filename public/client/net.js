@@ -19,6 +19,8 @@ import {
 import { flashAt, addCase, blood } from './marks.js';
 import { bomb, onBomb, onAct, onBoom, bombOff } from './bomb.js';
 import { onEco, ecoOff } from './economy.js';
+import { GUN_BEST } from '../economy.js';
+import { onDrop, syncDrops, clearDrops } from './drops.js';
 import { proof, takeXp } from './profile.js';
 import { practiceHit, practiceKill, onDrill, practiceReset } from './practice.js';
 import { radioHeard, radioOrder, radioReset } from './radio.js';
@@ -159,6 +161,7 @@ function onMessage(m) {
       } else inPublic();
       joinSide(shared.teamMode ? m.team : null);
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
+      syncDrops(m.dp);
       (m.dr || []).forEach((o, i) => setDoor(i, !!o, false));
       (m.lf || []).forEach((t, i) => { if (i < liftStart.length) liftStart[i] = t; });
       for (const b of pendingBots.splice(0)) sendMsg(b);
@@ -194,6 +197,23 @@ function onMessage(m) {
     case 'bomb': onBomb(m); break;
     case 'bact': onAct(m); break;
     case 'eco': onEco(m); break; // money and the shop (client/economy.js)
+    case 'drop': onDrop(m); break; // what a killed player left on the floor (client/drops.js)
+    case 'loot': { // I took from it what I was missing
+      const guns = (m.guns || []).filter((w) => WEAPONS[w]?.type === 'gun'), names = guns.map((w) => WEAPONS[w].name);
+      for (const w of guns) { if (me.has) me.has[w] = true; me.ammo[w] = WEAPONS[w].mag; me.reserve[w] = WEAPONS[w].reserve; }
+      const he = m.he | 0, sm = m.sm | 0, fl = m.fl | 0;
+      me.nades += he; me.sm += sm; me.fl += fl;
+      if (he) names.push(he > 1 ? `Осколочная × ${he}` : 'Осколочная');
+      if (sm) names.push('Дымовая');
+      if (fl) names.push(fl > 1 ? `Световая × ${fl}` : 'Световая');
+      if (!names.length) break;
+      play(guns.length ? 'gunpick' : 'pickup', { vol: 0.9 });
+      toast(`+ ${names.join(', ')}`);
+      // into the hands, unless they already hold something better than what everybody starts with
+      const best = GUN_BEST.find((w) => guns.includes(w));
+      if (best && (me.w === 'pistol' || me.w === 'knife') && !me.nadeAiming) late.switchTo(best);
+      break;
+    }
     case 'bboom': onBoom(m); break;
     // smoke and flash grenades
     case 'smoke': if (m.clear) clearSmokes(); else if (Array.isArray(m.p)) addSmoke(m.n, m.p, m.ms); break;
@@ -207,7 +227,7 @@ function onMessage(m) {
       break;
     } // experience and levels (client/profile.js)
     case 'round':
-      late.hideEndScreen();
+      late.hideEndScreen(); clearDrops();
       (m.pk || []).forEach((a, i) => { if (pickupMeshes[i]) pickupMeshes[i].visible = !!a; });
       liftStart.fill(0);
       for (const [id, k] of rocketObjs) { dropRocket(k); rocketObjs.delete(id); }
@@ -250,8 +270,8 @@ function onMessage(m) {
       play('pickup', { vol: 0.8 });
       if (m.kind === 'ammo') {
         for (const w of WEAPON_ORDER) if (WEAPONS[w].type === 'gun') me.reserve[w] = WEAPONS[w].reserve;
+        toast(m.g > me.nades ? '+ Патроны и граната' : '+ Патроны');
         me.nades = m.g;
-        toast(shared.mode === 'gun' ? '+ Патроны' : '+ Патроны и граната');
       } else {
         me.hp = m.hp;
         toast('+50 здоровья');

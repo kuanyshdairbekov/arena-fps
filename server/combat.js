@@ -119,6 +119,7 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at, wall) {
     victim.alive = false;
     victim.deaths++;
     G.ecoDied(victim);
+    G.dropLoot(victim, Date.now()); // the guns and grenades they had lie where they fell (server/drops.js)
     if (attacker !== victim) {
       attacker.kills++;
       if (teams && !G.B.on) teamScore[attacker.team]++; // a bomb match counts rounds, not kills

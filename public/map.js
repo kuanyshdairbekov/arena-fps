@@ -643,6 +643,15 @@ export const NADES = {
   smoke: { name: 'Дымовая', short: 'Дым', count: 1, fuseMs: 1700, radius: 5.5, ms: 16000 },
   flash: { name: 'Световая', short: 'Свет', count: 1, fuseMs: 1500, radius: 30, ms: 4200 },
 };
+// How many grenades a player carries, however they came (the start of a life, the shop, a crate, a
+// dead player's things): `all` of every kind together, and so many of each (by the player's counter).
+export const NADE_CARRY = { all: 4, nades: 3, sm: 1, fl: 2 };
+export const nadesHeld = (p) => (p.nades || 0) + (p.sm || 0) + (p.fl || 0);
+export const nadeRoom = (p, stock) => Math.max(0, Math.min(NADE_CARRY[stock] - (p[stock] || 0), NADE_CARRY.all - nadesHeld(p)));
+// What a killed player leaves on the floor (server/drops.js): the guns they found or bought and the
+// grenades they had left. ms: how long it lies there where lives follow one another (a round mode
+// clears the floor at the start of a round); reach: how near a player has to come to take it.
+export const DROPS = { ms: 30000, reach: 1.3 };
 // Does the straight line from a to b pass through a cloud of smoke? smokes: [{ p: [x, y, z] }]
 export function smokeBetween(smokes, a, b) {
   const r = NADES.smoke.radius * 0.85;

@@ -1,7 +1,7 @@
 // Things on the map that change during a match: doors, pickups and lifts.
-import { PLAYER, WEAPONS, leafBox, POWERUPS, BOOST, liftTop, liftTrip } from '../public/map.js';
+import { PLAYER, WEAPONS, leafBox, POWERUPS, BOOST, liftTop, liftTrip, nadeRoom } from '../public/map.js';
 import { CROUCH } from '../public/physics.js';
-import { PICKUP_RESPAWN_MS } from './common.js';
+import { PICKUP_RESPAWN_MS, GUN_RANK } from './common.js';
 import { trainHits, trainBox } from '../public/train.js';
 
 export function installWorld(G) {
@@ -41,14 +41,13 @@ function handleDoor(p, msg, now) {
 
 // ---------- pickups ----------
 const bought = () => G.E.on && !G.E.free; // weapons are bought in this match (server/economy.js)
-const GUN_RANK = { pistol: 0, sniper: 1, shotgun: 2, rifle: 3, rpg: 4 };
 // Gives the thing to the player if they have a use for it. Returns how long it is gone for (0: not taken).
 function takePickup(p, pk, now) {
   switch (pk.type) {
     case 'ammo':
       if (G.race || bought()) return p.isBot || !p.na ? 0 : PICKUP_RESPAWN_MS; // bullets only: there are no grenades in a weapon race, and where they are bought
-      if (p.isBot || (!p.na && p.nades >= WEAPONS.grenade.max)) return 0;
-      p.nades = Math.min(WEAPONS.grenade.max, p.nades + 1);
+      if (p.isBot || (!p.na && !nadeRoom(p, 'nades'))) return 0; // bullets are never short (p.na: the device says they are)
+      if (nadeRoom(p, 'nades')) p.nades++;
       return PICKUP_RESPAWN_MS;
     case 'med':
       if (p.isBot || p.hp >= PLAYER.maxHp) return 0;

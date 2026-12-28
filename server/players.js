@@ -16,7 +16,7 @@ Object.assign(G, { connect });
 // ---------- connections ----------
 const welcome = (p, now, back) => ({
   t: 'welcome', id: p.id, ts: now, mode, team: p.team, room: room?.code, open: room?.open, back: back ? 1 : undefined,
-  pk: pickups.map((k) => (k.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(),
+  pk: pickups.map((k) => (k.active ? 1 : 0)), dr: doorOpen.map((o) => (o ? 1 : 0)), lf: liftAt.slice(), dp: G.dropList(),
 });
 // Bots only play while people are online; an empty match starts over.
 // It waits for those who may still come back after a dropped connection.
@@ -28,6 +28,7 @@ function emptied() {
   G.roundEnd = G.breakUntil = 0;
   G.lastResult = null;
   G.B.phase = 'idle';
+  G.dropClear();
   G.orders[0] = G.orders[1] = null;
 }
 // What a newcomer cannot see in the snapshots: the smoke that stands now, and how the bomb round is going

@@ -25,7 +25,8 @@ const me = {
   lv: 0, lk: 0, raceSeq: -1, // weapon race: my step of the ladder, kills on it, and the life I was last armed in
 };
 const LOADOUT = MAP.loadout || null;
-const owns = (w) => !me.has || !!me.has[w];
+// grenades are not in the list of what is held: they are counted (nadesAll)
+const owns = (w) => !me.has || !!me.has[w] || w === 'grenade';
 const boosted = (k) => me.fx[k] > performance.now();
 function refillAmmo() {
   for (const w of WEAPON_ORDER) {
