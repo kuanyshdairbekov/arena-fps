@@ -378,6 +378,8 @@ export const FORT = {
   lightTop: 15,             // the baked light reaches up to the top slabs
   // You start with these; everything else has to be found
   loadout: ['pistol', 'knife', 'grenade'],
+  // Everything is found on the map here, so nothing is bought and no bomb is played
+  modes: ['ffa', 'tdm'],
   spawns: both([
     [-9, 0, -23], [10, 0, -17], [-20, 0, -19], [22, 0, -17], [0, L1, -17], [-19, L1, -24],
     [-15.5, 0, -7], [-26, 0, 9], [-17, L1, -5], [-11.8, 0, 7], [0, 0, -11], [24, L1, -24],
@@ -398,6 +400,7 @@ export const FORT = {
       { type: 'med', p: [-6.5, B, 0] }, { type: 'ammo', p: [0, B, -21] }, { type: 'gun', w: 'sniper', p: [15.6, L2 + 1, -15.6] },
       { type: 'ammo', p: [9, L1, -24.5] }, { type: 'ammo', p: [-15.5, 0, -10.5] }, { type: 'ammo', p: [25, L2, -21] },
       { type: 'ammo', p: [9, 0, 8.5] },
+      { type: 'armor', p: [-9, L1, -24.5] },             // a vest with a helmet at the far end of each gallery
       { type: 'med', p: [-20, 0, -21] }, { type: 'med', p: [-16, L1, 7] }, { type: 'med', p: [11.8, 0, -11.8] },
       { type: 'med', p: [21, 0, -19] }, { type: 'med', p: [-11.8, L1, -11.8] },
     ]),

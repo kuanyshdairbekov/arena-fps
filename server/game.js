@@ -156,6 +156,7 @@ function spawn(p) {
     p.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
   }
   p.fx = {};
+  p.ar = 0; p.hl = false; // a vest is found on the map (server/world.js) and is lost with the life
   p.seq++;
   if (p.isBot) botRespawn(p);
   else moves.reset(p, Date.now());

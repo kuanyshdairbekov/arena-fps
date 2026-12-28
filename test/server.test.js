@@ -110,8 +110,21 @@ for (const map of ['villa', 'desert', 'fort', 'ski']) {
   });
 }
 
+test('the Fort has no bomb match and no weapon race: asking for one gives free-for-all', async () => {
+  for (const mode of ['bomb', 'gun']) {
+    const a = player(`map=fort&mode=${mode}`, 'fortress');
+    try {
+      const w = await a.wait(() => a.find('welcome'), 'welcome');
+      assert.equal(w.mode, 'ffa');
+      await a.wait(() => a.find('spawn'), 'spawn');
+      await sleep(150);
+      assert.equal(a.find('eco'), undefined, 'no money on the Fort');
+    } finally { a.close(); }
+  }
+});
+
 test('weapon race: the first weapon of the ladder, no grenades, bots keep to it too', async () => {
-  const a = player('map=fort&mode=gun', 'racer');
+  const a = player('map=desert&mode=gun', 'racer');
   try {
     const w = await a.wait(() => a.find('welcome'), 'welcome');
     assert.equal(w.mode, 'gun');

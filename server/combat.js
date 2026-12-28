@@ -111,10 +111,12 @@ function applyDamage(victim, attacker, dmg, w, head, from, zone, at, wall) {
   if (attacker !== victim && attacker.fx.quad > Date.now()) dmg *= BOOST.damage;
   if (victim.fx.shield > Date.now()) dmg *= BOOST.shield;
   dmg = G.ecoHurt(victim, dmg, w, zone); // a vest, where they are bought
+  const vest = G.vestHurt(victim, dmg, w, zone); // a vest found on the map (a train or the bomb goes through it)
+  dmg = vest.dmg;
   const before = victim.hp;
   victim.hp = Math.max(0, victim.hp - Math.round(dmg));
   if (victim.isBot && attacker !== victim) { victim.bot.lastHurtBy = attacker.id; victim.bot.hurtAt = Date.now(); }
-  broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, d: before - victim.hp, head, w, from, z: zone, at });
+  broadcast({ t: 'hit', by: attacker.id, target: victim.id, hp: victim.hp, d: before - victim.hp, head, w, from, z: zone, at, hm: vest.helm ? 1 : undefined });
   if (victim.hp <= 0) {
     victim.alive = false;
     victim.deaths++;

@@ -8,7 +8,7 @@ const PX = 6;              // map pixels per metre
 const FADE = 2600;         // ms a lost enemy stays marked
 const DEAD = 9000;         // ms the place of a death stays marked
 const SIGHT = 70;
-const ITEM_COLOR = { gun: '#e5e7eb', quad: '#c084fc', haste: '#fde047', jump: '#4ade80', invis: '#bae6fd', mega: '#38bdf8', shield: '#5b8cff' };
+const ITEM_COLOR = { gun: '#e5e7eb', quad: '#c084fc', haste: '#fde047', jump: '#4ade80', invis: '#bae6fd', mega: '#38bdf8', shield: '#5b8cff', armor: '#9ccc65' };
 
 export function createRadar(canvas, { map, me, remotes, solids, pickupOn, sideColor, isTouch }) {
   const g = canvas.getContext('2d'), B = map.bounds, pad = 12;

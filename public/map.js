@@ -622,7 +622,6 @@ export const BOMB = {
 export const BOMB_SITES = {
   villa: { swap: true, sites: [[-9.5, 0, -10.5], [9.5, 0, -9.6]] }, // inside the mansion: the living room and the study
   desert: { sites: [[-16, 0, 20], [23, 0, 21]] },
-  fort: { sites: [[-19, 4, 19], [19, 4, 19]] },
   office: { sites: [[17, 4, 11], [18, 4, -12]] },
   metro: { sites: [[13, 0, -2], [29, 4.6, -3]] },
   ski: { sites: [[-3, 0, 3], [28, 0, 24.5, 3.4]] },
@@ -692,7 +691,15 @@ export const POWERUPS = {
   invis: { name: 'Невидимость', hint: 'вас почти не видно', ms: 20000, back: 60000, color: 0x9fd8ff, bit: 8 },
   shield: { name: 'Щит', hint: 'урон по вам вдвое меньше', ms: 25000, back: 60000, color: 0x5b8cff, bit: 16 },
 };
+//   { type: 'armor' }  — a vest with a helmet, see VEST
 export const BOOST = { damage: 2, shield: 0.5, speed: 1.5, jump: 13.5, megaHp: 100, megaMax: 200, megaBack: 45000, gunBack: 12000 };
+// A vest with a helmet that lies on a map (the Fort). Taking it makes the vest whole again and puts a new
+// helmet on, so it is worth coming back for. The vest takes its part of every hit on the body, as the
+// one that is bought in «Бомба» does (armorHit in economy.js). The helmet works once: the first bullet in
+// the head does not kill, it does what a hit in the chest would do, and the helmet is gone.
+export const VEST = { name: 'Бронежилет и шлем', max: 100, back: 30000, color: 0x9ccc65 };
+// What is left of a hit on the head of somebody in a helmet. headMul: of the gun; hp: the victim's health.
+export const helmetHit = (dmg, headMul, hp) => Math.max(0, Math.min(dmg / (headMul || 1), hp - 1));
 // Bit mask of the boosts a player has right now. fx: { quad: until, ... } in the clock of `now`.
 export const fxBits = (fx, now) => Object.keys(POWERUPS).reduce((m, k) => m | (fx[k] > now ? POWERUPS[k].bit : 0), 0);
 

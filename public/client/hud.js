@@ -104,6 +104,7 @@ function ffaBar(timer) {
   if (!lead) return left + timer;
   return left + timer + `<span class="ff">${place === 1 ? 'за вами' : 'лидер'}: ${esc(lead.n)} <b>${lead.k}</b></span>`;
 }
+const VEST_HERE = MAP.pickups.some((pk) => pk.type === 'armor');
 function updateHUD(now, dt) {
   keyHelpTick();
   const radarOn = settings.showRadar && me.seq > 0 && !shared.endShown;
@@ -117,6 +118,12 @@ function updateHUD(now, dt) {
   setText(ui.hp, me.hp);
   setStyle(ui.hpfill, 'width', `${Math.min(100, me.hp)}%`);
   setStyle(ui.hpfill, 'background', me.hp > 100 ? '#38bdf8' : me.hp > 60 ? '#4ade80' : me.hp > 30 ? '#facc15' : '#ef4444');
+  // the vest: shown where one can be found on the map, and whenever one is worn (bought in «Бомба»)
+  document.body.classList.toggle('vest', VEST_HERE || me.ar > 0 || me.hl);
+  setText(ui.ar, me.ar);
+  setStyle(ui.arfill, 'width', `${Math.min(100, me.ar)}%`);
+  ui.arbox.classList.toggle('none', !(me.ar > 0) && !me.hl);
+  ui.arbox.classList.toggle('nohelm', !me.hl);
   // boosts: what is running and for how long; the screen edge glows in its colour
   let boosts = '', glow = 0;
   for (const [k, d] of Object.entries(POWERUPS)) {

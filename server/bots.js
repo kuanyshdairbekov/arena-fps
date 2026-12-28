@@ -1,5 +1,5 @@
 // Bots: who they are, how they see, walk, aim and shoot.
-import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, BOMB, BOMB_SITES, siteR, stormSight, smokeBetween } from '../public/map.js';
+import { MAPS, PLAYER, HITBOX, WEAPONS, POWERUPS, BOOST, VEST, BOMB, BOMB_SITES, siteR, stormSight, smokeBetween } from '../public/map.js';
 import { heatNow, punchOf, dirOf } from '../public/ballistics.js';
 import { stepPlayer, hitWorld, touchPad } from '../public/physics.js';
 import { navFor } from '../nav-cache.js';
@@ -397,7 +397,7 @@ function botTick(b, now, dt) {
         if (near) wanted = [{ p: near.p }];
       } else if (race) wanted = [];
       else if (LOADOUT && b.w === LOADOUT[0] && Math.random() < 0.9) wanted = pickups.filter(better).sort((p, q) => far(p) - far(q)).slice(0, 1); // first of all, a real gun
-      else if (LOADOUT && Math.random() < 0.5) wanted = pickups.filter((pk) => better(pk) || (pk.active && (pk.type === 'mega' ? b.hp < BOOST.megaMax : !!POWERUPS[pk.type])));
+      else if (LOADOUT && Math.random() < 0.5) wanted = pickups.filter((pk) => better(pk) || (pk.active && (pk.type === 'mega' ? b.hp < BOOST.megaMax : pk.type === 'armor' ? !(b.ar >= VEST.max && b.hl) : !!POWERUPS[pk.type])));
       const goal = G.nav.nodes[G.ROAM[Math.floor(Math.random() * G.ROAM.length)]];
       B.nextPath = 0;
       botPathTo(b, wanted.length ? wanted[Math.floor(Math.random() * wanted.length)].p : [goal.x, goal.y, goal.z], now);

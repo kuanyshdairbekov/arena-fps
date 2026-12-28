@@ -15,7 +15,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('the range is for training only, and training is only there', () => {
   assert.deepEqual(modesOf('range'), ['practice']);
-  for (const id of Object.keys(MAPS)) if (id !== 'range') assert.equal(modesOf(id), MODES, id);
+  for (const id of Object.keys(MAPS)) if (id !== 'range' && id !== 'fort') assert.equal(modesOf(id), MODES, id);
+  assert.deepEqual(modesOf('fort'), ['ffa', 'tdm']); // everything is found on the Fort: no shop, no bomb, no weapon race
   assert.ok(!MODES.includes('practice'), 'not offered beside the ordinary modes');
   assert.ok(MODE_NAME.practice);
   assert.ok(!teamsIn('practice'));

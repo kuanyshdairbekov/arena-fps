@@ -1,12 +1,13 @@
 // Things on the map that change during a match: doors, pickups and lifts.
-import { PLAYER, WEAPONS, leafBox, POWERUPS, BOOST, liftTop, liftTrip, nadeRoom } from '../public/map.js';
+import { PLAYER, WEAPONS, leafBox, POWERUPS, BOOST, VEST, helmetHit, liftTop, liftTrip, nadeRoom } from '../public/map.js';
+import { armorHit } from '../public/economy.js';
 import { CROUCH } from '../public/physics.js';
 import { PICKUP_RESPAWN_MS, GUN_RANK } from './common.js';
 import { trainHits, trainBox } from '../public/train.js';
 
 export function installWorld(G) {
 const { MAP, players, doorOpen, doorBoxes, LIFTS, liftBoxes, liftAt, trainBoxes, doorCenter, pickups, send, broadcast } = G;
-Object.assign(G, { toggleDoor, handleDoor, pickupTick, liftTick, trainTick });
+Object.assign(G, { toggleDoor, handleDoor, pickupTick, liftTick, trainTick, vestHurt, vestTell });
 
 // ---------- doors ----------
 function doorBlocked(i, open) {
@@ -66,11 +67,35 @@ function takePickup(p, pk, now) {
       if (p.hp >= BOOST.megaMax) return 0;
       p.hp = Math.min(BOOST.megaMax, p.hp + BOOST.megaHp);
       return BOOST.megaBack;
+    case 'armor':
+      if (bought() || (p.ar >= VEST.max && p.hl)) return 0; // where vests are bought they are not found
+      p.ar = VEST.max; p.hl = true;
+      return VEST.back;
     default:
       if (!POWERUPS[pk.type]) return 0;
       p.fx[pk.type] = now + POWERUPS[pk.type].ms;
       return POWERUPS[pk.type].back;
   }
+}
+// ---------- a vest found on the map (VEST in map.js) ----------
+// p.ar: what is left of the vest, p.hl: the helmet is still on. Only the player's own device is told.
+function vestTell(p) { if (p.ws && p.ar !== undefined) send(p.ws, { t: 'arm', ar: p.ar || 0, hl: p.hl ? 1 : 0 }); }
+// A hit lands on somebody: the helmet stops one bullet in the head, the vest takes its part of the rest.
+// Returns { dmg: what is left of the hit, helm: the helmet has just been knocked off }.
+function vestHurt(victim, dmg, w, zone) {
+  if (!(victim.ar > 0) && !victim.hl) return { dmg };
+  let helm = false;
+  if (zone === 'head') {
+    if (!victim.hl) return { dmg };
+    victim.hl = false; helm = true;
+    dmg = helmetHit(dmg, WEAPONS[w]?.headMul, victim.hp);
+    zone = 'chest';
+  }
+  const r = armorHit(dmg, { armor: victim.ar, helmet: false }, w, zone);
+  victim.ar = r.armor;
+  if (helm) r.dmg = Math.min(r.dmg, victim.hp - 1);
+  vestTell(victim);
+  return { dmg: r.dmg, helm };
 }
 function pickupTick(now) {
   for (const pk of pickups) {
@@ -85,7 +110,7 @@ function pickupTick(now) {
       if (!back) continue;
       pk.active = false;
       pk.at = now + back;
-      send(p.ws, { t: 'pickup', kind: pk.type, w: pk.w, hp: p.hp, g: p.nades });
+      send(p.ws, { t: 'pickup', kind: pk.type, w: pk.w, hp: p.hp, g: p.nades, ar: p.ar || undefined });
       broadcast({ t: 'pk', i: pk.i, a: 0, by: p.id });
       const big = POWERUPS[pk.type]?.name || (pk.type === 'mega' ? 'Мегаздоровье' : pk.w === 'rpg' ? 'Гранатомёт' : null);
       if (big) broadcast({ t: 'chat', text: `${p.name} взял «${big}»` });
