@@ -8,6 +8,7 @@ import { WEAPON_SKINS, SKINNED } from '../public/weapon-skins.js';
 import { RESPAWN_MS, ids, ownKey } from './common.js';
 import { trackAt, trainEta } from '../public/train.js';
 import { RADIO_BY_ID, RADIO_ACK, PUSH } from '../public/radio.js';
+import { installWatch } from './watch.js';
 
 export function installBots(G) {
 const {
@@ -17,6 +18,7 @@ const {
 } = G;
 Object.assign(G, { smallerTeam, handleTeam, addBot, removeBot, botRespawn, botTick, handleRadio, ordersTick, radioHello });
 const TRAINS = G.MAP.trains || [];
+const watch = installWatch(G); // guarding a place: where to stand and which ways to look
 
 // ---------- bots ----------
 const BOT_NAMES = ['Жнец', 'Призрак', 'Ворон', 'Кошмар', 'Тень', 'Палач', 'Шакал', 'Демон', 'Чума', 'Мрак'];
@@ -101,7 +103,7 @@ function botRespawn(b) {
     lastSeen: null, lastSeenAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeUntil: 0,
     ammo: WEAPONS[w].mag, reloadUntil: 0, nextShot: 0, nextSense: 0, burst: 4,
     stuckAt: Date.now() + 1000, stuckPos: b.p.slice(), stuck: 0, lastHurtBy: null, hurtAt: 0, idleUntil: 0,
-    blindUntil: 0, post: null, postKey: '',
+    blindUntil: 0, post: null, postKey: '', watch: null, siteKey: '',
   });
 }
 
@@ -154,18 +156,20 @@ function bombGoal(b, now) {
   const S = G.B, SITES = BOMB_SITES[mapId].sites;
   if (S.phase !== 'live') return null;
   if (b.team === 0) {
-    if (S.planted) return { p: postNear(b, `guard${S.n}`, S.at, 9), near: 1 }; // stay around the bomb until it goes off
+    if (S.planted) return watch.goal(b, `guard${S.n}`, S.at, 9, now); // stay around the bomb until it goes off
     if (S.carrier === b.id) {
       const p = postNear(b, `plant${S.n}-${S.goal}`, SITES[S.goal], siteR(SITES[S.goal]) - 1.5);
       return { p, near: 0.6, arrive: () => { if (b.bot.st.onGround) G.bombAct(b, 'plant', now); } };
     }
     if (!S.carrier && S.at) return { p: S.at, near: 0.3 }; // the bomb lies on the floor: pick it up
-    return { p: postNear(b, `escort${S.n}-${S.goal}`, SITES[S.goal], 8), near: 1 };
+    return watch.goal(b, `escort${S.n}-${S.goal}`, SITES[S.goal], 8, now);
   }
+  // one takes the bomb apart, the others cover him
+  if (S.planted && S.act?.kind === 'defuse' && S.act.id !== b.id) return watch.goal(b, `cover${S.n}`, S.at, 6, now);
   if (S.planted) return { p: S.at, near: 1.1, arrive: () => G.bombAct(b, 'defuse', now) };
-  // defenders split between the points and change places now and then
-  const turn = Math.floor((now + b.id * 7919) / 25000), site = (b.id + turn) % SITES.length;
-  return { p: postNear(b, `hold${S.n}-${turn}`, SITES[site], 9), near: 1 };
+  // defenders split between the points and run there as soon as the round starts
+  const site = watch.siteOf(b, now);
+  return { ...watch.goal(b, `hold${S.n}-${site}`, SITES[site], 9, now), leash: 12 };
 }
 
 // ---- Radio: a person's orders to the bots of their own side (the list is in public/radio.js) ----
@@ -243,16 +247,15 @@ function orderGoal(b, now) {
     if (S.carrier === b.id) { if (B.st.onGround) G.bombAct(b, 'plant', now); } else if (S.planted && b.team === 1) G.bombAct(b, 'defuse', now);
   };
   const sweep = Math.sin(now / 1900 + b.id * 2.4) * 0.8;
-  const outFrom = (c) => (Math.hypot(b.p[0] - c[0], b.p[2] - c[2]) > 1 ? Math.atan2(-(b.p[0] - c[0]), -(b.p[2] - c[2])) : o.yaw ?? b.yaw) + sweep;
   if (o.kind === 'hold') return { p: o.spots.get(b.id) || postNear(b, `ord${o.n}`, o.pos, 5), near: 1, leash: 2.5, look: o.yaw + sweep, arrive };
   if (o.kind === 'follow') {
     const c = players.get(o.by);
     return c?.alive ? { p: c.p, near: 2.5 + (b.id % 3), leash: 14, moving: true, run: true, arrive } : null; // their commander is down: on their own until he is back
   }
-  if (o.kind === 'defend') return { p: postNear(b, `ord${o.n}`, o.pos, 7), near: 1, leash: 9, look: outFrom(o.pos), arrive };
+  if (o.kind === 'defend') return { ...watch.goal(b, `ord${o.n}`, o.pos, 7, now), leash: 9, arrive };
   if (o.kind === 'push') return o.done.has(b.id) ? null : { p: postNear(b, `ord${o.n}`, o.to, 4), near: 1.5, run: true, arrive: () => o.done.add(b.id) };
   const site = BOMB_SITES[mapId].sites[o.site];
-  return { p: postNear(b, `ord${o.n}`, site, 8), near: 1, leash: 10, look: outFrom(site) };
+  return { ...watch.goal(b, `ord${o.n}`, site, 8, now), leash: 10 };
 }
 
 function botTick(b, now, dt) {
@@ -313,6 +316,7 @@ function botTick(b, now, dt) {
   let mx = 0, mz = 0, speedMul = 1;
   const og = orderGoal(b, now); // an order over the radio comes before the bot's own plans
   const goal = !og && G.B.on ? bombGoal(b, now) : null;
+  const post = og || goal;
   if (goal) goal.urgent = G.B.planted || G.B.carrier === b.id;
   const followPath = () => {
     if (!B.path) return false;
@@ -345,8 +349,8 @@ function botTick(b, now, dt) {
       if (g.run && gd > 6) speedMul = 1.25;
     } else { B.path = null; g.arrive?.(); }
   };
-  if (acting) { /* stands still */ } else if (og?.leash && target && Math.hypot(og.p[0] - b.p[0], og.p[2] - b.p[2]) > og.leash) {
-    goTo(og); // told to stay around here: back to the place, shooting on the way
+  if (acting) { /* stands still */ } else if (post?.leash && (target || !og) && Math.hypot(post.p[0] - b.p[0], post.p[2] - b.p[2]) > post.leash) {
+    goTo(post); // told to stay around here, or holding a point: to the place, shooting on the way, and no chase
   } else if (target && knife) {
     const dx = target.p[0] - b.p[0], dz = target.p[2] - b.p[2], dist = Math.hypot(dx, dz) || 1;
     speedMul = 1.2; // as fast as a person runs with a knife
@@ -428,8 +432,8 @@ function botTick(b, now, dt) {
     wantPitch = Math.atan2(dy, Math.hypot(dx, dz));
   } else if (mx || mz) {
     wantYaw = Math.atan2(-mx, -mz);
-  } else if (og?.look !== undefined) {
-    wantYaw = og.look; // waiting where it was told: watches the approaches
+  } else if (post?.look !== undefined && !acting) {
+    wantYaw = post.look; // waiting where it was told: watches the approaches
   }
   const k = Math.min(1, D.turn * dt);
   b.yaw = wrapAngle(b.yaw + wrapAngle(wantYaw - b.yaw) * k);
