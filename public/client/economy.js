@@ -29,6 +29,7 @@ function onEco(m) {
   document.body.classList.add('eco');
   if (m.free) { eco.free = true; eco.menu = false; return; } // 'spawn' has already put everything in my hands
   Object.assign(eco, { free: false, m: m.m, g: m.g || [], ar: m.ar || 0, hl: !!m.hl, kit: !!m.kit });
+  me.ar = eco.ar; me.hl = eco.hl;
   if (m.open >= 0) eco.openUntil = now + m.open;
   me.has = Object.fromEntries([...FREE_GUNS, ...eco.g].map((w) => [w, true]));
   if (m.arm) { // a new round: the best of what I own comes into my hands
@@ -93,9 +94,8 @@ function ecoFrame(now) {
   document.body.classList.toggle('can-buy', open && shared.playing);
   document.body.classList.toggle('shop', eco.menu && shared.playing);
   const left = shared.frozen ? 0 : Math.max(0, Math.ceil((eco.openUntil - now) / 1000));
-  // next to the health: money, the vest, and while the shop is open, how to get there
+  // above the health: money, and while the shop is open, how to get there
   const text = !live ? '' : `<b>${money(eco.m)}</b>`
-    + (eco.ar > 0 ? `<span>🛡 ${eco.ar}${eco.hl ? ' +шлем' : ''}</span>` : '')
     + (eco.kit ? '<span>✂ набор сапёра</span>' : '')
     + (open && !eco.menu ? `<i>${IS_TOUCH ? '🛒' : keyName(binds.buy)}: магазин${left ? ` · ${left} с` : ''}</i>` : '');
   if (text !== line) { line = text; $('eco-line').innerHTML = text; }

@@ -13,6 +13,7 @@ const me = {
   yaw: 0, pitch: 0,
   onGround: false,
   hp: PLAYER.maxHp, alive: false, seq: 0,
+  ar: 0, hl: false, // the vest (what is left of it) and the helmet: found on the map or bought
   w: 'rifle', prevW: 'pistol',
   ammo: {}, reserve: {}, nades: 0, sm: 0, fl: 0, nk: 'he', // grenades: ordinary, smoke, flash, and which kind is in the hand
   reloading: false, reloadEnd: 0, switchEnd: 0,

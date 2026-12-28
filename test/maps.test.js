@@ -10,7 +10,7 @@ import { buildNav } from '../nav.js';
 
 const solidsOf = (M) => M.boxes.concat((M.lifts || []).map(liftBox));
 const spawnsOf = (M) => [...M.spawns, ...M.teamSpawns.flat()];
-const PICKUPS = new Set(['ammo', 'med', 'gun', 'mega', ...Object.keys(POWERUPS)]);
+const PICKUPS = new Set(['ammo', 'med', 'gun', 'mega', 'armor', ...Object.keys(POWERUPS)]);
 
 for (const [id, M] of Object.entries(MAPS)) {
   test(`map ${id}: data`, () => {

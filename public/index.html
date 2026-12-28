@@ -59,6 +59,13 @@
   .small { font-size: 11px; opacity: .75; letter-spacing: .08em; text-transform: uppercase; }
   #hpbar { width: 180px; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
   #hpfill { height: 100%; width: 100%; background: #4ade80; transition: width .15s, background .15s; }
+  #arbox { display: none; margin-left: 8px; }
+  body.vest #arbox { display: block; }
+  #arbox.none { opacity: .55; }
+  #arbar { width: 110px; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  #arfill { height: 100%; width: 0; background: #9ccc65; transition: width .15s; }
+  #helm { color: #d9f99d; opacity: 1; }
+  #arbox.nohelm #helm { display: none; }
   #slots { display: flex; gap: 6px; pointer-events: auto; align-items: flex-end; transition: opacity .15s; }
   #slots.idle { opacity: .28; transition: opacity 1s; }
   .slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; background: rgba(0,0,0,.4); border: 2px solid transparent; border-radius: 6px; padding: 6px 9px 4px; font-size: 11px; text-align: center; min-width: 62px; height: 40px; cursor: pointer; transition: height .12s, min-width .12s; }
@@ -319,6 +326,7 @@
   body.touch #radar { width: 108px; height: 108px; top: calc(74px + env(safe-area-inset-top)); left: calc(112px + env(safe-area-inset-left)); opacity: .92; }
   body.touch #stats { top: auto; bottom: calc(4px + env(safe-area-inset-bottom)); left: calc(12px + env(safe-area-inset-left)); }
   body.touch #hpbar { width: 120px; }
+  body.touch #arbar { width: 70px; }
 
   /* Android: Material-style solid round buttons */
   body.android #t-joy { border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.25); }
@@ -388,6 +396,11 @@
       <div class="small">Здоровье</div>
       <div class="big" id="hp">100</div>
       <div id="hpbar"><div id="hpfill"></div></div>
+    </div>
+    <div class="hudbox" id="arbox">
+      <div class="small">Броня<span id="helm"> · шлем</span></div>
+      <div class="big" id="ar">0</div>
+      <div id="arbar"><div id="arfill"></div></div>
     </div>
     <div id="slots"></div>
     <div class="hudbox" style="text-align:right">
