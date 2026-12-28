@@ -11,6 +11,7 @@
 import { BOMB, BOMB_SITES, SITE_NAME, siteAt } from '../public/map.js';
 import { hitWorld } from '../public/physics.js';
 import { MATCH, ECON, afterRound } from '../public/economy.js';
+import { signNote, readNote } from './progress.js';
 
 // A shorter match for test scripts: MATCH_HALF=2 plays 2 rounds a side, first to 3
 const HALF = Number(process.env.MATCH_HALF) || 0;
@@ -29,8 +30,9 @@ const B = {
 };
 G.B = B;
 G.E.frozen = () => B.phase === 'freeze';
-Object.assign(G, { bombMatchStart, bombTick, bombAct, bombHello, bombClock, bombMaySpawn, bombBusy });
+Object.assign(G, { bombMatchStart, bombTick, bombAct, bombHello, bombClock, bombMaySpawn, bombBusy, bombResume: () => false });
 if (!on) return;
+G.bombResume = resume;
 
 const all = () => [...G.players.values()];
 const side = (t) => all().filter((p) => p.team === t);
@@ -53,6 +55,7 @@ function bombBusy() { return B.phase === 'freeze'; }
 
 function bombMatchStart(now) {
   B.n = 0;
+  B.key = Math.random().toString(36).slice(2, 10); // names this match in the notes below
   G.ecoReset(ECON.start);
   begin(now);
 }
@@ -60,6 +63,38 @@ function clear() {
   Object.assign(B, { carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null, wasSet: false });
   G.nades.clear(); G.rockets.clear();
   G.clearSmokes(); G.dropClear?.();
+}
+// ---- A match outlives a restart of the server ----
+// A new version on the server means a new process that knows nothing about the match. So at the start
+// of every round each person's device gets a signed note of how the match stands and what the player
+// has, and shows it when it comes back. The round that was cut short is played again.
+const NOTE_MS = 8 * 60 * 1000;
+function hand(now) {
+  for (const p of all()) {
+    if (!p.ws || !p.eco) continue;
+    const e = p.eco;
+    send(p.ws, { t: 'note', v: signNote({ k: B.key, m: mapId, r: G.room?.code || '', at: now, n: B.n, s: G.teamScore, l: G.E.loss, tm: p.team, kd: [p.kills, p.deaths], $: e.money, g: Object.keys(e.guns), a: [e.armor, e.helmet, e.kit], q: [p.nades, p.sm, p.fl] }) });
+  }
+}
+// p has just joined and shows a note. Goes on with that match when nothing has been played here yet,
+// or gives the player back what is theirs when a friend has already brought the match back.
+function resume(p, token, now) {
+  const t = readNote(token);
+  if (!t || t.m !== mapId || t.r !== (G.room?.code || '') || now - t.at > NOTE_MS || t.at > now + 60000) return false;
+  if (B.key !== t.k) {
+    if (B.phase !== 'warm' || B.n) return false;
+    B.key = t.k; B.n = t.n - 1;
+    G.teamScore[0] = t.s[0]; G.teamScore[1] = t.s[1];
+    G.E.loss = t.l.slice();
+    G.E.startMoney = t.$; // the bots that come in now are no poorer than the person they play with
+    broadcast({ t: 'chat', text: `Сервер обновился. Матч продолжается: раунд ${t.n}, счёт ${t.s.join(':')}` });
+  }
+  if (p.team !== t.tm) { p.team = t.tm; send(p.ws, { t: 'team', team: p.team }); }
+  [p.kills, p.deaths] = t.kd;
+  p.eco = { money: t.$, guns: Object.fromEntries(t.g.map((w) => [w, true])), armor: t.a[0], helmet: t.a[1], kit: t.a[2], died: false };
+  [p.nades, p.sm, p.fl] = t.q;
+  p.kept = t.q;
+  return true;
 }
 // A new round: everybody back at their base, alive, and one of the terrorists gets the bomb
 function begin(now) {
@@ -76,6 +111,7 @@ function begin(now) {
   B.phase = 'freeze'; B.until = now + BOMB.freezeMs;
   B.goal = Math.floor(Math.random() * SITES.length); // the point the terrorist bots go for this round
   B.spawning = true;
+  for (const p of all()) if (p.kept) { [p.nades, p.sm, p.fl] = p.kept; p.kept = null; } // the warm-up had handed out others
   for (const p of all()) G.spawn(p);
   B.spawning = false;
   const ts = living(0), people = ts.filter((p) => !p.isBot);
@@ -83,6 +119,7 @@ function begin(now) {
   const from = people.length && Math.random() < 0.75 ? people : ts;
   B.carrier = from[Math.floor(Math.random() * from.length)].id;
   tell(now);
+  hand(now);
 }
 function over(now, team, why) {
   if (B.phase !== 'live') return;

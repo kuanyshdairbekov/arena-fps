@@ -110,8 +110,9 @@ function connect(ws) {
       broadcast({ t: 'chat', text: teams ? `${name} присоединился (${TEAM_NAMES[team]})` : `${name} присоединился` });
       if (room && !room.host) room.host = name;
       room?.touch();
-      if (!G.roundEnd) startRound(now); // first player starts the round (and spawns)
+      if (!G.roundEnd) { startRound(now); G.bombResume(me, msg.mt, now); } // first player starts the round (and spawns)
       else {
+        G.bombResume(me, msg.mt, now);
         spawn(me);
         if (G.breakUntil && G.lastResult) send(ws, { ...G.lastResult, ms: G.breakUntil - now });
       }

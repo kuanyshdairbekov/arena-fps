@@ -237,3 +237,35 @@ test('smoke hides what is behind it, a flash blinds by distance and by where you
   assert.equal(flashPower(NADES.flash.radius + 1, 1), 0);
   assert.ok(PLAYER.height > 1.2 + 0.3, 'the middle of the cloud is at body height');
 });
+
+test('a match goes on after the server restarts: round, score, side and money come from the player\'s note', () => {
+  const G = match(), { t, c, at } = live(G);
+  c.forEach((p) => { p.alive = false; });
+  G.bombTick(at + 100);
+  assert.deepEqual(G.teamScore, [1, 0]);
+  G.bombTick(at + 200 + BOMB.overMs);
+  assert.equal(G.B.n, 2);
+  const me = t[0], money = me.eco.money, now = at + 200 + BOMB.overMs;
+  const notes = G.sent.filter((m) => m.t === 'note');
+  const note = notes.filter((m) => JSON.parse(Buffer.from(m.v.split('.')[0], 'base64url')).tm === 0).at(-1).v;
+  const again = (token, when = now + 60000, map = 'desert') => {
+    const N = match(map), p = N.join(1); // the page asks for the other side: the note knows better
+    p.kills = p.deaths = 0;
+    N.bombMatchStart(when);
+    const ok = N.bombResume(p, token, when);
+    return { N, p, ok, when };
+  };
+  const { N, p, ok, when } = again(note);
+  assert.ok(ok);
+  assert.equal(p.team, 0);
+  N.join(1);
+  N.bombTick(when + 100);
+  assert.equal(N.B.phase, 'freeze');
+  assert.equal(N.B.n, 2, 'the round that was cut short is played again');
+  assert.deepEqual(N.teamScore, [1, 0]);
+  assert.equal(p.eco.money, money);
+  assert.ok(!again(`${note.slice(0, -1)}${note.at(-1) === 'A' ? 'B' : 'A'}`).ok, 'a forged note');
+  assert.ok(!again(note, now + 9 * 60000).ok, 'an old note');
+  assert.ok(!again(note, now + 60000, 'villa').ok, 'a note of another map');
+  assert.ok(!N.bombResume(N.join(1), note.replace(/^./, 'x'), when), 'nonsense');
+});

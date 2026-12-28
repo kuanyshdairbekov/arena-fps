@@ -40,6 +40,7 @@ const SILENT_MS = 7000;    // the server speaks many times a second: this long w
 const TRY_MS = 20000;      // one attempt
 let retry = null;          // while getting back: { at, n, timer }
 let lastHeard = 0, tryTimer = 0;
+let matchNote; // «Бомба»: how the match stands, signed by the server; shown to it when it has restarted
 const roster = new Map(); // id -> what the server last said about a player (see 'snap')
 let askedRoster = 0;
 
@@ -65,7 +66,7 @@ function connect(back = false) {
   if (back) tryTimer = setTimeout(() => { if (ws === sock && sock.readyState !== 1) dropped(); }, TRY_MS);
   sock.onopen = () => {
     lastHeard = performance.now();
-    sock.send(JSON.stringify({ t: 'join', name: shared.myName, ch: choice.chs, look: choice.look, wsk: choice.wsk, ...proof(), team: back && shared.teamMode ? me.team ?? choice.team : choice.team, rk: netKey }));
+    sock.send(JSON.stringify({ t: 'join', name: shared.myName, ch: choice.chs, look: choice.look, wsk: choice.wsk, ...proof(), team: back && shared.teamMode ? me.team ?? choice.team : choice.team, rk: netKey, mt: back ? matchNote : undefined }));
     ui.status.textContent = '';
   };
   sock.onclose = () => { if (ws === sock) dropped(); };
@@ -185,6 +186,7 @@ function onMessage(m) {
     case 'team': // the server moved me to the other side; I come back at its base
       if (me.alive) { me.alive = false; shared.aiming = false; me.nadeAiming = false; }
       localStorage.setItem('arena-team', m.team);
+      if (m.sw) bomb.swapped = true;
       joinSide(m.team, m.sw ? 'Смена сторон: теперь вы играете за другую сторону' : shared.mode === 'bomb' && bomb.ph !== 'warm' ? 'Вы появитесь на новой стороне в следующем раунде' : 'Появитесь на своей базе через 5 сек…');
       syncSetup();
       break;
@@ -192,7 +194,8 @@ function onMessage(m) {
     case 'lift':
       if (LIFTS[m.i]) { liftStart[m.i] = m.ts; play('lift', { at: [LIFTS[m.i].x, LIFTS[m.i].y0 + 1, LIFTS[m.i].z], vol: 1, maxDist: 40 }); }
       break;
-    case 'end': late.showEndScreen(m); endSound(m); break;
+    case 'note': matchNote = m.v; break;
+    case 'end': matchNote = undefined; late.showEndScreen(m); endSound(m); break;
     // «Бомба»: the round, hands on the bomb, the explosion (client/bomb.js)
     case 'bomb': onBomb(m); break;
     case 'bact': onAct(m); break;
@@ -370,7 +373,8 @@ function onMessage(m) {
       if (shared.mode === 'practice') movedBots = null; // the firing range has its targets, bots do not fight there
       if (movedBots) { // bots that came along from the previous map
         let need = movedBots.n - m.players.filter((p) => p.b).length;
-        for (; need > 0; need -= 5) sendMsg({ t: 'bots', action: 'add', n: Math.min(5, need), difficulty: movedBots.diff });
+        const diff = movedBots.diff; // five at a time, and the server takes such a message twice a second at most
+        for (let i = 0; need > 0; need -= 5, i++) { const n = Math.min(5, need); setTimeout(() => sendMsg({ t: 'bots', action: 'add', n, difficulty: diff }), i * 650); }
         movedBots = null;
       }
       break;

@@ -100,7 +100,10 @@ function onBomb(m) {
   if (m.ph === 'freeze' && was.ph !== 'freeze') {
     bomb.spec = 0;
     const part = ['', 'первая половина', 'вторая половина', 'дополнительные раунды'][partOf(m.n)];
-    if (me.team !== null) banner(`Раунд ${m.n} · вы ${side(me.team)}${sub(`${part} · ${GOAL[me.team]}`)}${m.c === me.id ? sub('<b style="color:#ffb74d">Бомба у вас</b>') : ''}${sub(`${IS_TOUCH ? '🛒' : keyName(binds.buy)}: магазин`)}`, 7000);
+    const swapped = bomb.swapped, toSwap = m.n <= MATCH.half ? MATCH.half - m.n + 1 : 0;
+    bomb.swapped = false;
+    if (swapped) killfeed(`Смена сторон: теперь вы ${side(me.team)}`);
+    if (me.team !== null) banner(`${swapped ? `<b style="color:#ffb74d">Смена сторон!</b> Теперь вы ${side(me.team)}${sub(`Раунд ${m.n}: так по правилам после половины матча, счёт сохранён`)}` : `Раунд ${m.n} · вы ${side(me.team)}`}${sub(`${part} · ${GOAL[me.team]}`)}${toSwap ? sub(toSwap === 1 ? 'После этого раунда стороны поменяются' : `До смены сторон раундов: ${toSwap}`) : ''}${m.c === me.id ? sub('<b style="color:#ffb74d">Бомба у вас</b>') : ''}${sub(`${IS_TOUCH ? '🛒' : keyName(binds.buy)}: магазин`)}`, 7000);
   }
   if (m.ph === 'live' && was.ph === 'freeze') { play('horn', { vol: 0.6 }); toast('Раунд начался'); if (shared.eco) shared.eco.openUntil = now + ECON.buyMs; }
   if (m.c === me.id && was.c !== me.id && m.ph === 'live') { play('gunpick', { vol: 0.9 }); toast('Бомба у вас'); }

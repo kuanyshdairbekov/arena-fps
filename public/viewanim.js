@@ -134,6 +134,7 @@ export function createViewAnim(viewmodels, poses, weapons) {
         rx += Math.sin(clamp((t - 0.64) / 0.08, 0, 1) * Math.PI) * 0.05;
       }
     } else if (w === 'grenade') {
+      P.he.visible = me.nk === 'he'; P.smoke.visible = me.nk === 'smoke'; P.flash.visible = me.nk === 'flash';
       me.throwAnim = Math.max(0, me.throwAnim - dt);
       if (me.nadeAiming) { x += 0.05; y += 0.07; z += 0.12; }
       S.nade = (S.nade || 0) + ((me.nadeAiming ? 0.5 : -me.throwAnim * 3) - (S.nade || 0)) * k(20);

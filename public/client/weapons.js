@@ -64,7 +64,9 @@ function inspect(now = performance.now()) {
 }
 // Ordinary, smoke, flash: the next kind that is left
 function cycleNade() {
+  const had = me.nk;
   if (me.nadeAiming || !nextNadeKind()) return;
+  if (me.w === 'grenade' && me.nk !== had) me.switchEnd = performance.now() + 350; // the hand goes down and comes up with the other one
   play('draw', { vol: 0.4, rate: 1.3 });
   toast(`${NADES[me.nk].name} граната`);
 }

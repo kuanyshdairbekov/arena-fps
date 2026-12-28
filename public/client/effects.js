@@ -160,18 +160,7 @@ const localNades = new Map(); // my throw token -> same, until the server confir
 
 shared.nadeToken = 1;
 const nadeTpl = nadeMesh();
-// smoke and flash grenades are cans with a coloured band
-function canMesh(body, band) {
-  const g = new THREE.Group();
-  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.17, 12), new THREE.MeshStandardMaterial({ color: body, roughness: 0.6, metalness: 0.4 }));
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.035, 12), new THREE.MeshStandardMaterial({ color: band, roughness: 0.7 }));
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.045, 8), new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.5, metalness: 0.6 }));
-  ring.position.y = 0.03; top.position.y = 0.105;
-  g.add(can, ring, top);
-  g.scale.setScalar(1.3);
-  return g;
-}
-const nadeTpls = { he: nadeTpl, smoke: canMesh(0x59645a, 0xe6e6e0), flash: canMesh(0xb9c0c9, 0x2f6fe0) };
+const nadeTpls = { he: nadeTpl, smoke: nadeMesh('smoke'), flash: nadeMesh('flash') };
 function addNade(p, v, kind = 'he') {
   const mesh = (nadeTpls[kind] || nadeTpl).clone();
   mesh.position.fromArray(p);

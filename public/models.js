@@ -136,6 +136,7 @@ export const MAT = {
   blackBlade: std({ color: 0x33353a, userData: { far: 0x1c1d20 }, map: T.worn, roughness: 0.48, roughnessMap: T.wornR, metalness: 0.75 }),
   nadeGreen: std({ color: 0x5a6047, userData: { far: 0x454b35 }, roughness: 0.66, metalness: 0.3, bumpMap: T.polyN, bumpScale: 0.6 }),
   yellow: std({ color: 0xd9a51c, roughness: 0.6 }),
+  nadeWhite: std({ color: 0xe4e4dc, roughness: 0.65 }), nadeBlue: std({ color: 0x2f6fe0, roughness: 0.5 }),
   woodRed: std({ color: 0x8f7862, userData: { far: 0x70452b }, map: T.wood, bumpMap: T.wood, bumpScale: 0.25, roughness: 0.42 }),
   woodRedCyl: std({ color: 0x8f7862, userData: { far: 0x70452b }, map: T.woodCyl, roughness: 0.42 }),
   woodTube: std({ color: 0xb4946e, userData: { far: 0x7d4a2a }, map: T.wood, bumpMap: T.wood, bumpScale: 0.2, roughness: 0.4 }),
@@ -548,6 +549,36 @@ const GUN = {
   },
 };
 
+// The other kinds, each with a shape of its own so that they are told apart in the hand and on the floor.
+// Smoke: a tall green can with a white band and vents on its shoulder. Flash: a slim steel cage, holes
+// down its sides, around a dark core, with blue bands.
+const NADE_BODY = {
+  smoke(g) {
+    const top = (y, r, m) => g.add(cyl(r, r, 0.004, m, 0, y, 0, 'y', 28));
+    g.add(cyl(0.031, 0.031, 0.108, MAT.olive, 0, -0.002, 0, 'y', 32), cyl(0.0314, 0.0314, 0.022, MAT.nadeWhite, 0, 0.012, 0, 'y', 32));
+    top(-0.056, 0.0325, MAT.olive); top(0.052, 0.0325, MAT.olive); top(-0.012, 0.0318, MAT.nadeWhite);
+    g.add(cyl(0.017, 0.029, 0.009, MAT.olive, 0, 0.0585, 0, 'y', 28));
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.5, h = cyl(0.0032, 0.0032, 0.003, MAT.hole, Math.cos(a) * 0.024, 0.0592, Math.sin(a) * 0.024, 'y', 10); g.add(h); }
+    fuse(g, 0.0095, 0.033, MAT.olive);
+  },
+  flash(g) {
+    g.add(cyl(0.0195, 0.0195, 0.1, MAT.black, 0, -0.002, 0, 'y', 20));
+    for (const y of [-0.052, 0.048]) g.add(cyl(0.029, 0.029, 0.013, MAT.gunSteel, 0, y, 0, 'y', 6));
+    for (const y of [-0.026, 0.022]) g.add(cyl(0.0268, 0.0268, 0.007, MAT.nadeBlue, 0, y, 0, 'y', 28));
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, b = rbox(0.0085, 0.09, 0.0035, MAT.steel, Math.cos(a) * 0.0245, -0.002, Math.sin(a) * 0.0245, 0.001); b.rotation.y = Math.PI / 2 - a; g.add(b); }
+    g.add(cyl(0.0145, 0.02, 0.009, MAT.gunSteel, 0, 0.0585, 0, 'y', 20));
+    fuse(g, 0.0095, 0.03, MAT.gunSteel);
+  },
+};
+// The fuse head, the lever down the side at distance r, and the pull ring
+function fuse(g, up, r, mat) {
+  const y = 0.053 + up;
+  g.add(cyl(0.0115, 0.0125, 0.02, MAT.gunSteel, 0, y + 0.01, 0, 'y', 18), rbox(0.02, 0.01, 0.026, mat, 0, y + 0.02, 0.002, 0.002));
+  g.add(prof([[0.012, y + 0.028], [-0.016, y + 0.028], [-r - 0.004, y + 0.008], [-r - 0.007, 0.02], [-r - 0.007, -0.036], [-r - 0.004, -0.036], [-r - 0.004, 0.02], [-r - 0.001, y + 0.006], [-0.014, y + 0.0245], [0.012, y + 0.0245]], 0.013, mat, 0, 0.0008));
+  const ring = mesh(new THREE.TorusGeometry(0.0155, 0.0016, 8, 28), MAT.steel, -0.019, y - 0.001, -0.004); ring.rotation.y = Math.PI / 2 - 0.35;
+  g.add(ring, cyl(0.0014, 0.0014, 0.032, MAT.steel, -0.002, y + 0.014, -0.006, 'x', 8));
+}
+
 // Rocket: olive double-cone warhead with moulded ribs and a stepped nose. Points to -z from z = 0.
 function rocketBody(scale = 1) {
   const r = new THREE.Group();
@@ -570,9 +601,9 @@ export function rocketMesh() {
   g.add(body);
   return g;
 }
-export function nadeMesh() {
+export function nadeMesh(kind = 'he') {
   const g = new THREE.Group();
-  GUN.grenade(g);
+  (NADE_BODY[kind] || GUN.grenade)(g);
   g.scale.setScalar(1.3);
   return g;
 }
@@ -681,7 +712,13 @@ function useModel(w, g, info) {
 
 export function buildViewmodel(w) {
   const g = new THREE.Group();
-  const info = useModel(w, g, GUN[w](g));
+  let info;
+  if (w === 'grenade') { // one hand, a body for every kind: viewanim.js shows the chosen one
+    const he = new THREE.Group(), smoke = new THREE.Group(), flash = new THREE.Group();
+    info = GUN.grenade(he); NADE_BODY.smoke(smoke); NADE_BODY.flash(flash);
+    g.add(he, smoke, flash);
+    info.parts = { he, smoke, flash };
+  } else info = useModel(w, g, GUN[w](g));
   for (const h of info.hands) g.add(h);
   const muzzle = new THREE.Object3D();
   muzzle.position.set(...info.muzzle);

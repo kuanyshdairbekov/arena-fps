@@ -25,6 +25,16 @@ export function readProgress(token) {
   const ok = KEYS.some((k) => { const want = Buffer.from(mac(body, k)); return want.length === given.length && crypto.timingSafeEqual(want, given); });
   return ok ? peekProfile(token) : null;
 }
+// Any small thing a device keeps for the server and shows later (server/bomb.js: the state of a match)
+export const signNote = (o) => { const body = Buffer.from(JSON.stringify(o)).toString('base64url'); return `${body}.${mac(body, KEYS[0])}`; };
+export function readNote(token) {
+  if (typeof token !== 'string' || token.length > 1500) return null;
+  const [body, sig, more] = token.split('.');
+  if (!body || !sig || more !== undefined) return null;
+  const given = Buffer.from(sig);
+  if (!KEYS.some((k) => { const want = Buffer.from(mac(body, k)); return want.length === given.length && crypto.timingSafeEqual(want, given); })) return null;
+  try { return JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
+}
 // A device may show two records (its own and one carried over from another device): the richer one counts
 export function bestProgress(...tokens) {
   let best = freshProfile();
