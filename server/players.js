@@ -36,6 +36,7 @@ function hello(p, now) {
   if (G.B.on) G.bombHello(p, now);
   G.radioHello(p);
   G.ecoTell(p, null, now);
+  if (p.ar || p.hl) G.vestTell(p); // somebody who came back after a dropped connection
 }
 function connect(ws) {
   let me = null;

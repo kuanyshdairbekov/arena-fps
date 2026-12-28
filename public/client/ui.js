@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   overlay: $('overlay'), name: $('name'), play: $('play'), status: $('status'),
   settingsBtn: $('open-settings'), settings: $('settings'),
-  hp: $('hp'), hpfill: $('hpfill'), ammo: $('ammo'), wname: $('wname'), slots: $('slots'),
+  hp: $('hp'), hpfill: $('hpfill'), ar: $('ar'), arfill: $('arfill'), arbox: $('arbox'), ammo: $('ammo'), wname: $('wname'), slots: $('slots'),
   hit: $('hitmarker'), zone: $('hitzone'), dmg: $('damage'), flash: $('flashbang'), feed: $('killfeed'), center: $('center-msg'),
   sb: $('scoreboard'), sbBody: $('sb-body'), sbStats: $('sb-stats'), stats: $('stats'), scope: $('scope'), crosshair: $('crosshair'),
   toast: $('toast'), boosts: $('boosts'), fxglow: $('fxglow'), botDiff: $('bot-diff'), botAdd: $('bot-add'), botAdd3: $('bot-add3'), botClear: $('bot-clear'), botCount: $('bot-count'),
@@ -53,7 +53,8 @@ function syncSetup() {
   { // a map decides which modes there are: leaving the firing range brings back the mode played before it
     const can = modesOf(shared.pickedMap), saved = localStorage.getItem('arena-mode');
     if (!can.includes(choice.mode)) choice.mode = can.includes(saved) ? saved : can[0];
-    $('mode-seg').parentElement.style.display = can === MODES ? '' : 'none';
+    $('mode-seg').parentElement.style.display = can.length > 1 ? '' : 'none';
+    for (const b of $('mode-seg').querySelectorAll('button')) b.style.display = can.includes(b.dataset.v) ? '' : 'none'; // the Fort: no bomb and no weapon race
     const here = MAP.id === 'range';
     $('practice-go').textContent = !here ? 'На полигон' : me.id ? 'Вернуться к стрельбе' : 'Начать тренировку';
     $('practice-note').textContent = here ? 'Вы на полигоне. Чтобы вернуться в бой, выберите карту в разделе «Игра».' : '';
@@ -99,7 +100,7 @@ function bindSeg(id, key, store, parse = (v) => v) {
 }
 // The page is built for one map, so another map (or mode) means loading the page again
 function openMap(id) {
-  if (!MAPS[id]?.modes) localStorage.setItem('arena-map', id); // the firing range is a visit: the next time the game opens on the last real map
+  if (modesOf(id)[0] !== 'practice') localStorage.setItem('arena-map', id); // the firing range is a visit: the next time the game opens on the last real map
   localStorage.setItem('arena-name', ui.name.value.trim().slice(0, 16));
   const u = new URL(location.href);
   u.searchParams.set('map', id);

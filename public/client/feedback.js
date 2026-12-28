@@ -1,6 +1,6 @@
 // Pickups on the map, and what tells the player what just happened: hit marker, kill feed, messages, sounds.
 import * as THREE from 'three';
-import { MAP, POWERUPS, WEAPONS } from '../map.js';
+import { MAP, POWERUPS, WEAPONS, VEST } from '../map.js';
 import { IS_TOUCH } from '../touch.js';
 import { ZONE_NAME } from '../ballistics.js';
 import { say, cry, announce, myKill, myDeath, sting } from '../audio.js';
@@ -18,7 +18,7 @@ import './effects.js'; // loaded first
 // ================= Pickups =================
 // Guns and boosts: the thing itself turning over a glowing ring on the floor
 function itemModel(g, pk) {
-  const color = pk.type === 'gun' ? (pk.w === 'rpg' ? 0xff7a2a : 0xe8e2d0) : pk.type === 'mega' ? 0x38bdf8 : POWERUPS[pk.type].color;
+  const color = pk.type === 'gun' ? (pk.w === 'rpg' ? 0xff7a2a : 0xe8e2d0) : pk.type === 'mega' ? 0x38bdf8 : pk.type === 'armor' ? VEST.color : POWERUPS[pk.type].color;
   const mat = glowMat(color, 1.5);
   const m = (geo, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); g.add(o); return o; };
   if (pk.type === 'gun') {
@@ -26,6 +26,17 @@ function itemModel(g, pk) {
     gun.position.sub(c);
     const tilt = new THREE.Group(); tilt.add(gun); tilt.rotation.x = -0.35; tilt.scale.setScalar(1.3);
     g.add(tilt);
+  } else if (pk.type === 'armor') { // a vest with a helmet over it, in their own colours
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x4b5a34, roughness: 0.85, emissive: 0x1c2412 });
+    const plate = new THREE.MeshStandardMaterial({ color: 0x2f3524, roughness: 0.6, emissive: 0x10140a });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x5d6b45, roughness: 0.45, metalness: 0.3, emissive: 0x1c2412 });
+    const add = (geo, mt, x, y, z) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); g.add(o); return o; };
+    const body = add(new THREE.CylinderGeometry(0.3, 0.22, 0.46, 14), cloth, 0, -0.22, 0); body.scale.z = 0.5;
+    add(new THREE.BoxGeometry(0.3, 0.26, 0.05), plate, 0, -0.2, 0.15); add(new THREE.BoxGeometry(0.3, 0.3, 0.05), plate, 0, -0.2, -0.15);
+    for (const s of [-1, 1]) { const strap = add(new THREE.TorusGeometry(0.1, 0.035, 6, 12, Math.PI), cloth, s * 0.15, 0.0, 0); strap.rotation.y = Math.PI / 2; }
+    for (const s of [-1, 0, 1]) add(new THREE.BoxGeometry(0.08, 0.12, 0.05), plate, s * 0.11, -0.36, 0.17); // pouches
+    const dome = add(new THREE.SphereGeometry(0.2, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), steel, 0.06, 0.3, 0); dome.scale.set(1, 0.95, 1.12); dome.rotation.z = -0.3;
+    const rim = add(new THREE.TorusGeometry(0.2, 0.022, 6, 20), steel, 0.05, 0.27, 0); rim.rotation.set(Math.PI / 2, -0.3, 0); rim.scale.y = 1.12;
   } else if (pk.type === 'quad') { // a spiked crystal
     m(new THREE.OctahedronGeometry(0.34));
     m(new THREE.OctahedronGeometry(0.2), 0, 0.42); m(new THREE.OctahedronGeometry(0.2), 0, -0.42);

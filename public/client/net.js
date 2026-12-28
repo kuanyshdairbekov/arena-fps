@@ -1,6 +1,6 @@
 // The connection to the game server: joining, reconnecting, and every message the server sends.
 import * as THREE from 'three';
-import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, POWERUPS, BOOST, GUN_RACE, raceNeed, MODE_NAME, teamsIn } from '../map.js';
+import { MAP, PLAYER, WEAPONS, WEAPON_ORDER, NET, POWERUPS, BOOST, VEST, GUN_RACE, raceNeed, MODE_NAME, teamsIn } from '../map.js';
 import { SERVER_URL } from '../config.js';
 import { room, joined as roomJoined, failed as roomFailed, inPublic, go as openRoom } from '../room.js';
 import { play, say, cry, announce, cancelReload } from '../audio.js';
@@ -227,6 +227,7 @@ function onMessage(m) {
       blastFx(m.p);
       break;
     }
+    case 'arm': me.ar = m.ar || 0; me.hl = !!m.hl; break; // my vest found on the map: what is left of it
     case 'pk': if (pickupMeshes[m.i]) pickupMeshes[m.i].visible = !!m.a; break;
     case 'pickup':
       if (m.kind === 'gun') {
@@ -239,6 +240,7 @@ function onMessage(m) {
         if ((me.w === 'pistol' || me.w === 'knife') && !me.nadeAiming) late.switchTo(m.w);
         break;
       }
+      if (m.kind === 'armor') { play('gunpick', { vol: 0.9, rate: 0.8 }); me.ar = m.ar || VEST.max; me.hl = true; toast(`+ ${VEST.name}`); break; }
       if (m.kind === 'mega') { play('power', { vol: 0.9 }); me.hp = m.hp; toast(`Мегаздоровье: +${BOOST.megaHp}`); break; }
       if (POWERUPS[m.kind]) {
         const d = POWERUPS[m.kind];
@@ -296,7 +298,7 @@ function onMessage(m) {
         me.pos.fromArray(m.p);
         me.vel.set(0, 0, 0);
         me.yaw = m.yaw; me.pitch = 0;
-        me.hp = PLAYER.maxHp; me.alive = true; me.seq = m.seq; me.heat = 0; me.killed = null; endDeathCam(); me.punch[0] = me.punch[1] = 0;
+        me.hp = PLAYER.maxHp; me.ar = 0; me.hl = false; me.alive = true; me.seq = m.seq; me.heat = 0; me.killed = null; endDeathCam(); me.punch[0] = me.punch[1] = 0;
         me.reloading = false; me.w = LOADOUT ? LOADOUT[0] : 'rifle'; me.prevW = LOADOUT ? 'knife' : 'pistol';
         me.has = LOADOUT ? Object.fromEntries(LOADOUT.map((w) => [w, true])) : null;
         me.fx = {}; me.fly = false;
@@ -406,6 +408,7 @@ function onMessage(m) {
         damage.add('out', m.target, nameOf(m.target), m.d, m.head);
         play(m.w === 'knife' ? 'knife_hit' : m.head ? 'headshot' : 'hit', { vol: 0.7 });
         if (m.w === 'knife') shared.shake = Math.max(shared.shake, m.head ? 0.45 : 0.3); // the blade met something
+        if (m.hm) toast(`Шлем сбит: ${nameOf(m.target)}`);
       }
       if (m.target !== me.id && m.hp > 0) { // the one who was hit: a thud, a grunt, and a call for help when badly hurt
         const p = posOf(m.target);
@@ -413,6 +416,7 @@ function onMessage(m) {
       }
       if (m.target === me.id) {
         me.hp = m.hp;
+        if (m.hm) { me.hl = false; toast('Шлем спас вас. Его больше нет'); }
         if (m.by !== me.id) damage.add('in', m.by, nameOf(m.by), m.d, m.head);
         flashScreen(ui.dmg, 1, 0.5);
         play(m.w === 'knife' ? 'knife_hit' : 'hit', { vol: 0.9 });
@@ -431,7 +435,7 @@ function onMessage(m) {
       if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
       killSound(m);
       if (m.victim === me.id) {
-        me.alive = false; me.hp = 0; shared.aiming = false; me.nadeAiming = false; me.fx = {};
+        me.alive = false; me.hp = 0; me.ar = 0; me.hl = false; shared.aiming = false; me.nadeAiming = false; me.fx = {};
         me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.w === 'bomb' ? 'Вас накрыло взрывом бомбы' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         practiceKill(m);
