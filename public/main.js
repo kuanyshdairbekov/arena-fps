@@ -208,7 +208,7 @@ function frame(tick) {
   if (shared.composer) shared.composer.render(); else renderer.render(scene, camera);
 }
 // Debug access for testing: open the page with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.__arena = { shared, damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, inspect, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
+if (new URLSearchParams(location.search).has('debug')) window.__arena = { sunShadow, shared, damage, onMessage, MAP, animateRuin, animateTheme, liftStart, padObjs, pickupMeshes, physics, look: gfx, radar, solids, THREE, view, melee, startReload, remotes, me, camera, makeRemote, animateRemote, viewmodels, inspect, quickNadeDown, quickNadeUp, hideMenu, switchTo, useDoor, doorOpen, scene, renderer, setAim: (v) => { shared.aiming = v; }, get selfBody() { return selfBody; }, ragdollReady, get composer() { return shared.composer; }, set composer(v) { shared.composer = v; } };
 
 // ---- Warm-up: compile every shader up front ----
 // The first explosion, rocket, tracer or soldier used to compile its shaders mid-fight, and

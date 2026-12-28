@@ -5,6 +5,7 @@
 // is merged into one mesh per material, so a whole map's ceilings cost a handful of draw calls.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { VILLA_CEILINGS, villaLamps } from './light/lamps.js';
 
 // ---------- a soft round dot for THREE.Points (dust, drops): without it a point is a square ----------
 let dot = null;
@@ -153,7 +154,7 @@ export function buildCeilings(scene, MAP, { surfaceMat, scaleOf, low = false }) 
   if (MAP.id === 'villa') {
     // the mansion's rooms on both floors and the guest house: [x0, x1, z0, z1, height of the ceiling]
     // (upstairs it hangs under the block that carries the cornice, props-villa.js)
-    const ROOMS = [[-13.8, -5.15, -14.85, -6.2, 3.485], [-13.8, -5.15, -25.8, -15.15, 3.485], [5.15, 13.8, -12.85, -6.2, 3.485], [5.15, 8.35, -15.85, -13.15, 3.485], [8.65, 13.8, -15.85, -13.15, 3.485], [5.15, 13.8, -25.8, -16.15, 3.485], [-4.85, 4.85, -25.8, -20, 3.485], [-4.85, 4.85, -12.5, -6.2, 3.485], [-13.8, 13.8, -25.8, -6.2, 6.785], [22.2, 33.8, -45.8, -38.2, 3.36]];
+    const ROOMS = VILLA_CEILINGS;
     const ps = scaleOf('plaster'), ws = scaleOf('parquet');
     // a ceiling only ever gets light bounced off the floor; it keeps a little glow of its own so white stays white
     const white = surfaceMat('plaster', 0xfbf8f0, { emissive: 0x8a8272 }), trim = surfaceMat('plaster', 0xf3eee2, { emissive: 0x6c665a });
@@ -169,15 +170,12 @@ export function buildCeilings(scene, MAP, { surfaceMat, scaleOf, low = false }) 
         if (alongX) box(c - 0.08, c + 0.08, y - 0.17, y, z0, z1, wood, ws); else box(x0, x1, y - 0.17, y, c - 0.08, c + 0.08, wood, ws);
       }
       for (const [a, b, c, e] of [[x0, x1, z0, z0 + 0.12], [x0, x1, z1 - 0.12, z1], [x0, x0 + 0.12, z0, z1], [x1 - 0.12, x1, z0, z1]]) box(a, b, y - 0.14, y, c, e, trim, ps);
-      // lamps: a glass bowl on a brass ring, between the beams
-      const across = alongX ? d : w, m = Math.max(1, Math.round(across / 6));
-      for (let i = 1; i < n; i += 2) for (let j = 0; j < m; j++) {
-        const a = (alongX ? x0 : z0) + i * len / n, c = (alongX ? z0 : x0) + (j + 0.5) * across / m, x = alongX ? a : c, z = alongX ? c : a;
-        if (solid.some((o) => over(o, x - 0.5, x + 0.5, y - 1.2, y - 0.03, z - 0.5, z + 0.5))) continue; // a wall, the chandelier
-        const ring = new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16); ring.translate(x, y - 0.015, z); put(ring, brass);
-        const bowl = new THREE.SphereGeometry(0.17, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bowl.scale(1, 0.6, 1); bowl.translate(x, y - 0.03, z); put(bowl, shade);
-        lamp(x, y - 0.1, z, 2.6);
-      }
+    }
+    // lamps: a glass bowl on a brass ring, between the beams (the same places light the rooms in the bake)
+    for (const [x, y, z] of villaLamps(MAP)) {
+      const ring = new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16); ring.translate(x, y - 0.015, z); put(ring, brass);
+      const bowl = new THREE.SphereGeometry(0.17, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bowl.scale(1, 0.6, 1); bowl.translate(x, y - 0.03, z); put(bowl, shade);
+      lamp(x, y - 0.1, z, 2.6);
     }
   }
 

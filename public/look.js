@@ -16,13 +16,13 @@ import { LIGHT } from './light/index.js';
 import { boxesHash } from './light/sun.js';
 
 const neutral = () => { // a 1x1x1 grid that changes nothing, used until the baked one is loaded
-  const t = new THREE.Data3DTexture(new Uint8Array([147, 147, 147, 255]), 1, 1, 1);
+  const t = new THREE.Data3DTexture(new Uint8Array([147, 147, 147, 0]), 1, 1, 1);
   t.needsUpdate = true;
   return t;
 };
 const U = {
   uLookVolA: { value: neutral() }, uLookVolB: { value: neutral() },
-  uLookVolMin: { value: new THREE.Vector3() }, uLookVolInv: { value: new THREE.Vector3(1, 1, 1) }, uLookVolMax: { value: 3 },
+  uLookVolMin: { value: new THREE.Vector3() }, uLookVolInv: { value: new THREE.Vector3(1, 1, 1) }, uLookVolMax: { value: 3 }, uLookLamp: { value: new THREE.Color(0.8, 0.69, 0.54) }, // light of the room lamps on a white wall
   uLookSun: { value: new THREE.Vector3(0, 1, 0) }, uLookSunCol: { value: new THREE.Color(1, 0.85, 0.6) },
   uLookHaze: { value: new THREE.Color(1, 1, 1) }, uLookAir: { value: new THREE.Vector4(0.004, 0.05, 0.5, 0) },
   uLookRes: { value: new THREE.Vector4(1, 1, 1, 1) }, uLookExp: { value: 1 }, uLookTime: { value: 0 },
@@ -77,16 +77,18 @@ const WORLD_POS = /* glsl */`
 const PARS_FRAGMENT = /* glsl */`
 varying vec3 vLookPos;
 uniform mediump sampler3D uLookVolA; uniform mediump sampler3D uLookVolB;
-uniform vec3 uLookVolMin; uniform vec3 uLookVolInv; uniform float uLookVolMax; uniform float uLookTime;
+uniform vec3 uLookVolMin; uniform vec3 uLookVolInv; uniform float uLookVolMax; uniform float uLookTime; uniform vec3 uLookLamp;
 uniform vec4 uLookWater[4]; uniform vec4 uLookWaterY;
 uniform sampler2D uLookMixA; uniform sampler2D uLookMixB; uniform vec4 uLookMixCfgA; uniform vec4 uLookMixCfgB;
 uniform sampler2D uLookRefMap; uniform vec4 uLookRefBox; uniform vec4 uLookRefH;
 ${HAZE}
 // baked ambient light for a face at world position p turned towards n (1 = open ground)
+float lookWarm = 0.0; // how much of that light comes from room lamps, set by lookAmbient
 float lookAmbient(vec3 p, vec3 n) {
   vec3 q = (p + n * 0.5 - uLookVolMin) * uLookVolInv;
-  vec3 a = texture(uLookVolA, q).rgb, b = texture(uLookVolB, q).rgb;
-  vec3 e = mix(b, a, step(0.0, n));
+  vec4 a = texture(uLookVolA, q); vec3 b = texture(uLookVolB, q).rgb;
+  vec3 e = mix(b, a.rgb, step(0.0, n));
+  lookWarm = a.a;
   return dot(n * n, e * e) * uLookVolMax;
 }
 vec3 lookAir(vec3 c) {
@@ -168,7 +170,14 @@ const REFLECT = /* glsl */`
 const AMBIENT = /* glsl */`
 { vec3 lookWn = inverseTransformDirection(normal, viewMatrix);
   float lookGi = lookAmbient(vLookPos, lookWn);
-  reflectedLight.indirectDiffuse *= lookGi;
+  // Ambient light is the sky's: its colours, and brighter towards the sunset. Indoors that is wrong:
+  // there the baked grid says how much of the light is lamp light, and that part takes the lamps' colour.
+  #ifdef STANDARD
+    vec3 lookLampLit = material.diffuseColor * uLookLamp;
+  #else
+    vec3 lookLampLit = diffuseColor.rgb * uLookLamp;
+  #endif
+  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, lookLampLit, lookWarm) * lookGi;
   #ifdef STANDARD
     reflectedLight.indirectSpecular *= min(1.0, lookGi * 1.3);
   #endif
@@ -269,12 +278,17 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
       const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
       const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
-      const px = g.getImageData(0, 0, c.width, c.height).data, [nx, ny, nz] = meta.size, half = c.height / 2;
+      const px = g.getImageData(0, 0, c.width, c.height).data, [nx, ny, nz] = meta.size, half = c.height / (meta.warm ? 3 : 2);
       const vols = [0, 1].map((k) => {
         const out = new Uint8Array(nx * ny * nz * 4);
         for (let y = 0; y < ny; y++) {
           const ox = (y % meta.cols) * nx, oy = Math.floor(y / meta.cols) * nz + k * half;
-          for (let z = 0; z < nz; z++) out.set(px.subarray(((oy + z) * c.width + ox) * 4, ((oy + z) * c.width + ox + nx) * 4), (z * ny + y) * nx * 4);
+          for (let z = 0; z < nz; z++) {
+            const at = (z * ny + y) * nx * 4, from = ((oy + z) * c.width + ox) * 4, warm = from + (2 - k) * half * c.width * 4;
+            out.set(px.subarray(from, from + nx * 4), at);
+            // the fourth value of the first grid: the share of lamp light (the third picture, when the map has one)
+            for (let x = 0; x < nx; x++) out[at + x * 4 + 3] = k === 0 && meta.warm ? px[warm + x * 4] : 0;
+          }
         }
         const t = new THREE.Data3DTexture(out, nx, ny, nz);
         t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
