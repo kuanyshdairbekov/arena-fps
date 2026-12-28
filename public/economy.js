@@ -2,6 +2,8 @@
 // another round mode joins by adding itself to ECON_MODES). The numbers follow Counter-Strike 2.
 // Used by the server (server/economy.js counts the money) and by the page (the shop shows the prices).
 
+import { NADE_CARRY } from './map.js';
+
 // Modes where weapons are bought
 export const ECON_MODES = ['bomb'];
 export const hasEconomy = (mode) => ECON_MODES.includes(mode);
@@ -43,7 +45,7 @@ export const SHOP = [
   { id: 'kit', kind: 'kit', side: 1, name: 'Набор сапёра', cost: 400 },
 ];
 export const SHOP_BY_ID = Object.fromEntries(SHOP.map((it) => [it.id, it]));
-export const NADES_MAX = 4;     // grenades of all kinds together
+export const NADES_MAX = NADE_CARRY.all; // grenades of all kinds together
 export const HELMET_ONLY = 350; // a helmet for a vest that is still whole
 // A player starts every round with these, whatever happened before
 export const FREE_GUNS = ['pistol', 'knife'];

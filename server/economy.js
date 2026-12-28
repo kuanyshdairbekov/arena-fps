@@ -13,7 +13,7 @@ const { send } = G;
 const on = hasEconomy(G.mode);
 // loss: rounds lost in a row, by side; startMoney: what a newcomer gets now; openUntil: the shop's clock
 const E = G.E = { on, free: true, loss: [ECON.loseFirst, ECON.loseFirst], startMoney: ECON.start, openUntil: 0, frozen: () => false };
-Object.assign(G, { ecoReset, ecoArm, ecoOpen, ecoBuy, ecoKill, ecoDied, ecoHurt, ecoRound, ecoPay, ecoTell, ecoSwapSides });
+Object.assign(G, { ecoReset, ecoArm, ecoOpen, ecoBuy, ecoKill, ecoDied, ecoHurt, ecoRound, ecoPay, ecoTell, ecoSwapSides, ecoFound });
 
 const live = () => on && !E.free;
 const ecoOf = (p) => (p.eco ||= freshEco(E.startMoney));
@@ -66,6 +66,8 @@ function purchase(p, it) {
   else if (it.kind === 'kit') e.kit = true;
   return null;
 }
+// A gun taken from the floor (server/drops.js) is kept like a bought one, for as long as its owner lives
+function ecoFound(p, w) { if (live()) ecoOf(p).guns[w] = true; }
 function ecoBuy(p, id, now) {
   if (!live() || !p.alive || typeof id !== 'string' || !Object.hasOwn(SHOP_BY_ID, id)) return;
   if (!shopOpen(now)) { ecoTell(p, { no: 'Магазин закрыт: он работает в начале раунда' }, now); return; }

@@ -59,7 +59,7 @@ function bombMatchStart(now) {
 function clear() {
   Object.assign(B, { carrier: 0, at: null, planted: false, site: -1, boomAt: 0, act: null, wasSet: false });
   G.nades.clear(); G.rockets.clear();
-  G.clearSmokes();
+  G.clearSmokes(); G.dropClear?.();
 }
 // A new round: everybody back at their base, alive, and one of the terrorists gets the bomb
 function begin(now) {

@@ -15,6 +15,9 @@ export const ROOM_IDLE_MS = (Number(process.env.ROOM_IDLE_MIN) || 10) * 60 * 100
 // Every player and bot on the server, in any match, gets the next number
 export const ids = { next: 1 };
 
+// Which gun a bot would rather hold (it carries one)
+export const GUN_RANK = { pistol: 0, sniper: 1, shotgun: 2, rifle: 3, rpg: 4 };
+
 export const r2 = (v) => Math.round(v * 100) / 100;
 export const ownKey = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 

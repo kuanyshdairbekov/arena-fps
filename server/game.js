@@ -16,6 +16,7 @@ import { installProgress } from './progress.js';
 import { installBomb } from './bomb.js';
 import { installPractice } from './practice.js';
 import { installEconomy } from './economy.js';
+import { installDrops } from './drops.js';
 
 export function createGame(mode, mapId, room = null) {
 // Everything the parts of a match share: the map, the players, and each other's functions
@@ -102,7 +103,7 @@ function startRound(now) {
   G.breakUntil = 0;
   G.lastResult = null;
   teamScore[0] = teamScore[1] = 0;
-  nades.clear(); rockets.clear(); clearSmokes();
+  nades.clear(); rockets.clear(); clearSmokes(); G.dropClear();
   for (const pk of pickups) pk.active = true;
   for (let i = 0; i < doorOpen.length; i++) if (doorOpen[i]) toggleDoor(i, null);
   liftAt.fill(0);
@@ -171,6 +172,8 @@ Object.assign(G, {
 
 installEconomy(G);
 
+installDrops(G);
+
 installBomb(G);
 
 installCombat(G);
@@ -222,6 +225,7 @@ function tick() {
   for (const b of bots()) botTick(b, now, dt);
   if (G.practice) G.practiceTick(now);
   pickupTick(now);
+  G.dropTick(now);
 
   // The snapshot. What changes all the time (where everybody is and looks) goes out every tick as
   // bare numbers. Everything else about a player (name, score, weapon, health, ping, clothes...)
