@@ -565,6 +565,7 @@ export function poseArms(arms, w, right) {
     if (a.band) seg(a.band, S.clone().lerp(E, 0.36), S.clone().lerp(E, 0.46), a.r * 1.27);
     a.hand.position.copy(H);
     a.hand.quaternion.setFromUnitVectors(Z, dir);
+    a.free = free;
     a.joints = [S, E, H, dir]; // shoulder, elbow, hand and where the hand points, in the aim frame (soldier-skin.js)
   }
   const geos = [], mat = new THREE.Matrix4();
