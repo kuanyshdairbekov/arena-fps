@@ -136,20 +136,27 @@ export function stepDeath(S, dt) {
   if (!D) return;
   D.t += dt * D.speed;
   const c = D.clip, nb = pack.bones.length, [f, a] = frameOf(c, D.t);
-  const ease = Math.min(1, D.t / 0.14), e = ease * ease * (3 - 2 * ease);
+  // The fall starts from the pose of the moment of death (crouched, mid-stride, in the air): at first the clip
+  // only adds its own movement to that pose, and the recorded pose itself takes over as the body goes down.
+  const ease = Math.min(1, Math.max(0, (D.t - 0.22) / 0.5)), e = ease * ease * (3 - 2 * ease);
   for (let b = 0; b < nb; b++) {
     const bone = S.B[pack.bones[b]];
     if (!bone) continue;
     qa.fromArray(c.q, (f * nb + b) * 4); qb.fromArray(c.q, ((f + 1) * nb + b) * 4);
     qa.slerp(qb, a);
-    if (e < 1) bone.quaternion.copy(D.from[pack.bones[b]]).slerp(qa, e); else bone.quaternion.copy(qa);
+    if (e < 1) {
+      qb.fromArray(c.q, b * 4).invert(); // the clip's first frame
+      if (b === 0) d.copy(qa).multiply(qb).multiply(D.from[pack.bones[b]]); // the hips turn as a whole body
+      else d.copy(D.from[pack.bones[b]]).multiply(qb).multiply(qa);
+      bone.quaternion.copy(d).slerp(qa, e);
+    } else bone.quaternion.copy(qa);
   }
   va.fromArray(c.hip, f * 3); vb.fromArray(c.hip, (f + 1) * 3); va.lerp(vb, a);
   if (D.travel < 1) { // not enough room: the body goes down closer to where it stood
     const h = S.R.hips;
     va.x = h.x + (va.x - h.x) * D.travel; va.z = h.z + (va.z - h.z) * D.travel;
   }
-  if (e < 1) S.B.Hips.position.copy(D.hips).lerp(va, e); else S.B.Hips.position.copy(va);
+  if (e < 1) { vb.fromArray(c.hip, 0); vb.x = va.x - vb.x; vb.y = va.y - vb.y; vb.z = va.z - vb.z; S.B.Hips.position.copy(D.hips).add(vb).lerp(va, e); } else S.B.Hips.position.copy(va);
 }
 // Back on their feet: every bone the clip moved returns to rest, then the gait drives the body again.
 export function endDeath(S) {
