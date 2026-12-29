@@ -224,11 +224,27 @@ export function applyLoco(S, st, dt) {
   W8[f('walk')] = (W8[f('walk')] || 0) + fw * (1 - run);
   W8[f('run')] = (W8[f('run')] || 0) + fw * run * (1 - sprint);
   if (sprint) W8.sprint = fw * run * sprint;
-  if (wB) W8.back = ground * up * move * wB / sum;
+  if (wB) { // backwards: a walk, and above a walk's pace a run
+    const b = ground * up * move * wB / sum, br = has('back_run') ? run : 0;
+    W8.back = b * (1 - br);
+    if (br) W8.back_run = b * br;
+  }
   if (wS) W8[cr < 0 ? 'side' : 'side_r'] = ground * up * move * wS / sum;
   W8[f('idle')] = (W8[f('idle')] || 0) + ground * up * (1 - move);
-  if (crouch) W8.crouch = ground * crouch;
-  if (air) W8.jump = air;
+  if (crouch) { // crouched: its own cycle for each way of going; standing still it is the forward one, settled
+    const c = ground * crouch, go = move * (wB && has('crouch_back') ? wB / sum : 0), sd = move * (wS && has('crouch_side') ? wS / sum : 0);
+    W8.crouch = c * (1 - go - sd);
+    if (go) W8.crouch_back = c * go;
+    if (sd) W8[cr < 0 ? 'crouch_side' : 'crouch_side_r'] = c * sd;
+  }
+  if (air) { // off the ground: legs gathered on the way up (a stride kept in a running jump), reaching for the ground after the top
+    L.airT = (L.airT || 0) + dt;
+    const down = has('fall') ? clamp01((L.airT - 0.38) / 0.25) : 0;
+    const stride = has('jump_run') ? clamp01((st.fwd - 2) / 2) * 0.8 : 0;
+    W8.jump = air * (1 - down) * (1 - stride);
+    if (stride) W8.jump_run = air * (1 - down) * stride;
+    if (down) W8.fall = air * down;
+  } else L.airT = 0;
   // weights ease towards their targets so that a change of pace is a blend, not a cut
   const k = 1 - Math.exp(-12 * dt);
   let total = 0;
@@ -250,7 +266,7 @@ export function applyLoco(S, st, dt) {
       let x;
       if (kind === 'loop') x = ((L.t * pack.fps) % (c.n - 1));
       else if (kind === 'pose') x = 0;
-      else { const ph = n === 'crouch' ? st.phase + (half - st.phase) * still : st.phase; x = (((ph % 1) + 1) % 1) * (c.n - 1); }
+      else { const ph = n.startsWith('crouch') ? st.phase + (half - st.phase) * still : st.phase; x = (((ph % 1) + 1) % 1) * (c.n - 1); }
       const f0 = Math.min(c.n - 2, Math.floor(x)), a = x - f0;
       qa.fromArray(c.q, (f0 * nb + b) * 4); qb.fromArray(c.q, ((f0 + 1) * nb + b) * 4);
       if (qa.dot(qb) < 0) qb.set(-qb.x, -qb.y, -qb.z, -qb.w);

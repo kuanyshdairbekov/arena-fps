@@ -27,7 +27,7 @@ test('targets: enough of them, of every kind, each with room to stand along its 
   assert.ok(T.length >= 20, 'many targets');
   assert.ok(T.some((t) => t.to) && T.some((t) => !t.to) && T.some((t) => t.crouch), 'standing, sitting and walking ones');
   T.forEach((t, i) => {
-    assert.ok(!t.to || (t.speed > 0 && t.speed <= PLAYER.speed * 1.45), `target ${i}: no faster than a sprint`);
+    assert.ok(!t.to || (t.speed > 0 && t.speed <= PLAYER.speed * 1.3), `target ${i}: no faster than a sprint`);
     const period = t.to ? 2 * ((Math.hypot(t.to[0] - t.p[0], t.to[1] - t.p[2]) / t.speed) * 1000 + (t.wait || 0)) : 1000;
     let last = null;
     for (let k = 0; k <= 200; k++) {

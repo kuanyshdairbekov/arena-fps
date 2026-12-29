@@ -5,6 +5,7 @@
 // meshes are hidden. If a file is missing the built-in figure simply stays.
 import { captureRest, applyReact, locoReady, applyLoco } from './soldier-anim.js';
 import * as THREE from 'three';
+import { BODY } from './ballistics.js';
 
 const SOLE = 0.047; // height of the built-in figure's ankle (gait.js)
 const models = new Map(), loading = new Map();
@@ -24,11 +25,85 @@ export function needSoldier(id) {
   if (!loader || models.has(id)) return Promise.resolve();
   if (!loading.has(id)) loading.set(id, loader.loadAsync(`/models/soldiers/${id}${lowFiles ? '-low' : ''}.glb`).then(({ scene }) => {
     scene.traverse((o) => { if (o.isMesh) { o.castShadow = !lowFiles; o.receiveShadow = true; o.frustumCulled = false; } });
+    try { curlHands(scene); } catch (e) { console.warn('soldier hands', id, e.message || e); }
     models.set(id, scene);
   }).catch((e) => console.warn('soldier model', id, e.message || e)));
   return loading.get(id);
 }
 export const soldierReady = (id) => models.has(id);
+
+// The models have no finger bones: the hands come out of the generator flat and open, and a flat hand
+// laid on a rifle sticks out past it like a paddle. A soldier always holds something, so the fingers are
+// bent once, in the mesh itself, when the model arrives: everything past the knuckles turns towards the
+// palm, and the outer half of the fingers turns once more. Also notes which way each palm faces
+// (scene.userData.palm), so that the hand can be laid on the weapon palm first.
+const CURL = [[0.4, 1.15], [0.62, 1.2], [0.82, 0.6]]; // [share of the hand's length where the joint is, radians]
+function curlHands(scene) {
+  scene.updateMatrixWorld(true);
+  const palm = scene.userData.palm = {};
+  const toRoot = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+  scene.traverse((mesh) => {
+    if (!mesh.isSkinnedMesh) return;
+    const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (!pos || !si || !sw) return;
+    const M = mesh.matrixWorld, Mi = new THREE.Matrix4().copy(M).invert(), nM = new THREE.Matrix3().getNormalMatrix(M), nMi = new THREE.Matrix3().getNormalMatrix(Mi);
+    for (const side of ['Left', 'Right']) {
+      const hb = mesh.skeleton.bones.findIndex((b) => b.name === side + 'Hand'), fore = mesh.skeleton.bones.find((b) => b.name === side + 'ForeArm');
+      if (hb < 0 || !fore) continue;
+      const H = mesh.skeleton.bones[hb].getWorldPosition(new THREE.Vector3());
+      const dir = H.clone().sub(fore.getWorldPosition(new THREE.Vector3())).normalize();
+      // the hand's own vertices, in the world
+      const ids = [], pts = [];
+      const p = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === hb) w += sw.getComponent(i, k);
+        if (w < 0.5) continue;
+        p.fromBufferAttribute(pos, i).applyMatrix4(M);
+        if (p.clone().sub(H).dot(dir) < 0.01) continue;
+        ids.push(i); pts.push(p.clone());
+      }
+      if (pts.length < 12) continue;
+      let len = 0; const c = new THREE.Vector3();
+      for (const q of pts) { len = Math.max(len, q.clone().sub(H).dot(dir)); c.add(q); }
+      c.divideScalar(pts.length);
+      // the palm faces the way the hand is thinnest (across the fingers it is wide, along them long)
+      let best = null, bestVar = Infinity;
+      const side1 = new THREE.Vector3(0, 1, 0).cross(dir); if (side1.lengthSq() < 0.01) side1.set(1, 0, 0).cross(dir); side1.normalize();
+      const side2 = dir.clone().cross(side1).normalize();
+      for (let a = 0; a < 36; a++) {
+        const n = side1.clone().multiplyScalar(Math.cos(a * Math.PI / 36)).addScaledVector(side2, Math.sin(a * Math.PI / 36));
+        let s = 0; for (const q of pts) { const d = q.clone().sub(c).dot(n); s += d * d; }
+        if (s < bestVar) { bestVar = s; best = n; }
+      }
+      // of its two faces the palm is the one turned down and towards the body
+      const inward = new THREE.Vector3(-Math.sign(H.x - scene.getWorldPosition(new THREE.Vector3()).x) * 0.6, -0.8, 0);
+      if (best.dot(inward) < 0) best.negate();
+      const axis = dir.clone().cross(best).normalize();
+      const nrm = new THREE.Vector3();
+      const pivot = new THREE.Vector3(), mid = c.clone().sub(H).dot(best); // the joints lie in the middle of the hand's thickness, a little to the palm's side
+      for (let j = 0; j < ids.length; j++) {
+        const i = ids[j], q = pts[j];
+        if (nor) nrm.fromBufferAttribute(nor, i).applyMatrix3(nM).normalize();
+        // the outermost joint first: each joint then carries everything beyond it, already bent
+        const along = q.clone().sub(H).dot(dir);
+        for (let j = CURL.length - 1; j >= 0; j--) {
+          const start = len * CURL[j][0];
+          if (along <= start) continue;
+          // a soft joint: the turn grows over the first centimetre, so the skin does not tear
+          const k = Math.min(1, (along - start) / 0.01);
+          pivot.copy(H).addScaledVector(dir, start).addScaledVector(best, mid + 0.006).addScaledVector(axis, q.clone().sub(H).dot(axis));
+          q.sub(pivot).applyAxisAngle(axis, CURL[j][1] * k).add(pivot);
+          if (nor) nrm.applyAxisAngle(axis, CURL[j][1] * k);
+        }
+        p.copy(q).applyMatrix4(Mi); pos.setXYZ(i, p.x, p.y, p.z);
+        if (nor) { nrm.applyMatrix3(nMi).normalize(); nor.setXYZ(i, nrm.x, nrm.y, nrm.z); }
+      }
+      pos.needsUpdate = true; if (nor) nor.needsUpdate = true;
+      if (!palm[side]) palm[side] = best.clone().transformDirection(toRoot);
+    }
+  });
+}
 
 const q = new THREE.Quaternion(), pq = new THREE.Quaternion(), v = new THREE.Vector3(), v2 = new THREE.Vector3();
 const A = new THREE.Vector3(), E = new THREE.Vector3(), T = new THREE.Vector3(), N = new THREE.Vector3(), P = new THREE.Vector3(), D = new THREE.Vector3();
@@ -63,6 +138,7 @@ export function wearSkin(r, id) {
   for (const l of legs) l.ankle = at[l.names[2]].y - SOLE; // the model's ankle is higher than the figure's
   const mid = at.LeftUpLeg.clone().add(at.RightUpLeg).multiplyScalar(0.5);
   const arms = [['RightArm', 'RightForeArm', 'RightHand'], ['LeftArm', 'LeftForeArm', 'LeftHand']].map(limb);
+  arms.forEach((M, i) => { const n = src.userData.palm?.[i ? 'Left' : 'Right']; M.palm = n ? n.clone().addScaledVector(M.d2, -n.dot(M.d2)).normalize() : null; });
   for (const l of r.legs) l.hip.visible = false;
   r.torso.visible = false; r.arms.out.visible = false;
   r.skinned = { body, B, rest, hipsOff: at.Hips.clone().sub(mid), legs, arms, key: id, R: captureRest(body, B) };
@@ -82,6 +158,17 @@ function point(bone, rest, dirRest, dir) { // the bone points along dir with the
   v2.copy(dirRest).applyQuaternion(bodyQ);
   al.setFromUnitVectors(v2, dir);
   turn(bone, q.copy(al).multiply(bodyQ).multiply(rest));
+}
+
+// The bone points along dir and what was turned towards sideRest in the rest pose is turned towards side
+const palmW = new THREE.Vector3();
+const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), c1 = new THREE.Vector3(), c2 = new THREE.Vector3(), c3 = new THREE.Vector3();
+function lay(bone, rest, dirRest, sideRest, dir, side) {
+  c1.copy(dirRest).applyQuaternion(bodyQ); c2.copy(sideRest).applyQuaternion(bodyQ); c3.crossVectors(c1, c2);
+  m1.makeBasis(c1, c2, c3);
+  c3.crossVectors(dir, side);
+  m2.makeBasis(dir, side, c3).multiply(m1.transpose());
+  turn(bone, q.copy(al.setFromRotationMatrix(m2)).multiply(bodyQ).multiply(rest));
 }
 
 // Shoulder or hip where the model has it, the end at T, the middle joint bent towards E.
@@ -147,6 +234,7 @@ function walkFromClips(r, S, dt) {
     }
   }
   B.Hips.updateWorldMatrix(false, true);
+  keepHead(r, S, dt);
   // the weapon rides on the shoulders of the recorded body
   (B.neck || B.Head).getWorldPosition(neck);
   r.torso.localToWorld(was.copy(S.neckAt));
@@ -154,6 +242,60 @@ function walkFromClips(r, S, dt) {
   r.aim.position.add(neck.sub(was));
   r.aim.updateWorldMatrix(false, true);
   return true;
+}
+
+// The head is hit where the game counts it (BODY in ballistics.js: upright when standing, 1.12 m up when
+// crouched), whatever the recorded cycle does: a sidestep recorded half crouched, a crouch recorded
+// half standing and a jump recorded at its top all had the head a foot away from the place a bullet
+// had to go. The hips move by what is missing and the legs bend or straighten to keep the feet where
+// they were. The correction is eased, so the head still bobs with the steps around the right place.
+const headAt = new THREE.Vector3(), headEnd = new THREE.Vector3(), shiftW = new THREE.Vector3();
+const footAt = [new THREE.Vector3(), new THREE.Vector3()], kneeAt = [new THREE.Vector3(), new THREE.Vector3()], footQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+function keepHead(r, S, dt) {
+  const { B } = S, ck = r.crouchK || 0, air = r.airK || 0;
+  // first the back: from the hips to the neck it leans as far forward as the body the game counts
+  // (a little when standing, a little more when crouched), not as far as the recorded mover leaned
+  const low = B.Spine02 || B.Spine01 || B.Spine, nk = B.neck || B.Head;
+  if (low && nk) {
+    B.Hips.getWorldPosition(A); nk.getWorldPosition(P);
+    N.copy(P).sub(A).normalize();
+    D.set(0, 1, -(0.04 + 0.16 * ck)).normalize().applyQuaternion(r.group.quaternion);
+    const L = S.lean || (S.lean = new THREE.Quaternion());
+    L.slerp(al.setFromUnitVectors(N, D), dt > 0 ? 1 - Math.exp(-7 * dt) : 1);
+    low.parent.getWorldQuaternion(pq);
+    low.quaternion.premultiply(pq).premultiply(L).premultiply(q.copy(pq).invert());
+    low.updateWorldMatrix(false, true);
+  }
+  B.Head.getWorldPosition(headAt);
+  if (B.head_end) headAt.add(B.head_end.getWorldPosition(headEnd)).multiplyScalar(0.5); else headAt.y += 0.13;
+  r.group.worldToLocal(headAt); // x to the soldier's left, y up from the feet, -z the way they face
+  const hs = BODY.stand.head, hc = BODY.crouch.head;
+  const wantY = hs[1] + (hc[1] - hs[1]) * ck - 0.03, wantZ = -(hs[2] + (hc[2] - hs[2]) * ck);
+  const F = S.fit || (S.fit = new THREE.Vector3(-headAt.x, wantY - headAt.y, wantZ - headAt.z));
+  const k = dt > 0 ? 1 - Math.exp(-7 * dt) : 1;
+  F.x += (-headAt.x - F.x) * k; F.y += (wantY - headAt.y - F.y) * k; F.z += (wantZ - headAt.z - F.z) * k;
+  if (F.lengthSq() < 1e-5) return;
+  S.legs.forEach((L, i) => {
+    L.end.getWorldPosition(footAt[i]); L.end.getWorldQuaternion(footQ[i]);
+    // which way the knee points: away from the line from the hip to the ankle, and always somewhat forward
+    L.up.getWorldPosition(A).add(footAt[i]).multiplyScalar(0.5);
+    L.lo.getWorldPosition(kneeAt[i]).sub(A);
+    if (kneeAt[i].lengthSq() > 1e-6) kneeAt[i].normalize();
+    kneeAt[i].add(v.set(0, 0, -0.7).applyQuaternion(r.group.quaternion)).normalize();
+  });
+  r.group.localToWorld(shiftW.copy(F)).sub(r.group.localToWorld(v.set(0, 0, 0)));
+  B.Hips.parent.localToWorld(v.copy(B.Hips.position)).add(shiftW);
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(v));
+  B.Hips.updateWorldMatrix(false, true);
+  S.body.getWorldQuaternion(bodyQ);
+  S.legs.forEach((L, i) => {
+    // off the ground the legs go with the body
+    T.copy(footAt[i]).addScaledVector(shiftW, air);
+    L.up.getWorldPosition(E).add(T).multiplyScalar(0.5).add(kneeAt[i]);
+    reach(L, S.rest);
+    turn(L.end, footQ[i]);
+  });
+  B.Hips.updateWorldMatrix(false, true);
 }
 
 export function driveSkin(r, dt = 0.016) {
@@ -185,8 +327,16 @@ export function driveSkin(r, dt = 0.016) {
     if (!J) return;
     r.aim.localToWorld(E.copy(J[1]));
     r.aim.localToWorld(T.copy(J[2])); r.aim.localToWorld(D.copy(J[2]).add(J[3])); D.sub(T).normalize();
-    T.addScaledVector(D, -0.07); // the wrist sits behind the grip
+    // the palm lies against what the hand holds: the right one against the side of the grip, the left one
+    // under the handguard, a little towards the soldier's own right. The fingers follow the weapon, not the forearm.
+    let palm = null;
+    if (M.palm && !a.free) {
+      D.set(i ? 0.25 : -0.12, i ? 0.1 : 0.45, -1).normalize().transformDirection(r.aim.matrixWorld);
+      palm = palmW.set(i ? 0.45 : -1, i ? 0.9 : 0.1, 0).transformDirection(r.aim.matrixWorld);
+      palm.addScaledVector(D, -palm.dot(D)).normalize();
+      T.addScaledVector(D, -0.055).addScaledVector(palm, -0.038); // the wrist sits behind the grip and off it by the thickness of the palm
+    } else T.addScaledVector(D, -0.07); // the wrist sits behind the grip
     reach(M, rest);
-    point(M.end, rest[M.names[2]], M.d2, D);
+    if (palm) lay(M.end, rest[M.names[2]], M.d2, M.palm, D, palm); else point(M.end, rest[M.names[2]], M.d2, D);
   });
 }
