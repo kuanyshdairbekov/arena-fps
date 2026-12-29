@@ -183,7 +183,6 @@ export async function buildOffice(scene, MAP, { sun, look, horizon, low = false,
   // indoors the ambient light is the lamps' warm white, not the blue of the sky
   scene.traverse((o) => { if (o.isHemisphereLight) { o.color.set(0xfff2e2); o.groundColor.set(0xd2c8ba); o.intensity = 0.8; } });
   scene.environmentIntensity = 0.3;
-  look.uniforms.uLookShade.value.set(0.97, 0.99, 1.04);
   // the haze lies on the streets, not on our floor: the office itself is clear
   look.uniforms.uLookAir.value.set(0.0034, 0.028, 0.9, GROUND);
   const sunAz = Math.atan2(sun.position.z - sun.target.position.z, sun.position.x - sun.target.position.x);

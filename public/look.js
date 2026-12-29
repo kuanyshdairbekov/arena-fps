@@ -4,8 +4,8 @@
 //   and under roofs, and brightened beside sunlit walls. Reflections of the sky fade indoors too.
 // - Air: haze that thickens with distance and thins with height, glowing towards the sun, and
 //   ending in exactly the colour the sky has at the horizon.
-// - Film: one tone curve and colour grade for every quality level, with a soft vignette, and the
-//   eye getting used to the dark indoors.
+// - Film: one tone curve for every quality level and a colour grade that is each map's own
+//   (mood.js), with a soft vignette, and the eye getting used to the dark indoors.
 // - Surface detail: large soft stains so repeated photo textures stop looking tiled, a rim of
 //   skylight on people, sunlight glowing through leaves, moving light patterns under water.
 //
@@ -28,6 +28,7 @@ const U = {
   uLookRes: { value: new THREE.Vector4(1, 1, 1, 1) }, uLookExp: { value: 1 }, uLookTime: { value: 0 },
   uLookTone: { value: new THREE.Vector4(1.1, 0.25, 0.3, 0) }, // saturation, contrast, vignette, unused
   uLookShade: { value: new THREE.Color(1, 1, 1) }, uLookLit: { value: new THREE.Color(1, 1, 1) },
+  uLookTint: { value: new THREE.Color(1, 1, 1) }, uLookFade: { value: new THREE.Color(0, 0, 0) }, // the map's mood (mood.js): white balance, colour in the blacks
   uLookMixA: { value: null }, uLookMixB: { value: null }, // a second picture for the ground and for the walls (setMix)
   uLookMixCfgA: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, uLookMixCfgB: { value: new THREE.Vector4(0.6, 0.3, 1, 0) }, // how much, repeats per metre, brightness
   uLookFar: { value: null }, uLookFarM: { value: new THREE.Matrix4() }, uLookFarCfg: { value: new THREE.Vector4(0, 2048, 0, 0) }, // the whole-map sun shadow (shadows.js)
@@ -47,9 +48,9 @@ vec3 lookHaze(vec3 dir) {
 export const LOOK_SKY_GLSL = HAZE;
 
 const GRADE = /* glsl */`
-uniform float uLookExp; uniform vec4 uLookRes; uniform vec4 uLookTone; uniform vec3 uLookShade; uniform vec3 uLookLit;
+uniform float uLookExp; uniform vec4 uLookRes; uniform vec4 uLookTone; uniform vec3 uLookShade; uniform vec3 uLookLit; uniform vec3 uLookTint; uniform vec3 uLookFade;
 vec3 lookGrade(vec3 c, vec2 uv) {
-  c = ACESFilmicToneMapping(c * uLookExp);
+  c = ACESFilmicToneMapping(c * uLookTint * uLookExp);                // the map's white balance
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c *= mix(uLookShade, uLookLit, smoothstep(0.02, 0.55, l));        // cooler shadows, warmer lights
   l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -58,6 +59,7 @@ vec3 lookGrade(vec3 c, vec2 uv) {
   vec3 s = sqrt(clamp(c, 0.0, 1.0));
   s = mix(s, s * s * (3.0 - 2.0 * s), uLookTone.y);                 // a little more contrast
   c = s * s;
+  c += uLookFade * (1.0 - c) * (1.0 - c);                           // the map's colour in the blacks
   vec2 q = uv - 0.5;
   c *= 1.0 - uLookTone.z * smoothstep(0.12, 0.75, dot(q, q) * 1.6); // darker corners
   // one step of noise hides banding in the sky
@@ -240,7 +242,7 @@ export const LOOK_OUTPUT_SHADER = {
 
 // ---------- set-up ----------
 // Call once, before any material is drawn.
-export function initLook(renderer, { map, low = false, sun, sunColor, horizon, air, tone, shade, lit }) {
+export function initLook(renderer, { map, low = false, sun, sunColor, horizon, air, mood }) {
   LOW_DETAIL = low;
   THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment
     .replace('vec3 CustomToneMapping( vec3 color ) { return color; }', GRADE);
@@ -252,8 +254,14 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
   U.uLookSunCol.value.copy(sunColor);
   U.uLookHaze.value.copy(horizon);
   U.uLookAir.value.set(...air);
-  U.uLookTone.value.set(...tone, 0);
-  U.uLookShade.value.set(...shade); U.uLookLit.value.set(...lit);
+  let gain = 1; // the mood's brightness, on top of what the eye does
+  const setMood = (m) => {
+    U.uLookTone.value.set(...m.tone, 0);
+    U.uLookShade.value.set(...m.shade); U.uLookLit.value.set(...m.lit);
+    U.uLookTint.value.set(...(m.tint || [1, 1, 1])); U.uLookFade.value.set(...(m.fade || [0, 0, 0]));
+    gain = m.expo ?? 1;
+  };
+  setMood(mood);
   const water = map.deco.filter((d) => d.water).slice(0, 4);
   water.forEach((d, i) => { U.uLookWater.value[i].set(d.minX, d.minZ, d.maxX, d.maxZ); U.uLookWaterY.value.setComponent(i, d.y ?? 0); });
 
@@ -262,6 +270,7 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
   let eye = 1.12;
   return {
     uniforms: U,
+    setMood, // the colour grade of the map (mood.js)
     // where the water surface of pool i really is (the map file only says where the pool is)
     // the second picture of the ground ('A') or of the walls ('B'): cfg = [patch threshold (lower = more of it), repeats per metre, brightness, how much the picture breaks up the edge]
     setMix(slot, texture, cfg) { U[`uLookMix${slot}`].value = texture; U[`uLookMixCfg${slot}`].value.set(...cfg); },
@@ -319,8 +328,8 @@ export function initLook(renderer, { map, low = false, sun, sunColor, horizon, a
       U.uLookTime.value = (now / 1000) % 1000;
       const want = 1.12 + 0.7 * (1 - Math.min(1, this.lightAt(camera.position) / 0.6)) ** 1.5;
       eye += (want - eye) * Math.min(1, dt * 1.6);
-      U.uLookExp.value = eye;
+      U.uLookExp.value = eye * gain;
     },
-    get exposure() { return eye; }, set exposure(v) { eye = v; U.uLookExp.value = v; },
+    get exposure() { return eye; }, set exposure(v) { eye = v; U.uLookExp.value = v * gain; },
   };
 }

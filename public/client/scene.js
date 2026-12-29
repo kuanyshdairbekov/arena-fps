@@ -10,6 +10,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SOLDIER } from '../models.js';
 import { initLook, LOOK_SKY_GLSL, LOOK_OUTPUT_SHADER } from '../look.js';
+import { moodOf } from '../mood.js';
 import { sunPosition } from '../light/sun.js';
 import { SKY_PHOTO, skyHaze, photoSkyMaterial } from '../sky-photo.js';
 import { initSunShadow } from '../shadows.js';
@@ -73,8 +74,7 @@ const gfx = initLook(renderer, {
   horizon: new THREE.Color(HORIZON),
   // haze: thickness per metre, how fast it thins with height, glow towards the sun, ground level
   air: LIGHT.air ?? (DESERT_LOOK ? [0.006, 0.07, 0.9, -4] : [0.0042, 0.06, 0.9, 0]),
-  tone: LIGHT.tone ?? (DESERT_LOOK ? [1.28, 0.3, 0.34] : [1.32, 0.3, 0.34]), // saturation, contrast, vignette
-  shade: [0.9, 0.98, 1.12], lit: [1.06, 1.0, 0.92], // cool shadows, warm lights
+  mood: moodOf(MAP.id), // the map's own colour grade (mood.js)
 });
 SOLDIER.userData.look = 'rim';
 // The sun's shadow map follows the player instead of covering the whole map: the same number of

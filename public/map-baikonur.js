@@ -249,7 +249,7 @@ export const BAIKONUR = {
   groundKind: 'sand',
   sunHeight: 0.3,            // soon after sunrise: a low sun and long shadows
   // the map's own light (client/scene.js): a peach horizon under a cool sky
-  light: { horizon: 0xf3cfb2, skyTop: 0x4676b6, sun: 0xffb884, sunPower: 4.4, sunColor: 0xffa860, hemi: [0xcfdcf5, 0x9c866a, 0.52], air: [0.0052, 0.07, 1.0, -4], tone: [1.26, 0.3, 0.34] },
+  light: { horizon: 0xf3cfb2, skyTop: 0x4676b6, sun: 0xffb884, sunPower: 4.4, sunColor: 0xffa860, hemi: [0xcfdcf5, 0x9c866a, 0.52], air: [0.0052, 0.07, 1.0, -4] },
   // its surfaces (photo.js): the usual names stand for what a launch site is made of
   photo: {
     kinds: { sand: 'hf_steppe', paving: 'hf_slabs', stone: 'hf_concrete', brick: 'hf_fence', metal: 'hf_steel', crate: 'hf_crate', sandbag: 'hf_sandbags', planks: 'weathered_planks', plaster: 'white_plaster_rough_01' },

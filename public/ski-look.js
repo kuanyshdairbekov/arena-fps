@@ -420,8 +420,6 @@ export async function buildSki(scene, MAP, { sun, look, low = false, touch = fal
   scene.environmentIntensity = 0.22;
   const U = look.uniforms, sky = scene.userData.sky?.material.uniforms;
   U.uLookSunCol.value.set(0.7, 0.62, 0.75);
-  U.uLookTone.value.set(1.12, 0.3, 0.4, 0);
-  U.uLookShade.value.set(0.84, 0.94, 1.2); U.uLookLit.value.set(1.03, 1.0, 0.96);
   const haze = new THREE.Color();
   const weather = (k, indoors = 0) => {
     haze.copy(CLEAR).lerp(STORM, k);

@@ -67,7 +67,6 @@ export async function buildMetro(scene, MAP, { sun, look, low = false, mat, scal
   if (scene.userData.sky) scene.userData.sky.visible = false;
   look.uniforms.uLookHaze.value.set(0x0b0a09);
   look.uniforms.uLookAir.value.set(0.0028, 0, 0, 0);
-  look.uniforms.uLookShade.value.set(0.96, 0.98, 1.05); look.uniforms.uLookLit.value.set(1.05, 1.0, 0.93);
 
   // ---------- vaults over the hall ----------
   const SPRING = TOP - 1.7, BEAM = SPRING - 0.4;

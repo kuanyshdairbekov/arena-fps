@@ -226,7 +226,7 @@ export const RANGE = {
   steps: 'stone',
   groundKind: 'sand',
   sunHeight: 0.62,
-  light: { horizon: 0xdfd8c4, skyTop: 0x3f7ac4, sun: 0xfff0d2, sunPower: 4.6, sunColor: 0xfff0d6, hemi: [0xd6e2f5, 0xa08e6c, 0.6], air: [0.0034, 0.05, 1.0, -4], tone: [1.2, 0.3, 0.34] },
+  light: { horizon: 0xdfd8c4, skyTop: 0x3f7ac4, sun: 0xfff0d2, sunPower: 4.6, sunColor: 0xfff0d6, hemi: [0xd6e2f5, 0xa08e6c, 0.6], air: [0.0034, 0.05, 1.0, -4] },
   // the same surfaces as Baikonur: both are army sites in the same steppe
   photo: {
     kinds: { sand: 'hf_steppe', paving: 'hf_slabs', stone: 'hf_concrete', brick: 'hf_fence', metal: 'hf_steel', crate: 'hf_crate', sandbag: 'hf_sandbags', planks: 'weathered_planks', plaster: 'white_plaster_rough_01' },
