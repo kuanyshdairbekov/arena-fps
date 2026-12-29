@@ -272,9 +272,11 @@ export const COOP = { x0: -39.6, x1: -34.6, z0: 15, z1: 21, wall: 2.5, eave: 2.8
     const top = COOP.eave + 0.4 * Math.min(i, n - 1 - i);
     box(x0 - O + i * w, x0 - O + (i + 1) * w, H, top, z0 - O, z1 + O, C.roof).hidden = true;
   }
-  planks(box(-39.1, -35.1, 2.55, 2.7, z1 + O, z1 + O + 1.2, plank));   // the porch roof over the door: half a metre below the second roof strip, a step up
+  // the porch roof over the door: half a metre below the second roof strip, a step up. It reaches 2 m out, so the
+  // running jump from the brick wall lands on it with the slowest gun in hand too (3.9 m/s with the sniper rifle)
+  planks(box(-39.1, -35.1, 2.55, 2.7, z1 + O, z1 + O + 2, plank));
   planks(box(x0 + t, x0 + t + 0.7, 0, 0.9, z0 + 0.6, z0 + 3.6, plank)); // nesting boxes along the back wall
-  for (const x of [-38.95, -35.25]) planks(cbox(x, z1 + O + 1.1, 0.14, 0.14, 2.55, 0, plank)); // the porch posts
+  for (const x of [-38.95, -35.25]) planks(cbox(x, z1 + O + 1.9, 0.14, 0.14, 2.55, 0, plank)); // the porch posts
   box(-37.35, -36.85, 0, 2.2, 25.4, 30, C.fence);                       // the brick wall, from the street fence
   box(-36.85, -35.85, 0, 1.1, 25.9, 28.9, C.hedge);                       // the clipped hedge beside it
   deco.push({ minX: x0 + t, maxX: x1 - t, minZ: z0 + t, maxZ: z1 - t, color: 0xb59a62, kind: 'planks', y: 0.008 });
@@ -523,7 +525,10 @@ export const PLAYER = {
   height: 1.8,
   eye: 1.6,
   maxHp: 100,
-  speed: 6,
+  // metres a second before the weapon in hand and the pace are counted in (physics.js PACE): a run with a
+  // pistol is 5.2 m/s, with the rifle 4.5, with the sniper rifle 3.9. It was 6 (7.2 with a pistol), half
+  // as fast again as in CS2: a runner crossed a sniper's scope in under a second and nobody could hit one.
+  speed: 4.3,
 };
 
 // Heights the bots aim at. What a bullet hits is the body zones in ballistics.js.
@@ -575,7 +580,7 @@ export const WEAPONS = {
   knife: {
     slot: 3, name: 'Нож', short: 'K', type: 'melee',
     // the quick slash (the fire button) and the slow thrust (the aim button); in the back either one kills (knife.js)
-    dmg: 45, heavyDmg: 60, fireMs: 420, heavyMs: 1000, speedMul: 1.15,
+    dmg: 45, heavyDmg: 60, fireMs: 420, heavyMs: 1000, speedMul: 1.08,
     // the blade connects this long after the swing starts; a slash sweeps wide, a thrust reaches further
     hitMs: 140, heavyHitMs: 250, range: 2.1, heavyRange: 2.5, cone: 0.62, heavyCone: 0.88,
   },
@@ -588,7 +593,7 @@ export const WEAPONS = {
   },
   grenade: {
     slot: 4, name: 'Граната', short: 'G', type: 'nade',
-    count: 2, max: 3, fireMs: 900, throwSpeed: 18, fuseMs: 2200, radius: 7, dmg: 110, speedMul: 1.05,
+    count: 2, max: 3, fireMs: 900, throwSpeed: 18, fuseMs: 2200, radius: 7, dmg: 110, speedMul: 1.02,
   },
 };
 // «Гонка вооружений»: the weapons in the order they are earned. Every step takes `kills` kills,

@@ -5,6 +5,7 @@
 // meshes are hidden. If a file is missing the built-in figure simply stays.
 import { captureRest, applyReact, locoReady, applyLoco } from './soldier-anim.js';
 import * as THREE from 'three';
+import { BODY } from './ballistics.js';
 
 const SOLE = 0.047; // height of the built-in figure's ankle (gait.js)
 const models = new Map(), loading = new Map();
@@ -147,6 +148,7 @@ function walkFromClips(r, S, dt) {
     }
   }
   B.Hips.updateWorldMatrix(false, true);
+  keepHead(r, S, dt);
   // the weapon rides on the shoulders of the recorded body
   (B.neck || B.Head).getWorldPosition(neck);
   r.torso.localToWorld(was.copy(S.neckAt));
@@ -154,6 +156,60 @@ function walkFromClips(r, S, dt) {
   r.aim.position.add(neck.sub(was));
   r.aim.updateWorldMatrix(false, true);
   return true;
+}
+
+// The head is hit where the game counts it (BODY in ballistics.js: upright when standing, 1.12 m up when
+// crouched), whatever the recorded cycle does: a sidestep recorded half crouched, a crouch recorded
+// half standing and a jump recorded at its top all had the head a foot away from the place a bullet
+// had to go. The hips move by what is missing and the legs bend or straighten to keep the feet where
+// they were. The correction is eased, so the head still bobs with the steps around the right place.
+const headAt = new THREE.Vector3(), headEnd = new THREE.Vector3(), shiftW = new THREE.Vector3();
+const footAt = [new THREE.Vector3(), new THREE.Vector3()], kneeAt = [new THREE.Vector3(), new THREE.Vector3()], footQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+function keepHead(r, S, dt) {
+  const { B } = S, ck = r.crouchK || 0, air = r.airK || 0;
+  // first the back: from the hips to the neck it leans as far forward as the body the game counts
+  // (a little when standing, a little more when crouched), not as far as the recorded mover leaned
+  const low = B.Spine02 || B.Spine01 || B.Spine, nk = B.neck || B.Head;
+  if (low && nk) {
+    B.Hips.getWorldPosition(A); nk.getWorldPosition(P);
+    N.copy(P).sub(A).normalize();
+    D.set(0, 1, -(0.04 + 0.16 * ck)).normalize().applyQuaternion(r.group.quaternion);
+    const L = S.lean || (S.lean = new THREE.Quaternion());
+    L.slerp(al.setFromUnitVectors(N, D), dt > 0 ? 1 - Math.exp(-7 * dt) : 1);
+    low.parent.getWorldQuaternion(pq);
+    low.quaternion.premultiply(pq).premultiply(L).premultiply(q.copy(pq).invert());
+    low.updateWorldMatrix(false, true);
+  }
+  B.Head.getWorldPosition(headAt);
+  if (B.head_end) headAt.add(B.head_end.getWorldPosition(headEnd)).multiplyScalar(0.5); else headAt.y += 0.13;
+  r.group.worldToLocal(headAt); // x to the soldier's left, y up from the feet, -z the way they face
+  const hs = BODY.stand.head, hc = BODY.crouch.head;
+  const wantY = hs[1] + (hc[1] - hs[1]) * ck - 0.03, wantZ = -(hs[2] + (hc[2] - hs[2]) * ck);
+  const F = S.fit || (S.fit = new THREE.Vector3(-headAt.x, wantY - headAt.y, wantZ - headAt.z));
+  const k = dt > 0 ? 1 - Math.exp(-7 * dt) : 1;
+  F.x += (-headAt.x - F.x) * k; F.y += (wantY - headAt.y - F.y) * k; F.z += (wantZ - headAt.z - F.z) * k;
+  if (F.lengthSq() < 1e-5) return;
+  S.legs.forEach((L, i) => {
+    L.end.getWorldPosition(footAt[i]); L.end.getWorldQuaternion(footQ[i]);
+    // which way the knee points: away from the line from the hip to the ankle, and always somewhat forward
+    L.up.getWorldPosition(A).add(footAt[i]).multiplyScalar(0.5);
+    L.lo.getWorldPosition(kneeAt[i]).sub(A);
+    if (kneeAt[i].lengthSq() > 1e-6) kneeAt[i].normalize();
+    kneeAt[i].add(v.set(0, 0, -0.7).applyQuaternion(r.group.quaternion)).normalize();
+  });
+  r.group.localToWorld(shiftW.copy(F)).sub(r.group.localToWorld(v.set(0, 0, 0)));
+  B.Hips.parent.localToWorld(v.copy(B.Hips.position)).add(shiftW);
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(v));
+  B.Hips.updateWorldMatrix(false, true);
+  S.body.getWorldQuaternion(bodyQ);
+  S.legs.forEach((L, i) => {
+    // off the ground the legs go with the body
+    T.copy(footAt[i]).addScaledVector(shiftW, air);
+    L.up.getWorldPosition(E).add(T).multiplyScalar(0.5).add(kneeAt[i]);
+    reach(L, S.rest);
+    turn(L.end, footQ[i]);
+  });
+  B.Hips.updateWorldMatrix(false, true);
 }
 
 export function driveSkin(r, dt = 0.016) {

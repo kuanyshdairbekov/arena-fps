@@ -89,7 +89,7 @@ test('bots of my side stand, follow, defend and run ahead when told; the other s
   await sleep(700);
   me.say({ t: 'radio', c: 'follow' });
   assert.equal(me.last('order').c, 'follow');
-  for (let i = 0; i < 24 && !bots(me, 0).every((b) => dist(b.p, far) < 6.5); i++) await sleep(500);
+  for (let i = 0; i < 36 && !bots(me, 0).every((b) => dist(b.p, far) < 6.5); i++) await sleep(500);
   for (const b of bots(me, 0)) assert.ok(dist(b.p, far) < 6.5, `bot ${b.id} did not come: ${dist(b.p, far).toFixed(1)} m away`);
 
   // defend: places around the spot, and they stay there

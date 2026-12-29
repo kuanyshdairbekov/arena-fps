@@ -4,7 +4,7 @@
 // The server decides every shot with this; the client runs the same code to draw its own
 // tracers and to move the view, so what you see is what the server counts.
 
-import { WEAPONS } from './map.js';
+import { WEAPONS, PLAYER } from './map.js';
 
 // ---------- heat: how far into a spray the gun is ----------
 // Each shot adds 1. After a short hold the gun settles again. Recoil and bloom both read from it.
@@ -37,7 +37,7 @@ export function punchOf(def, heat, { ads = false, crouch = false } = {}) {
 export const AIR_SPREAD = 0.13;
 // Half-angle of the cone the bullet may leave in. st: { ads, speed (m/s over the ground), air, crouch, heat }
 export function coneOf(def, st) {
-  const move = st.speed > 0.8 ? Math.min(1.5, st.speed / 6) : 0;
+  const move = st.speed > 0.8 ? Math.min(1.5, st.speed / PLAYER.speed) : 0;
   let c = (st.ads ? def.adsSpread : def.spread) + def.moveSpread * move + (st.air ? (def.airSpread ?? AIR_SPREAD) : 0) + (def.bloom || 0) * Math.max(0, Math.min(st.heat || 0, 12) - (def.bloomFrom || 0));
   if (st.crouch && !st.air) c *= 0.6;
   return c;

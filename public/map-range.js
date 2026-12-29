@@ -205,10 +205,10 @@ const targets = [
   // lane 1
   stand(-27, -1), stand(-21, -7), stand(-25, -13, { crouch: true }), walk(-29, -17, -10, 2.2),
   // lane 2
-  stand(-11, -20), stand(-4, -35), stand(-9, -50), walk(-13, -1, -27, 3), walk(-13, -1, -42, 5.6, { wait: 300 }),
+  stand(-11, -20), stand(-4, -35), stand(-9, -50), walk(-13, -1, -27, 3), walk(-13, -1, -42, 4.4, { wait: 300 }),
   // lane 3
   stand(8, -45), stand(16, -65), stand(10, -85), stand(22, -75, { crouch: true }),
-  walk(4.4, 26.6, -58, 7.4, { face: 'move', wait: 1500 }),
+  walk(4.4, 26.6, -58, 5.4, { face: 'move', wait: 1500 }),
   walk(22.5, 25.4, -88, 3, { wait: 2500 }),
   // the pit: four close together, one beside the truck
   stand(-38, -16), stand(-39.6, -17.6), stand(-36.4, -17.6), stand(-38, -19.6, { crouch: true }), stand(-34.6, -37.2),

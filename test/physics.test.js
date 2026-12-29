@@ -24,7 +24,7 @@ test('running gets up to speed and no faster', () => {
   assert.ok(s.vel.x > 0 && s.vel.x < PLAYER.speed, 'a person needs a moment to get going');
   run(s, { wx: 1, speed: PLAYER.speed }, 3, [GROUND]);
   assert.ok(Math.abs(s.vel.x - PLAYER.speed) < 0.01);
-  assert.ok(s.pos.x > 15 && s.pos.x <= PLAYER.speed * 3.1 + 1e-9);
+  assert.ok(s.pos.x > PLAYER.speed * 2.5 && s.pos.x <= PLAYER.speed * 3.1 + 1e-9);
   run(s, {}, 1, [GROUND]);
   assert.ok(Math.abs(s.vel.x) < 0.01, 'and stops when the keys are let go');
 });
@@ -169,5 +169,19 @@ test('pace: a run is heard, the walk and the crouch are silent, with any weapon'
     assert.equal(loud(base * PACE.walk * 1.1, id), false, `${id}: walking`);
     assert.equal(loud(base * PACE.run, id, true), false, `${id}: crouched`);
     assert.equal(loud(0, id), false, `${id}: standing`);
+  }
+});
+
+test('a jump under a ceiling made of two boxes ends under the lower one, not inside it', () => {
+  const roof = [{ minX: -5, maxX: 5, minY: 3, maxY: 3.2, minZ: -5, maxZ: 5 }, { minX: -5, maxX: 5, minY: 2.94, maxY: 3, minZ: -5, maxZ: 5 }];
+  const counter = { minX: -5, maxX: 5, minY: 0, maxY: 0.95, minZ: -5, maxZ: 5 };
+  for (const hz of [30, 60, 144]) {
+    const s = man(); s.pos.y = 0.95;
+    stepPlayer(s, { wx: 0, wz: 0, speed: 0, jump: true }, 1 / hz, [...roof, counter, GROUND]);
+    for (let i = 0; i < hz; i++) {
+      stepPlayer(s, { wx: 0, wz: 0, speed: 0 }, 1 / hz, [...roof, counter, GROUND]);
+      assert.ok(s.pos.y + PLAYER.height <= 2.94, `${hz} Hz: the head is at ${(s.pos.y + PLAYER.height).toFixed(3)}`);
+      assert.ok(Math.abs(s.pos.x) < 1e-9 && Math.abs(s.pos.z) < 1e-9, 'and nobody is thrown sideways');
+    }
   }
 });
