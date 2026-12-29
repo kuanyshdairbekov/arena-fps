@@ -7,7 +7,7 @@ import { IS_TOUCH } from '../touch.js';
 import { remoteGun, dressGun } from '../models.js';
 import { SKINNED, unpackWeaponSkins, packWeaponSkins } from '../weapon-skins.js';
 import { initGait, animatePerson, animateDeath, resetDeath } from '../gait.js';
-import { loadSoldiers, needSoldier, wearSkin, driveSkin } from '../soldier-skin.js';
+import { loadSoldiers, needSoldier, wearSkin, driveSkin, setFloor } from '../soldier-skin.js';
 import { SKIN, skinFor } from '../skins.js';
 import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, tickReact } from '../soldier-anim.js';
 import { loadRagdoll, ragdollReady, trackRagdoll, startRagdoll, endRagdoll } from '../ragdoll.js';
@@ -88,6 +88,9 @@ function makeRemote(id, name, isBot, ch, team, lookId = id) {
   remotes.set(id, r);
   return r;
 }
+// the floor under a foot, for stairs and kerbs: looked for from knee height down to a step below
+const down = [0, -1, 0];
+setFloor((x, y, z) => { const t = traceWorld(solids, [x, y + 0.55, z], down, 1.1, 0).t; return t < 1.1 ? y + 0.55 - t : y; });
 // Walk cycle, crouch pose, knife strikes and death fall. Returns true when a foot lands.
 function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
   const S = r.skinned;

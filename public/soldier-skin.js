@@ -251,6 +251,9 @@ function walkFromClips(r, S, dt) {
 // they were. The correction is eased, so the head still bobs with the steps around the right place.
 const headAt = new THREE.Vector3(), headEnd = new THREE.Vector3(), shiftW = new THREE.Vector3();
 const footAt = [new THREE.Vector3(), new THREE.Vector3()], kneeAt = [new THREE.Vector3(), new THREE.Vector3()], footQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+// The game tells where the floor is: (x, y, z) => height of the floor under that point, looked for near y.
+let floorAt = null;
+export const setFloor = (f) => { floorAt = f; };
 function keepHead(r, S, dt) {
   const { B } = S, ck = r.crouchK || 0, air = r.airK || 0;
   // first the back: from the hips to the neck it leans as far forward as the body the game counts
@@ -274,7 +277,21 @@ function keepHead(r, S, dt) {
   const F = S.fit || (S.fit = new THREE.Vector3(-headAt.x, wantY - headAt.y, wantZ - headAt.z));
   const k = dt > 0 ? 1 - Math.exp(-7 * dt) : 1;
   F.x += (-headAt.x - F.x) * k; F.y += (wantY - headAt.y - F.y) * k; F.z += (wantZ - headAt.z - F.z) * k;
-  if (F.lengthSq() < 1e-5) return;
+  // each foot stands on the floor that is under it: on stairs one foot is a step above or below the other
+  const St = S.step || (S.step = [0, 0]), gy = r.group.position.y;
+  let drop = 0;
+  S.legs.forEach((L, i) => {
+    let g = 0;
+    if (floorAt && air < 0.5) {
+      L.end.getWorldPosition(A);
+      g = Math.max(-0.45, Math.min(0.45, floorAt(A.x, gy, A.z) - gy)) * (1 - air);
+    }
+    St[i] += (g - St[i]) * (dt > 0 ? 1 - Math.exp(-16 * dt) : 1);
+    if (Math.abs(St[i]) < 0.004 && !g) St[i] = 0;
+    drop = Math.min(drop, St[i]);
+  });
+  drop = Math.max(-0.2, drop * 0.75); // the hips come down so that the lower foot can reach its step
+  if (F.lengthSq() < 1e-5 && !St[0] && !St[1]) return;
   S.legs.forEach((L, i) => {
     L.end.getWorldPosition(footAt[i]); L.end.getWorldQuaternion(footQ[i]);
     // which way the knee points: away from the line from the hip to the ankle, and always somewhat forward
@@ -284,6 +301,7 @@ function keepHead(r, S, dt) {
     kneeAt[i].add(v.set(0, 0, -0.7).applyQuaternion(r.group.quaternion)).normalize();
   });
   r.group.localToWorld(shiftW.copy(F)).sub(r.group.localToWorld(v.set(0, 0, 0)));
+  shiftW.y += drop;
   B.Hips.parent.localToWorld(v.copy(B.Hips.position)).add(shiftW);
   B.Hips.position.copy(B.Hips.parent.worldToLocal(v));
   B.Hips.updateWorldMatrix(false, true);
@@ -291,6 +309,12 @@ function keepHead(r, S, dt) {
   S.legs.forEach((L, i) => {
     // off the ground the legs go with the body
     T.copy(footAt[i]).addScaledVector(shiftW, air);
+    T.y += St[i];
+    if (St[i]) { // a leg is never stretched to reach a low step: the foot stays as low as the leg allows
+      L.up.getWorldPosition(A);
+      const far = A.distanceTo(T), most = (L.l1 + L.l2) * 0.99;
+      if (far > most) T.sub(A).multiplyScalar(most / far).add(A);
+    }
     L.up.getWorldPosition(E).add(T).multiplyScalar(0.5).add(kneeAt[i]);
     reach(L, S.rest);
     turn(L.end, footQ[i]);

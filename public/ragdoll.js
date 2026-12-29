@@ -35,7 +35,7 @@ const LIMITS = {
   Spine01: [[-0.8, 0.35], [-0.4, 0.4], [-0.3, 0.3]],
   Head: [[-0.6, 0.5], [-0.7, 0.7], [-0.35, 0.35]],
   Arm: [[-1.5, 1.5], [-1.4, 1.4], [-1.4, 1.4]],
-  UpLeg: [[-0.4, 1.5], [-0.3, 0.3], [-0.5, 0.5]],
+  UpLeg: [[-0.9, 2.2], [-0.5, 0.5], [-0.7, 0.7]], // wide enough for a crouch or a lunge: the body goes limp in the pose it died in
 };
 // Zone of the killing hit -> the part that takes the push
 const ZONE_PART = { head: 'Head', chest: 'Spine01', stomach: 'Hips', arm: 'RightArm', leg: 'LeftUpLeg' };
@@ -101,13 +101,24 @@ export function startRagdoll(S, rig, push) {
   // the model's rest pose, seen in the rig's frame
   const C = rig.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(S.body.getWorldQuaternion(new THREE.Quaternion()));
   const parts = {}, list = [];
+  // A body that dies crouched or kneeling has a shin or a knee on the floor. Its parts must start clear of
+  // the floor, or the engine throws the body up to push them out: the whole body starts that much higher.
+  let lift = 0;
+  for (const [bone, end, radius] of PARTS) for (const n of [bone, end]) {
+    if (!B[n]) continue;
+    B[n].getWorldPosition(v);
+    const hit = world.castRay(new RAPIER.Ray({ x: v.x, y: v.y + 0.5, z: v.z }, { x: 0, y: -1, z: 0 }), 0.5 + radius + 0.02, true, undefined, 0x00010001);
+    if (hit) lift = Math.max(lift, radius + 0.02 - ((hit.timeOfImpact ?? hit.toi) - 0.5));
+  }
+  lift = Math.min(0.25, lift);
   const group = 0x00020001; // parts touch the world and not each other
   for (const [bone, end, radius, mass, parent] of PARTS) {
     const restQ = C.clone().multiply(S.R.world[bone]);
     const pos = B[bone].getWorldPosition(new THREE.Vector3());
     const rot = B[bone].getWorldQuaternion(new THREE.Quaternion()).multiply(restQ.clone().invert()).normalize();
     const vel = (S.ragTrack && S.ragTrack.v[bone]) || v.set(0, 0, 0);
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation(rot)
+    if (vel.y > 0.3) vel.y = 0.3; // a dead body is not carried upwards by the first jerk of the recorded fall
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y + lift, pos.z).setRotation(rot)
       .setLinvel(vel.x, vel.y, vel.z).setLinearDamping(0.15).setAngularDamping(1.6).setCcdEnabled(true));
     // the capsule runs from this bone to the next one, in the part's own frame
     const inv = rot.clone().invert();
