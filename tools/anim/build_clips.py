@@ -79,7 +79,12 @@ for name, path in pairs:
                 'parent': [names.index(nodes[parent[i]]['name']) if nodes[parent[i]]['name'] in names else -1 for i in joints],
                 'rest': [[round(x, 5) for x in nodes[i].get('rotation', [0, 0, 0, 1])] for i in joints],
                 'hips': [round(x, 4) for x in nodes[joints[names.index('Hips')]]['translation']], 'clips': {}}
+    if names != pack['bones'] and set(pack['bones']) <= set(names):
+        # a later version of the rigging service adds end bones (hands, toes): they are left out
+        joints = [joints[names.index(n)] for n in pack['bones']]; names = list(pack['bones'])
     assert names == pack['bones'], f'{path}: different skeleton'
+    drift = max(abs(abs(sum(x * y for x, y in zip(nodes[i].get('rotation', [0, 0, 0, 1]), pack['rest'][b]))) - 1) for b, i in enumerate(joints))
+    if drift > 0.03: print(f'  note: {path}: its rest pose differs from the first clip by {drift:.3f}')
     an = j['animations'][0]
     rot, hip, end = {}, None, 0
     for ch in an['channels']:
@@ -93,7 +98,11 @@ for name, path in pairs:
     q = np.empty((len(t), len(names), 4), np.float32)
     for b, nm in enumerate(names):
         q[:, b] = sample(*rot[nm], t, True) if nm in rot else np.array(pack['rest'][b], np.float32)
-    h = sample(*hip, t, False) if hip else np.tile(np.array(pack['hips'], np.float32), (len(t), 1))
+    top = parent[joints[names.index('Hips')]]
+    while top in parent and 'scale' not in nodes[top]: top = parent[top]
+    if hip:  # the service has written some clips in centimetres and later ones in metres: all go to the first clip's unit
+        h = sample(*hip, t, False) * (nodes[top].get('scale', [1])[0] / pack['unit'])
+    else: h = np.tile(np.array(pack['hips'], np.float32), (len(t), 1))
     kind = ''
     if ':' in name:
         # walk:name   one walk or run cycle on the spot: starts with the left foot furthest forward, CYCLE frames
@@ -101,7 +110,7 @@ for name, path in pairs:
         # loop:name   any other loop (standing): the end is eased into the start
         # pose:name@f one frame held (the middle of a jump), f from 0 to 1 through the clip
         kind, name = name.split(':')
-        offs = [np.array(nodes[i].get('translation', [0, 0, 0]), np.float32) for i in joints]
+        offs = [np.array(nodes[i].get('translation', [0, 0, 0]), np.float32) * (nodes[top].get('scale', [1])[0] / pack['unit']) for i in joints]
         if kind == 'pose':
             name, at = name.split('@'); f = int(round(float(at) * (len(t) - 1)))
             q, h = q[[f, f]], h[[f, f]]
