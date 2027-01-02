@@ -22,6 +22,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('src'); ap.add_argument('out')
 ap.add_argument('--tris', type=int, default=9000)
 ap.add_argument('--tex', type=int, default=1024, help='colour texture; relief and roughness get half of it')
+ap.add_argument('--ntex', type=int, default=0, help='relief and roughness pictures; 0 = half of --tex')
 ap.add_argument('--rough', type=float, default=0.35, help='lifts the roughness: generated finishes are too glossy')
 ap.add_argument('--low', type=float, default=0.4, help='share of the triangles kept in <name>-low.glb')
 ap.add_argument('--hips', type=float, default=0.9)
@@ -63,7 +64,7 @@ bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); 
 bpy.ops.mesh.remove_doubles(threshold=1e-5) # welded seams do not tear when the mesh is simplified
 bpy.ops.object.mode_set(mode='OBJECT')
 for im in bpy.data.images:
-    size = a.tex if im.name.startswith('Color') else a.tex // 2
+    size = a.tex if im.name.startswith('Color') else (a.ntex or a.tex // 2)
     if im.size[0] > size: im.scale(size, size)
     if im.name.startswith('ORM') and a.rough:
         px = np.empty(im.size[0] * im.size[1] * 4, 'f'); im.pixels.foreach_get(px); px = px.reshape(-1, 4)
