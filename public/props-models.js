@@ -3,7 +3,7 @@
 // already there as invisible boxes.
 import * as THREE from 'three';
 
-export async function loadModelProps(scene, models, { low = false } = {}) {
+export async function loadModelProps(scene, models, { low = false, lowFiles = low } = {}) {
   if (!models?.length) return;
   let loader;
   try {
@@ -14,7 +14,7 @@ export async function loadModelProps(scene, models, { low = false } = {}) {
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
   await Promise.all([...byName].map(async ([name, list]) => {
     try {
-      const { scene: file } = await loader.loadAsync(`/models/props/${name}${low ? '-low' : ''}.glb`);
+      const { scene: file } = await loader.loadAsync(`/models/props/${name}${lowFiles ? '-low' : ''}.glb`);
       const src = file.getObjectByName('prop');
       if (!src?.isMesh) throw new Error(`${name}.glb: no mesh prop`);
       const geo = src.geometry, mat = src.material;

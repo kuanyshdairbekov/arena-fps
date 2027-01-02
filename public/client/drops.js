@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { remoteGun, nadeMesh } from '../models.js';
 import { scene } from './scene.js';
-import { auraTex } from './remotes.js';
+import { auraTex, fallen } from './remotes.js';
 
 const drops = new Map(); // server id -> group
 const box = new THREE.Box3(), mid = new THREE.Vector3();
@@ -29,6 +29,9 @@ function setDrop(m) {
       box.setFromObject(flat); box.getCenter(mid);
       flat.position.set(-mid.x, 0.02 - box.min.y, -mid.z);
       g.add(flat);
+      g.userData = { w: m.w, flat, gun, born: performance.now(), taken: false, laid: null };
+      const o = old && old.userData.w === m.w && old.userData.laid;
+      if (o) { g.userData.laid = o; g.userData.taken = true; flat.visible = false; g.add(o); } // the heap changed (a grenade was taken): the gun stays where it fell
     }
   }
   if (m.n) {
@@ -50,6 +53,31 @@ function onDrop(m) {
   else if (m.x) removeDrop(m.i);
   else setDrop(m);
 }
+// The weapon falling out of a dead soldier's hands is this heap's gun (see `fallen` in remotes.js)
+const lm = new THREE.Matrix4();
+fallen.claim = (pos, w) => {
+  for (const [i, g] of drops) {
+    const u = g.userData;
+    if (!u || u.w !== w || u.taken || performance.now() - u.born > 2500) continue;
+    if (Math.hypot(g.position.x - pos.x, g.position.z - pos.z) > 1.6 || Math.abs(g.position.y - pos.y) > 2.5) continue;
+    u.taken = true; u.flat.visible = false;
+    const alive = () => drops.get(i) === g;
+    return {
+      alive,
+      free() { if (alive() && !u.laid) { u.taken = false; u.flat.visible = true; } },
+      land(obj) { // the heap's gun lies where the fallen one stopped, if that is within reach of the heap
+        if (!alive() || u.laid) return;
+        obj.updateWorldMatrix(true, false); g.updateWorldMatrix(true, false);
+        lm.copy(g.matrixWorld).invert().multiply(obj.matrixWorld);
+        const far = Math.hypot(lm.elements[12], lm.elements[14]) > 1.6 || Math.abs(lm.elements[13]) > 1.6; // fell off a roof: the heap shows its own gun
+        if (far) { u.flat.visible = true; return; }
+        g.add(u.gun); lm.decompose(u.gun.position, u.gun.quaternion, u.gun.scale);
+        u.laid = u.gun;
+      },
+    };
+  }
+  return null;
+};
 // The whole floor at once, for somebody who has just come in
 function syncDrops(list) { clearDrops(); for (const m of list || []) setDrop(m); }
 
