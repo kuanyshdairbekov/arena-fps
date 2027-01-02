@@ -9,11 +9,11 @@ import { BODY } from './ballistics.js';
 
 const SOLE = 0.047; // height of the built-in figure's ankle (gait.js)
 const models = new Map(), loading = new Map();
-let cloneSkinned = null, loader = null, lowFiles = false;
+let cloneSkinned = null, loader = null, lowFiles = false, shadowsOn = true;
 
 // Gets the loader ready and fetches the characters named (the rest arrive when someone wears them)
-export async function loadSoldiers({ low = false, ids = [] } = {}) {
-  lowFiles = low;
+export async function loadSoldiers({ low = false, shadows = !low, ids = [] } = {}) {
+  lowFiles = low; shadowsOn = shadows;
   try {
     const [assets, utils] = await Promise.all([import('./assets.js'), import('three/addons/utils/SkeletonUtils.js')]);
     loader = await assets.glbLoader(); cloneSkinned = utils.clone;
@@ -24,7 +24,7 @@ export async function loadSoldiers({ low = false, ids = [] } = {}) {
 export function needSoldier(id) {
   if (!loader || models.has(id)) return Promise.resolve();
   if (!loading.has(id)) loading.set(id, loader.loadAsync(`/models/soldiers/${id}${lowFiles ? '-low' : ''}.glb`).then(({ scene }) => {
-    scene.traverse((o) => { if (o.isMesh) { o.castShadow = !lowFiles; o.receiveShadow = true; o.frustumCulled = false; } });
+    scene.traverse((o) => { if (o.isMesh) { o.castShadow = shadowsOn; o.receiveShadow = true; o.frustumCulled = false; } });
     try { curlHands(scene); } catch (e) { console.warn('soldier hands', id, e.message || e); }
     models.set(id, scene);
   }).catch((e) => console.warn('soldier model', id, e.message || e)));

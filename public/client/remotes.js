@@ -18,7 +18,7 @@ import { shared } from './state.js';
 import { stage } from './boot.js';
 import { me } from './player.js';
 import { ui, choice, myChar } from './ui.js';
-import { LOW, scene, camera } from './scene.js';
+import { HIGH, LOW, scene, camera } from './scene.js';
 import { doorBoxes, solids } from './world.js';
 import './move.js'; // loaded first
 
@@ -28,7 +28,8 @@ const remotes = new Map();
 loadClips();
 // rag-doll physics is a large download and only matters once somebody dies: fetched when the game is already running
 setTimeout(() => loadRagdoll(MAP.boxes, { doors: doorBoxes.flat(),  max: IS_TOUCH || LOW ? 3 : 5 }), 2500);
-loadSoldiers({ low: IS_TOUCH || LOW, ids: choice.chs }).then(() => { for (const r of remotes.values()) dress(r); }).finally(() => stage('soldiers'));
+// a phone set to "Ультра" gets the full character files (finer faces and gear); they still throw no shadow there
+loadSoldiers({ low: LOW || (IS_TOUCH && !HIGH), shadows: !(IS_TOUCH || LOW), ids: choice.chs }).then(() => { for (const r of remotes.values()) dress(r); }).finally(() => stage('soldiers'));
 // puts the modelled body on as soon as its file is here
 // wk: the finishes of the player's weapons as snapshots carry them ('barys,,qanjar')
 function wearFinishes(r, wk) {
