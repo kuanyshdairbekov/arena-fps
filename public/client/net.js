@@ -11,7 +11,7 @@ import { shared, late } from './state.js';
 import { me, LOADOUT, refillAmmo } from './player.js';
 import { ui, choice, MAP_LABEL, syncSetup, myHands, flashScreen, pendingBots } from './ui.js';
 import { LIFTS, setDoor, liftStart } from './world.js';
-import { remotes, TEAM_CSS, TEAM_NAME, makeRemote, wearFinishes, endDeathCam, pushOn, removeRemote } from './remotes.js';
+import { remotes, TEAM_CSS, TEAM_NAME, makeRemote, wearFinishes, endDeathCam, pushOn, sideOn, removeRemote } from './remotes.js';
 import {
   tracer, puff, blastFx, rocketObjs, localRockets, addRocket, dropRocket, nadeObjs, localNades, addNade, dropNade,
   syncNades, addSmoke, clearSmokes, flashFx, blind,
@@ -30,6 +30,7 @@ const shotEnd = new THREE.Vector3(), shotDir = new THREE.Vector3();
 
 // ================= Networking =================
 let movedBots = null;
+let lastHit = null; // { id, at, t }: the last bullet that went into somebody
 try { movedBots = JSON.parse(sessionStorage.getItem('arena-bots')); sessionStorage.removeItem('arena-bots'); } catch { /* storage is off */ }
 let ws = null; shared.myName = ''; shared.lastSnap = []; let lastSend = 0; let rtt = 0; let lastPing = 0;
 // A dropped connection: the page keeps trying to get back into the same match on its own.
@@ -425,7 +426,8 @@ function onMessage(m) {
         const k = m.w === 'knife', dx = m.at[0] - (m.from?.[0] ?? m.at[0]), dy = m.at[1] - (m.from?.[1] ?? m.at[1]), dz = m.at[2] - (m.from?.[2] ?? m.at[2]), l = Math.hypot(dx, dy, dz) || 1;
         blood(m.at, [dx / l, dy / l, dz / l], k ? (m.head ? 2.2 : m.d >= WEAPONS.knife.heavyDmg ? 1.5 : 1) : 0.35, k);
       }
-      { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
+      if (m.at) lastHit = { id: m.target, at: m.at, t: performance.now() }; // where the bullet went in: the killing push starts there
+      { const hr = remotes.get(m.target), push = hr && pushOn(hr, m.from); if (push) { hr.flinch = { t: 0, zone: m.z, side: m.at ? sideOn(hr, m.at) : 0, ...push }; if (hr.skinned && clipsReady() && startReact(hr.skinned, push.z < -0.2 ? 'react_b' : 'react_a', m.z === 'head' ? 1 : 0.75)) hr.flinch.soft = true; } }
       if (m.by === me.id && m.target !== me.id) {
         showHitmarker(m.head, m.z);
         practiceHit(m);
@@ -456,11 +458,12 @@ function onMessage(m) {
         const mate = (id, r) => id === me.id || (shared.teamMode && r && r.team === me.team);
         if (vp) late.radar.death(m.victim, vp, performance.now(), { mine: m.victim === me.id, mate: mate(m.victim, vr), byUs: m.killer !== m.victim && mate(m.killer, kr) });
       }
-      if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, ...(pushOn(vr, m.from) || {}) }; }
+      const hitAt = lastHit && lastHit.id === m.victim && performance.now() - lastHit.t < 400 ? lastHit.at : undefined;
+      if (vr) { if (vr.alive || vr.deadT < 0.15) { vr.alive = false; vr.deadT = 0; } vr.fallHint = { zone: m.z, w: m.w, at: hitAt, ...(pushOn(vr, m.from) || {}) }; }
       killSound(m);
       if (m.victim === me.id) {
         me.alive = false; me.hp = 0; me.ar = 0; me.hl = false; shared.aiming = false; me.nadeAiming = false; me.fx = {};
-        me.killed = { zone: m.z, w: m.w, from: m.from, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.w === 'bomb' ? 'Вас накрыло взрывом бомбы' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
+        me.killed = { zone: m.z, w: m.w, from: m.from, hitAt, at: performance.now(), who: m.w === 'train' ? 'Вас сбил поезд' : m.w === 'bomb' ? 'Вас накрыло взрывом бомбы' : m.killer === me.id ? 'Вы подорвали себя' : `Вас убил ${nameOf(m.killer)}`, left: -1, tail: damage.death(m.killer) };
       } else if (m.killer === me.id) {
         practiceKill(m);
         ui.center.innerHTML = `Вы убили ${nameOf(m.victim)}${m.head ? (m.w === 'knife' ? ' — в спину!' : ' — в голову!') : ''}`

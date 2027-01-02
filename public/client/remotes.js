@@ -10,7 +10,8 @@ import { initGait, animatePerson, animateDeath, resetDeath } from '../gait.js';
 import { loadSoldiers, needSoldier, wearSkin, driveSkin, setFloor } from '../soldier-skin.js';
 import { SKIN, skinFor } from '../skins.js';
 import { loadClips, clipsReady, hasClip, clipSeconds, startDeath, stepDeath, endDeath, tickReact } from '../soldier-anim.js';
-import { loadRagdoll, ragdollReady, trackRagdoll, startRagdoll, endRagdoll } from '../ragdoll.js';
+import { play } from '../audio.js';
+import { loadRagdoll, ragdollReady, trackRagdoll, startRagdoll, endRagdoll, ragdollImpacts } from '../ragdoll.js';
 import { swingPose, swingTwist, SWING_MS } from '../knife.js';
 import { buildPerson, makeArms, poseArms } from '../people.js';
 import { shared } from './state.js';
@@ -98,6 +99,7 @@ function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
     if (!S.death || r.deadT === 0) beginDeath(r);
     if (S.death) {
       r.deadT += dt;
+      if (S.gun && !S.gun.heap && r.deadT < 1.5 && fallen.claim) S.gun.heap = fallen.claim(r.group.position, S.gun.w); // see `fallen`
       if (S.rag) return false; // the physics engine has the body now
       const D = S.death, k = Math.min(1, D.t / 0.25);
       r.rig.rotation.y = D.yaw * k * (2 - k);
@@ -106,7 +108,10 @@ function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
       if (ragdollReady()) {
         r.rig.updateWorldMatrix(true, true);
         trackRagdoll(S, dt);
-        if (D.t >= D.limp && !D.stiff && !startRagdoll(S, r.rig, D.push)) D.stiff = true; // no room for one more: the clip plays out
+        if (D.t >= D.limp && !D.stiff) {
+          // the hands let go of the weapon: it falls beside the body as a heavy thing of its own
+          if (startRagdoll(S, r.rig, D.push, S.gun)) { if (S.gun) S.gun.loose = true; } else D.stiff = true; // no room for one more: the clip plays out
+        }
       }
       return false;
     }
@@ -116,6 +121,16 @@ function animateRemote(r, dt, vx = 0, vz = 0, air = false) {
   driveSkin(r, dt); // the modelled body follows the figure
   return strike;
 }
+// Where a map leaves the guns of the dead on the floor for others to take (client/drops.js), the weapon that
+// falls out of the hands and the one to be picked up are one and the same: the heap's own gun is not drawn
+// while the dead soldier's is falling, and is then laid exactly where that one came to rest.
+// drops.js sets claim(pos, w) -> { alive(), land(gun object), free() } or null.
+const fallen = { claim: null };
+// A body or a weapon hitting the ground is heard, the louder the harder it lands
+ragdollImpacts((kind, at, k) => {
+  if (kind === 'body') play('land', { at, vol: 0.5 + k * 0.9, rate: 0.72, maxDist: 30 });
+  else play('shell', { at, vol: 0.5 + k * 0.8, rate: 0.5, maxDist: 25 });
+});
 const flinchFrom = new THREE.Quaternion(), flinchNow = new THREE.Quaternion();
 function poseRemote(r, dt, vx, vz, air) {
   if (!r.alive) { animateDeath(r, dt); return false; }
@@ -148,8 +163,10 @@ function poseRemote(r, dt, vx, vz, air) {
       const a = (f.zone === 'head' ? 0.5 : 1) * (f.soft ? 0.5 : 1); // a recorded reaction already moves the modelled body
       r.torso.rotation.x += f.z * 0.2 * k * a;
       r.torso.rotation.z -= f.x * 0.16 * k * a;
-      if (f.zone === 'arm') r.torso.rotation.y += Math.sign(f.x || 1) * 0.28 * k;
-      if (f.zone === 'leg') r.torso.position.y -= 0.07 * k;
+      // the part that was hit gives way: the struck shoulder is thrown back along the bullet, the body sags onto the struck leg
+      const side = f.side || Math.sign(f.x || 1);
+      if (f.zone === 'arm') r.torso.rotation.y -= side * (f.z < -0.2 ? -1 : 1) * 0.32 * k;
+      if (f.zone === 'leg') { r.torso.position.y -= 0.09 * k; r.torso.rotation.z -= side * 0.12 * k; }
       if (r.head) { r.head.rotation.x += f.z * (f.zone === 'head' ? 0.55 : 0.15) * k; r.head.rotation.z -= f.x * (f.zone === 'head' ? 0.4 : 0.1) * k; }
       r.torso.updateMatrix();
       r.flinchQ = flinchNow.setFromEuler(r.torso.rotation).multiply(flinchFrom); // for a body that walks from recorded clips
@@ -185,7 +202,7 @@ function deathCam(dt, now) {
     if (r.w !== 'knife') poseArms(r.arms, r.w);
     animateRemote(r, 0.016, me.vel.x, me.vel.z, !me.onGround); // stands as the player stood
     r.alive = false; r.deadT = 0;
-    r.fallHint = { zone: K.zone, w: K.w, ...(pushOn(r, K.from) || {}) };
+    r.fallHint = { zone: K.zone, w: K.w, at: K.hitAt, ...(pushOn(r, K.from) || {}) };
     camAt.copy(camera.position);
     // starts behind the player, unless that is into a wall: in a corner the camera goes to the open side
     let best = -1;
@@ -271,7 +288,7 @@ function beginDeath(r) {
   S.death.yaw = yaw;
   S.death.travel = Math.max(0.1, Math.min(1, (space - 0.45) / 1.45)); // how much of the clip's own travel fits
   S.death.limp = blast ? 0.12 : 0.3; // seconds of the clip before the body goes limp
-  S.death.push = h.wx !== undefined ? { dir: new THREE.Vector3(h.wx, 0, h.wz), zone: h.zone, w: h.w } : null;
+  S.death.push = h.wx !== undefined ? { dir: new THREE.Vector3(h.wx, 0, h.wz), zone: h.zone, w: h.w, at: h.at } : null;
   if (S.death.push) {
     // shot towards a window sill, a railing or a parapet with open air above it: the body goes over
     const p = r.group.position, low = traceWorld(solids, [p.x, p.y + 0.5, p.z], [h.wx, 0, h.wz], 1.0, 0).t, high = traceWorld(solids, [p.x, p.y + 1.5, p.z], [h.wx, 0, h.wz], 2.2, 0).t;
@@ -281,13 +298,24 @@ function beginDeath(r) {
   r.tag.visible = false;
   // the weapon stays in the hand on the way down
   const g = r.guns[r.w];
-  if (g && g.visible && S.B.RightHand && !S.gun) { S.gun = { g, p: g.position.clone(), q: g.quaternion.clone(), s: g.scale.clone() }; S.B.RightHand.attach(g); }
+  if (g && g.visible && S.B.RightHand && !S.gun) {
+    const G = S.gun = { g, w: r.w, scene, p: g.position.clone(), q: g.quaternion.clone(), s: g.scale.clone(), heap: null, loose: false, hid: false };
+    S.B.RightHand.attach(g);
+    G.gone = () => !!G.heap && !G.heap.alive() && (G.onRest(g), true); // somebody has already picked it up
+    G.onRest = () => { if (G.heap) { G.heap.land(g); g.visible = false; G.hid = true; } };
+  }
 }
 function finishDeath(r) {
   const S = r.skinned;
   endRagdoll(S);
   endDeath(S);
-  if (S.gun) { const { g, p, q, s } = S.gun; r.aim.add(g); g.position.copy(p); g.quaternion.copy(q); g.scale.copy(s); S.gun = null; }
+  if (S.gun) {
+    const { g, p, q, s, heap, hid } = S.gun;
+    if (heap && !hid) heap.free(); // still in the hand or in the air: the heap shows its own gun again
+    r.aim.add(g); g.position.copy(p); g.quaternion.copy(q); g.scale.copy(s);
+    if (hid) g.visible = r.w === S.gun.w;
+    S.gun = null;
+  }
   r.rig.rotation.set(0, 0, 0); r.tag.visible = true; r.deadT = 0;
 }
 // Which way a bullet was travelling, seen from the player it hit: x to their right, z to their back
@@ -296,6 +324,11 @@ function pushOn(r, from) {
   const dx = r.group.position.x - from[0], dz = r.group.position.z - from[2], len = Math.hypot(dx, dz) || 1;
   const s = Math.sin(r.group.rotation.y), c = Math.cos(r.group.rotation.y);
   return { x: (dx * c - dz * s) / len, z: (dx * s + dz * c) / len, wx: dx / len, wz: dz / len };
+}
+// Which side of the player a point is on: 1 their right, -1 their left
+function sideOn(r, at) {
+  const dx = at[0] - r.group.position.x, dz = at[2] - r.group.position.z;
+  return dx * Math.cos(r.group.rotation.y) - dz * Math.sin(r.group.rotation.y) >= 0 ? 1 : -1;
 }
 // Boosts on other players: a coloured glow for Rage and Speed; an invisible player is a faint
 // shimmer that shows up for a moment when they fire
@@ -380,6 +413,6 @@ function sampleRemote(r, rt) {
 }
 
 export {
-  remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, nameSprite, makeRemote, wearFinishes, animateRemote, selfBody, deathCam, endDeathCam, pushOn,
+  remotes, TEAM_COLOR, TEAM_CSS, TEAM_NAME, nameSprite, makeRemote, wearFinishes, animateRemote, selfBody, deathCam, endDeathCam, pushOn, sideOn, fallen,
   auraTex, showBoosts, removeRemote, fmtTime, sampleRemote,
 };

@@ -15,20 +15,28 @@ let MAX_ACTIVE = 5;         // bodies simulated at the same time (fewer on phone
 const STEP = 1 / 60;
 let acc = 0;
 
-// part: [bone, bone its capsule runs to, radius, mass in kg, parent part]
+// part: [bone, bone its capsule runs to, radius, mass in kg, parent part, how fast its spin dies out]
+// The masses are a 75 kg man's, by the share each part has in a real body (chest and belly about half,
+// a leg about a sixth, an arm about a twentieth, the head with the neck a twelfth), plus what a soldier
+// wears: a vest with magazines on the chest and a helmet. So more than half of the weight is above the
+// waist: the trunk leads a fall and lands with a thud, the light arms and legs are dragged after it and
+// flop about. The limbs are left to swing freely, the trunk turns slowly.
 const PARTS = [
-  ['Hips', 'Spine01', 0.13, 12, null],
-  ['Spine01', 'neck', 0.13, 22, 'Hips'],
-  ['Head', 'head_end', 0.11, 6, 'Spine01'],
-  ['LeftArm', 'LeftForeArm', 0.05, 2.5, 'Spine01'],
-  ['LeftForeArm', 'LeftHand', 0.045, 2, 'LeftArm'],
-  ['RightArm', 'RightForeArm', 0.05, 2.5, 'Spine01'],
-  ['RightForeArm', 'RightHand', 0.045, 2, 'RightArm'],
-  ['LeftUpLeg', 'LeftLeg', 0.075, 8, 'Hips'],
-  ['LeftLeg', 'LeftFoot', 0.055, 5, 'LeftUpLeg'],
-  ['RightUpLeg', 'RightLeg', 0.075, 8, 'Hips'],
-  ['RightLeg', 'RightFoot', 0.055, 5, 'RightUpLeg'],
+  ['Hips', 'Spine01', 0.13, 11.5, null, 1.1],
+  ['Spine01', 'neck', 0.13, 31, 'Hips', 1.1],
+  ['Head', 'head_end', 0.11, 7.5, 'Spine01', 0.9],
+  ['LeftArm', 'LeftForeArm', 0.05, 2.2, 'Spine01', 0.35],
+  ['LeftForeArm', 'LeftHand', 0.045, 1.8, 'LeftArm', 0.35],
+  ['RightArm', 'RightForeArm', 0.05, 2.2, 'Spine01', 0.35],
+  ['RightForeArm', 'RightHand', 0.045, 1.8, 'RightArm', 0.35],
+  ['LeftUpLeg', 'LeftLeg', 0.075, 8, 'Hips', 0.5],
+  ['LeftLeg', 'LeftFoot', 0.055, 5, 'LeftUpLeg', 0.5],
+  ['RightUpLeg', 'RightLeg', 0.075, 8, 'Hips', 0.5],
+  ['RightLeg', 'RightFoot', 0.055, 5, 'RightUpLeg', 0.5],
 ];
+// What a weapon weighs, kg. It leaves the hands when the body goes limp and falls as a thing of its own.
+const GUN_KG = { pistol: 1, rifle: 3.8, sniper: 6.5, shotgun: 3.4, rpg: 7, knife: 0.35, grenade: 0.4 };
+const FLING = 6; // m/s: the most a hit adds to the part it struck; the rest of the push goes into the chest
 // How far each joint turns from the rest pose, in radians, about the body's own axes:
 // x points to the soldier's right, y up, z to the back. A positive turn about x lifts a leg forward.
 const LIMITS = {
@@ -42,6 +50,9 @@ const ZONE_PART = { head: 'Head', chest: 'Spine01', stomach: 'Hips', arm: 'Right
 const PUSH = { pistol: 30, rifle: 40, sniper: 80, shotgun: 110, knife: 15, rpg: 260, grenade: 260 };
 
 export const ragdollReady = () => !!world;
+// fn(kind, [x, y, z], strength 0..1) is called when something heavy hits the ground: 'body' or 'gun'
+let onImpact = null;
+export function ragdollImpacts(fn) { onImpact = fn; }
 
 // boxes: the map's solid boxes ({minX, maxX, minY, maxY, minZ, maxZ}). Door leaves come through ragdollDoors; lifts are left out.
 export async function loadRagdoll(boxes, { max = 5, doors = null } = {}) {
@@ -93,8 +104,9 @@ export function trackRagdoll(S, dt) {
 }
 
 // S: r.skinned, rig: the object the model hangs in (its forward is -z).
-// push: { dir: THREE.Vector3 (world, the way the shot travelled), zone, w } or null. Returns false if not started.
-export function startRagdoll(S, rig, push) {
+// push: { dir: THREE.Vector3 (world, the way the shot travelled), zone, w, at: [x, y, z] where it went in } or null.
+// gun: { g: the weapon in the hand, w, scene } or null: the weapon is let go of. Returns false if not started.
+export function startRagdoll(S, rig, push, gun = null) {
   if (!world || S.rag || active.size >= MAX_ACTIVE || PARTS.some(([b]) => !S.B[b])) return false;
   const B = S.B;
   rig.updateWorldMatrix(true, true);
@@ -112,14 +124,14 @@ export function startRagdoll(S, rig, push) {
   }
   lift = Math.min(0.25, lift);
   const group = 0x00020001; // parts touch the world and not each other
-  for (const [bone, end, radius, mass, parent] of PARTS) {
+  for (const [bone, end, radius, mass, parent, spin] of PARTS) {
     const restQ = C.clone().multiply(S.R.world[bone]);
     const pos = B[bone].getWorldPosition(new THREE.Vector3());
     const rot = B[bone].getWorldQuaternion(new THREE.Quaternion()).multiply(restQ.clone().invert()).normalize();
     const vel = (S.ragTrack && S.ragTrack.v[bone]) || v.set(0, 0, 0);
     if (vel.y > 0.3) vel.y = 0.3; // a dead body is not carried upwards by the first jerk of the recorded fall
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y + lift, pos.z).setRotation(rot)
-      .setLinvel(vel.x, vel.y, vel.z).setLinearDamping(0.15).setAngularDamping(1.6).setCcdEnabled(true));
+      .setLinvel(vel.x, vel.y, vel.z).setLinearDamping(0.05).setAngularDamping(spin).setCcdEnabled(true));
     // the capsule runs from this bone to the next one, in the part's own frame
     const inv = rot.clone().invert();
     const to = B[end] ? B[end].getWorldPosition(new THREE.Vector3()).sub(pos).applyQuaternion(inv) : new THREE.Vector3(0, 0.12, 0);
@@ -131,7 +143,7 @@ export function startRagdoll(S, rig, push) {
       shape = RAPIER.ColliderDesc.capsule(Math.max(0.01, len / 2 - radius * 0.5), radius).setTranslation(to.x / 2, to.y / 2, to.z / 2).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
     }
     world.createCollider(shape.setMass(mass).setFriction(0.9).setRestitution(0.05).setCollisionGroups(group), body);
-    const P = { bone, body, restQ, pos, inv };
+    const P = { bone, body, restQ, pos, inv, mass, mid: pos.clone().addScaledVector(to.clone().applyQuaternion(rot), 0.5), vy: vel.y };
     parts[bone] = P; list.push(P);
     if (!parent) continue;
     const A = parts[parent];
@@ -163,24 +175,72 @@ export function startRagdoll(S, rig, push) {
       const o = v2.copy(push.dir).setY(0).normalize(), s = Math.max(k, 70);
       parts.Spine01.body.applyImpulse({ x: o.x * s * 1.6, y: s * 1.2, z: o.z * s * 1.6 }, true);
       parts.Hips.body.applyImpulse({ x: o.x * s * 0.5, y: s * 1.2, z: o.z * s * 0.5 }, true);
-    } else (parts[ZONE_PART[push.zone]] || parts.Spine01).body.applyImpulse({ x: d.x, y: d.y, z: d.z }, true);
+    } else {
+      // The push goes in where the bullet did, so it also turns the part: a head snaps back, a shoulder is thrown
+      // round, a leg is kicked from under the body. A light part takes only what it can carry; the chest takes the rest.
+      let P = parts[ZONE_PART[push.zone]] || parts.Spine01, at = null;
+      if (push.at) {
+        at = v2.fromArray(push.at);
+        let best = 0.45;
+        for (const c of list) { const dist = c.mid.distanceTo(at); if (dist < best) { best = dist; P = c; } }
+        if (best >= 0.45) at = null;
+        else at.sub(P.mid).clampLength(0, 0.2).add(P.mid); // keeps the arm of the push inside the part
+      }
+      const share = Math.min(1, P.mass * FLING / k);
+      const a = { x: d.x * share, y: d.y * share, z: d.z * share };
+      if (at) P.body.applyImpulseAtPoint(a, { x: at.x, y: at.y, z: at.z }, true); else P.body.applyImpulse(a, true);
+      if (share < 1) parts.Spine01.body.applyImpulse({ x: d.x * (1 - share), y: d.y * (1 - share), z: d.z * (1 - share) }, true);
+    }
   }
-  S.rag = { list, t: 0, still: 0 };
+  S.rag = { list, t: 0, still: 0, gun: gun && gun.g ? dropGun(gun, parts) : null };
   S.ragTrack = null;
   active.add(S);
   return true;
 }
 
+// The weapon becomes a body of its own: a box the size of the model, with the weapon's weight. It starts with
+// the speed of the hand that held it and a little spin, drops, clatters and lies where it stopped.
+const gbox = new THREE.Box3(), mbox = new THREE.Box3(), gm = new THREE.Matrix4(), gs = new THREE.Vector3(), gc = new THREE.Vector3();
+function dropGun(gun, parts) {
+  const g = gun.g;
+  g.updateWorldMatrix(true, true);
+  gm.copy(g.matrixWorld).invert();
+  gbox.makeEmpty();
+  g.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    gbox.union(mbox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld.clone().premultiply(gm)));
+  });
+  if (gbox.isEmpty()) return null;
+  gun.scene.attach(g);
+  const k = g.scale.x, half = gbox.getSize(gs).multiplyScalar(k / 2), c = gbox.getCenter(gc).multiplyScalar(k);
+  const hand = parts.RightForeArm.body.linvel(), rnd = () => Math.random() * 2 - 1;
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(g.position.x, g.position.y, g.position.z).setRotation(g.quaternion)
+    .setLinvel(hand.x, Math.min(hand.y, 0.5), hand.z).setAngvel({ x: rnd() * 2.5, y: rnd() * 1.5, z: rnd() * 2.5 })
+    .setLinearDamping(0.05).setAngularDamping(0.5).setCcdEnabled(true));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(Math.max(0.012, half.x), Math.max(0.012, half.y), Math.max(0.012, half.z)).setTranslation(c.x, c.y, c.z)
+    .setMass(GUN_KG[gun.w] || 3).setFriction(0.7).setRestitution(0.22).setCollisionGroups(0x00020001), body);
+  return { g, body, still: 0, vy: 0, quiet: 0, ref: gun };
+}
+function restGun(S) { // the weapon stays where it lies
+  const G = S.rag && S.rag.gun;
+  if (!G || !G.body) return;
+  world.removeRigidBody(G.body);
+  G.body = null;
+  if (G.ref.onRest) G.ref.onRest(G.g);
+}
 function freeze(S) { // the body stays as it lies; the engine forgets it
   if (!S.rag || !S.rag.list) return;
   for (const P of S.rag.list) world.removeRigidBody(P.body);
   S.rag.list = null;
-  active.delete(S);
+  if (!S.rag.gun || !S.rag.gun.body) active.delete(S);
 }
 // Back on their feet: soldier-anim's endDeath puts the bones back, this lets go of the body.
 export function endRagdoll(S) {
   if (!S.rag) return;
+  if (S.rag.gun && S.rag.gun.body) { world.removeRigidBody(S.rag.gun.body); S.rag.gun.body = null; }
   freeze(S);
+  active.delete(S);
   S.rag = null; S.ragTrack = null;
 }
 
@@ -194,10 +254,28 @@ export function stepRagdolls(dt) {
   for (const S of [...active]) {
     const G = S.rag;
     G.t += dt;
+    const W = G.gun;
+    if (W && W.body) {
+      const t = W.body.translation(), r = W.body.rotation(), l = W.body.linvel();
+      W.g.position.set(t.x, t.y, t.z); W.g.quaternion.set(r.x, r.y, r.z, r.w);
+      W.quiet -= dt;
+      if (l.y - W.vy > 1.2 && W.quiet <= 0 && onImpact) { onImpact('gun', [t.x, t.y, t.z], Math.min(1, (l.y - W.vy) / 5)); W.quiet = 0.12; }
+      W.vy = l.y;
+      W.still = l.x * l.x + l.y * l.y + l.z * l.z > 0.01 && !W.body.isSleeping() ? 0 : W.still + dt;
+      if (W.still > 0.5 || G.t > 9 || t.y < -60 || (W.ref.gone && W.ref.gone())) restGun(S);
+      if (!W.body && !G.list) active.delete(S);
+    }
+    if (!G.list) continue;
     let moving = false;
     for (const P of G.list) {
       const bone = S.B[P.bone], t = P.body.translation(), r = P.body.rotation();
       if (!P.body.isSleeping()) { const l = P.body.linvel(); if (l.x * l.x + l.y * l.y + l.z * l.z > 0.01) moving = true; }
+      if (P.bone === 'Spine01' || P.bone === 'Hips') { // the trunk hits the ground: the heavier the blow, the louder
+        const vy = P.body.linvel().y;
+        G.quiet = (G.quiet || 0) - dt / 2;
+        if (vy - P.vy > 1.4 && G.quiet <= 0 && onImpact) { onImpact('body', [t.x, t.y, t.z], Math.min(1, (vy - P.vy) / 6)); G.quiet = 0.25; }
+        P.vy = vy;
+      }
       bone.parent.updateWorldMatrix(true, false);
       if (P.bone === 'Hips') bone.position.copy(bone.parent.worldToLocal(v.set(t.x, t.y, t.z)));
       q.set(r.x, r.y, r.z, r.w).multiply(P.restQ);
