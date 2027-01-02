@@ -128,6 +128,7 @@ export function wearSkin(r, id) {
     rest[n] = inv.clone().multiply(B[n].getWorldQuaternion(new THREE.Quaternion()));
     at[n] = body.worldToLocal(B[n].getWorldPosition(new THREE.Vector3()));
   }
+  for (const n of ['Spine02', 'neck']) if (B[n]) rest[n] = inv.clone().multiply(B[n].getWorldQuaternion(new THREE.Quaternion()));
   const limb = ([up, lo, end]) => ({
     up: B[up], lo: B[lo], end: B[end], names: [up, lo, end],
     l1: at[up].distanceTo(at[lo]), l2: at[lo].distanceTo(at[end]),
@@ -191,6 +192,34 @@ function reach(M, rest) {
 // Call after the figure has been posed for this frame
 const UP = new THREE.Vector3(0, 1, 0);
 const st = { phase: 0, v: 0, fwd: 0, right: 0, crouch: 0, air: 0, female: false }, neck = new THREE.Vector3(), was = new THREE.Vector3(), fq = new THREE.Quaternion();
+// Standing still, the recorded look-around turns the chest up to 80 degrees under a head that stays on the
+// sights, and the jaw and the neck were pulled out of shape: the rigs hang the lower face partly on the neck.
+// So the chest may turn only so far from the head (settleChest), and the neck turns with the head (easeNeck),
+// which leaves what twist there is at the collar.
+const TWIST = [-0.75, 0.2]; // radians the chest may be turned from the head, about the vertical (a rifle stance is about -0.55)
+const hq = new THREE.Quaternion(), cq = new THREE.Quaternion(), hf = new THREE.Vector3(), cf = new THREE.Vector3();
+function chestTwist(r, S) {
+  r.head.getWorldQuaternion(hq);
+  S.B.Spine02.getWorldQuaternion(cq).multiply(q.copy(S.rest.Spine02).invert());
+  hf.set(0, 0, 1).applyQuaternion(hq); cf.set(0, 0, 1).applyQuaternion(cq);
+  return Math.atan2(cf.x * hf.z - cf.z * hf.x, cf.x * hf.x + cf.z * hf.z);
+}
+function settleChest(r, S) {
+  const low = S.B.Spine || S.B.Spine01;
+  if (!r.head || !low || !S.rest.Spine02) return;
+  const yaw = chestTwist(r, S), over = yaw - Math.max(TWIST[0], Math.min(TWIST[1], yaw));
+  if (Math.abs(over) < 1e-3) return;
+  low.parent.getWorldQuaternion(pq);
+  low.quaternion.premultiply(pq).premultiply(fq.setFromAxisAngle(UP, -over)).premultiply(q.copy(pq).invert());
+  low.updateWorldMatrix(false, true);
+}
+function easeNeck(r, S) {
+  const { B, rest } = S;
+  if (!r.head || !B.neck || !rest.neck || !rest.Spine02) return;
+  r.head.getWorldQuaternion(hq);
+  turn(B.neck, q.copy(hq).multiply(rest.neck));
+  B.neck.updateWorldMatrix(false, true);
+}
 // Legs, hips and spine from the recorded cycles (soldier-anim.js). The built-in figure still decides the pace
 // of the steps, the crouch, the jump and where the weapon is held; the weapon then moves with the recorded
 // body, so that the shoulders and the hands stay together.
@@ -234,6 +263,8 @@ function walkFromClips(r, S, dt) {
     }
   }
   B.Hips.updateWorldMatrix(false, true);
+  settleChest(r, S);
+  easeNeck(r, S);
   keepHead(r, S, dt);
   // the weapon rides on the shoulders of the recorded body
   (B.neck || B.Head).getWorldPosition(neck);
