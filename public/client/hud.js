@@ -43,6 +43,8 @@ const NADE_ICON = { he: '💥', smoke: '☁', flash: '✦' };
 // For "show FPS": the slowest half-second of the last ten, how long the game took to open and
 // how much it fetched over the network to do so (little on a repeat visit: the rest came from the cache).
 const fpsLog = [];
+let fast120 = 0, fast90 = 0;
+const screenHz = () => (fast120 >= 6 ? 120 : fast90 >= 6 ? 90 : 0);
 const DEBUG_STATS = new URLSearchParams(location.search).has('debug');
 const loadInfo = () => { // noted by menu.js when the menu appears
   const L = window.__load;
@@ -165,6 +167,9 @@ function updateHUD(now, dt) {
   setStyle(ui.scope, 'display', scoped ? 'block' : 'none');
   setStyle(ui.crosshair, 'display', scoped || (shared.aiming && def.type === 'gun') ? 'none' : 'block');
 
+  // The screen's own rate: frame times are whole steps of it, so a few frames that came faster
+  // than 1/100 s (1/75 s) prove a 120 Hz (90 Hz) screen even when the game mostly runs slower.
+  if (dt > 0.004 && dt < 0.01) fast120++; else if (dt > 0.004 && dt < 1 / 75) fast90++;
   fpsAcc += dt; fpsFrames++;
   if (fpsAcc >= 0.5) {
     fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0;
@@ -172,8 +177,8 @@ function updateHUD(now, dt) {
     fpsLog.push(fps); if (fpsLog.length > 20) fpsLog.shift();
     // players see two numbers; the long line (slowest half-second, load time, textures) is for ?debug
     ui.stats.textContent = DEBUG_STATS
-      ? `FPS ${fps} (мин ${Math.min(...fpsLog)}) · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}${loadInfo()} · Текстур ${renderer.info.memory.textures}`
-      : `FPS ${fps} · Пинг ${Math.round(rtt)} мс`;
+      ? `FPS ${fps} (мин ${Math.min(...fpsLog)}, экран ${screenHz() || '60?'} Гц) · Пинг ${Math.round(rtt)} мс · Онлайн ${shared.lastSnap.length}${loadInfo()} · Текстур ${renderer.info.memory.textures}`
+      : `FPS ${fps}${screenHz() > fps + 15 ? ` из ${screenHz()}` : ''} · Пинг ${Math.round(rtt)} мс`;
     const nb = shared.lastSnap.filter((p) => p.b === 1).length; // b: 2 is a target of the firing range
     ui.botCount.textContent = nb ? `(в игре: ${nb})` : '';
   }
