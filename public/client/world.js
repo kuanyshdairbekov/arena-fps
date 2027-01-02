@@ -323,7 +323,8 @@ if (!HIGH) {
     .filter((b) => (b.kind || KIND.get(b.color)) === 'crate' && !b.hidden && !b.tree && !b.ground && !DRESS.hide.has(b))
     .map((b) => ({ x: (b.minX + b.maxX) / 2, y: b.minY, z: (b.minZ + b.maxZ) / 2, w: b.maxX - b.minX, d: b.maxZ - b.minZ, turn: 0 }))), MAP.boxes);
 }
-loadModelProps(scene, (MAP.models || []).concat(DRESS.models), { low: IS_TOUCH || LOW }).finally(() => { shared.farShadows = true; stage('props'); }); // not awaited: furniture appears when it has loaded
+// a phone set to "Ультра" gets the full furniture files (sharper pictures, relief); it still throws no furniture shadows
+loadModelProps(scene, (MAP.models || []).concat(DRESS.models), { low: IS_TOUCH || LOW, lowFiles: LOW || (IS_TOUCH && !HIGH) }).finally(() => { shared.farShadows = true; stage('props'); }); // not awaited: furniture appears when it has loaded
 
 // ---- Grass tufts on the lawns (instanced; fewer on phones) ----
 {
