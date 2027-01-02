@@ -102,8 +102,10 @@ test('bots of my side stand, follow, defend and run ahead when told; the other s
   me.say({ t: 'radio', c: 'push' });
   assert.equal(me.last('order').c, 'push');
   const before = new Map(bots(me, 0).map((b) => [b.id, b.p]));
-  await sleep(3000);
-  assert.ok(bots(me, 0).some((b) => dist(b.p, before.get(b.id)) > 3), 'nobody ran');
+  // a bot first finds its way and may start around a corner, so three metres can take one second or five
+  const ran = () => bots(me, 0).some((b) => before.has(b.id) && dist(b.p, before.get(b.id)) > 3);
+  for (let i = 0; i < 24 && !ran(); i++) await sleep(500);
+  assert.ok(ran(), 'nobody ran');
 
   await sleep(700);
   me.say({ t: 'radio', c: 'free' });
